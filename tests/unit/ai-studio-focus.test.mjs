@@ -83,3 +83,23 @@ test("tasks distinguish confirmed failure, uncertain state, and queued-but-pause
   assert.match(client,/reconcileMimoBatch\(id\)/);
   assert.match(client,/Checked /);
 });
+
+test("saved-chat retries signal progress and do not duplicate concurrent requests",()=>{
+  assert.match(client,/if\(historyLoading\)return false/);
+  assert.match(client,/Checking saved conversations/);
+  assert.match(client,/Still unavailable/);
+  assert.match(client,/Attempt /);
+  assert.match(client,/retry\.disabled=true/);
+});
+
+test("history error copy maps new DB codes and never embeds SQL or URLs",()=>{
+  const chat=read("js/services/mimo-chat.js");
+  assert.match(chat,/MEMORY_DB_PERMISSION_DENIED/);
+  assert.match(chat,/MEMORY_DB_AUTH_FAILED/);
+  assert.match(chat,/MEMORY_DB_SCHEMA_MISMATCH/);
+  assert.match(chat,/MEMORY_DB_UNAVAILABLE/);
+  assert.doesNotMatch(chat,/postgres:\/\//);
+  assert.doesNotMatch(chat,/password=/);
+  const fn=chat.slice(chat.indexOf("export function mimoHistoryErrorMessage"));
+  assert.doesNotMatch(fn,/SELECT |INSERT |quizer_ai\./);
+});

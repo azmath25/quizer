@@ -7,8 +7,8 @@ import {
 import {inspectLocalDocument, makeTeacherContext} from "../services/local-document.js";
 import {
   submitMimoExtraction,readMimoExtraction,readMimoPng,buildTeacherReview,
-  decideTeacherReview,exportTeacherReview,extractionError,decodeMimoPng,
-  MAX_MIMO_FILE_BYTES,
+  decideTeacherReview,exportTeacherReview,extractionError,describeExtractionFailure,
+  decodeMimoPng,MAX_MIMO_FILE_BYTES,
 } from "../services/mimo-extraction.js";
 
 /**
@@ -443,7 +443,9 @@ function mountDesk(session) {
         extractionMessage("Extraction completed. Check the original page and review each question.");
       }else if(status.state==="failed"||status.state==="attention"){
         extractRefresh.hidden=false;
-        extractionMessage("Extraction needs attention ("+(status.error||status.state)+"). No automatic retry is performed.",true);
+        const diagnostic=describeExtractionFailure(status);
+        extractionMessage(diagnostic||
+          "Extraction needs attention ("+(status.error||status.state)+"). No automatic retry is performed.",true);
       }else{
         extractRefresh.hidden=false;
         extractionMessage("Mimo job "+activeJob.slice(0,14)+"… is "+status.state+". Click Refresh status to check again.");

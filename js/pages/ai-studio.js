@@ -8,7 +8,7 @@ import {submitMimoExtraction,readMimoExtraction,readMimoPng,listMimoExtractions,
   submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,readMimoBatchPage,
   readMimoBatchImage,saveMimoBatchReview,readMimoBatchPrepared,
   buildTeacherReview,decideTeacherReview,exportTeacherReview,
-  extractionError,describeMimoRunFailure,decodeMimoPng} from "../services/mimo-extraction.js";
+  extractionError,describeExtractionFailure,decodeMimoPng} from "../services/mimo-extraction.js";
 import {importApprovedExtraction} from "../services/ai-reviewed-import.js";
 import {uploadAsset,resolveImages} from "../services/assets.js";
 import {snipPageContent} from "../components/page-snip.js";
@@ -21,6 +21,7 @@ const $=id=>document.getElementById(id);
 const app=$("app"),gate=$("ai-access-gate");
 let threads=[],threadId=null,messages=[],jobs=[],selectedJob=null,review=null,hasOlder=false;
 let busyChat=false,busyJob=false,imageContext="",pendingImageQuestion="",selectedImage=null;
+let historyLoading=false,historyAttempts=0;
 const originalSources=new Map();
 const batchReviews=new Map();
 let transientUrls=[];
@@ -249,24 +250,39 @@ function drawMessages(){
   studioHead();
 }
 async function loadThreads(){
+  if(historyLoading)return false;
+  historyLoading=true;
+  const attempt=++historyAttempts;
+  const target=$("ai-threads");
+  if(attempt>1){
+    target.replaceChildren(node("p","Checking saved conversations…","ai-muted"));
+    status("Checking saved conversations…");
+  }
   try {
     const result=await teacherChatHistory("chat.list",{limit:100});
     threads=Array.isArray(result?.threads)?result.threads:[];
     drawThreads();
+    if(attempt>1)status("Saved conversations loaded.");
     return true;
   } catch(error) {
     const detail=mimoHistoryErrorMessage(error);
-    const target=$("ai-threads");target.replaceChildren();
-    const message=node("p",detail,"ai-error");
+    target.replaceChildren();
+    const message=node("p",(attempt>1?"Still unavailable: ":"")+detail,"ai-error");
     message.setAttribute("role","alert");
     const retry=node("button","Retry saved chats","ai-secondary");
     retry.type="button";
-    retry.onclick=()=>void loadThreads().then(ok=>{
-      if(ok)status("");else status(detail,true);
-    });
-    target.append(message,retry);
+    retry.onclick=()=>{
+      if(historyLoading)return;
+      retry.disabled=true;
+      retry.textContent="Retrying…";
+      void loadThreads();
+    };
+    const note=node("p","Attempt "+attempt+" failed. This is a server-side history problem; retrying does not delete conversations or start an AI model run.","ai-muted");
+    target.append(message,retry,note);
     status(detail,true);
     return false;
+  } finally {
+    historyLoading=false;
   }
 }
 async function openThread(id){
@@ -413,9 +429,9 @@ function drawStages(result){
   card.append(ol);
   if(state==="running"||state==="submitted")
     card.append(node("p","The Mimo workflow is processing. Detailed step progress is not exposed by this bridge; no percentage or ETA is fabricated.","ai-muted"));
-  if(result.error)card.append(node("p","Attention: "+result.error,"ai-error"));
-  const diagnostic=describeMimoRunFailure(result);
+  const diagnostic=describeExtractionFailure(result);
   if(diagnostic)card.append(node("p",diagnostic,"ai-error"));
+  else if(result.error)card.append(node("p","Attention: "+result.error,"ai-error"));
   return card;
 }
 async function verifySource(file,page){
@@ -597,8 +613,8 @@ function documentTaskLabel(page,jobState){
   if(page.state==="completed")return page.recoveredFromCheckpoint||
     page.verificationUnusable
       ?"Extracted — teacher verification required":"Completed";
-  if(page.state==="attention"){
-    if(/^MIMO_RUN_(FAILED|CANCELLED|DISPATCH_FAILED)$/.test(error))
+  if(page.state==="failed"||page.state==="attention"){
+    if(page.state==="failed"||/^MIMO_RUN_(FAILED|CANCELLED|DISPATCH_FAILED)$/.test(error))
       return "Failed — Mimo run ended";
     if(error==="MIMO_RUN_WAITING_FOR_REVIEW")
       return "Mimo requires review";
@@ -736,8 +752,9 @@ async function selectBatch(id){
       updatedAt:job.updatedAt||jobs[index].updatedAt};
       drawJobs();}
     const card=node("div","","ai-status");
-    const confirmedFailures=(job.pages||[]).filter(p=>p.state==="attention"&&
-      /^MIMO_RUN_(FAILED|CANCELLED|DISPATCH_FAILED)$/.test(String(p.error||""))).length;
+    const confirmedFailures=(job.pages||[]).filter(p=>
+      p.state==="failed"||(p.state==="attention"&&
+      /^MIMO_RUN_(FAILED|CANCELLED|DISPATCH_FAILED)$/.test(String(p.error||"")))).length;
     const uncertain=(job.pages||[]).filter(p=>p.state==="attention").length-confirmedFailures;
     const heading=job.state==="attention"?(confirmedFailures
       ?"Needs action · "+confirmedFailures+" failed page"+(confirmedFailures===1?"":"s")
@@ -799,15 +816,16 @@ async function selectBatch(id){
         :page.state==="submitted"&&page.retryAt&&Number.isFinite(Date.parse(page.retryAt))
           ?" · Provider quota wait · next attempt "+new Date(page.retryAt).toLocaleString()
         :page.state==="submitted"?" · "+phase+" ("+(page.stageStatus||"running")+")"
-        :page.state==="attention"&&describeMimoRunFailure(page)?" · "+describeMimoRunFailure(page):"";
+        :(page.state==="failed"||page.state==="attention")&&describeExtractionFailure(page)
+          ?" · "+describeExtractionFailure(page):"";
       const taskLabel=documentTaskLabel(page,job.state);
-      const more=page.state==="attention"
+      const failure=describeExtractionFailure(page);
+      const more=page.state==="attention"||page.state==="failed"
         ?(page.runId?" · Run "+page.runId:" · No known run ID")
         :"";
       const b=node("button","Page "+page.number+" — "+taskLabel+
-        (page.state==="attention"?" · "+(page.stage||"processor"):detail)+
-        (page.state==="attention"&&describeMimoRunFailure(page)
-          ?" · "+describeMimoRunFailure(page):"")+more);
+        (page.state==="attention"||page.state==="failed"?" · "+(page.stage||"processor"):detail)+
+        (failure?" · "+failure:"")+more);
       b.type="button";b.disabled=page.state!=="completed";
       b.onclick=()=>void openBatchPage(id,page.number);
       list.append(b);

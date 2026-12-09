@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createAiMemoryStore,AiMemoryError} from "../src/mimo/memory-store.js";
+import {createAiMemoryStore,AiMemoryError,memoryDbErrorCode} from "../src/mimo/memory-store.js";
 
 const THREAD="f6c244c8-435c-4ced-aae3-5faabf3cacaf";
 const UID="teacherA";
@@ -116,4 +116,39 @@ test("new turns mark compact memory pending while preserving full messages",asyn
   await store.saveTurn({uid:UID,threadId:THREAD,requestId,message:"x+y",reply:"sum"});
   assert.ok(pool.calls.some(c=>c.sql.includes("memory_status=CASE")&&c.params.at(-1)===1));
   assert.equal(pool.calls.filter(c=>c.sql.includes("INSERT INTO quizer_ai.messages")).length,2);
+});
+
+test("SQLSTATE history failures map to codes and never leak URLs or secrets",async()=>{
+  for(const [code,reason] of [
+    ["42501","MEMORY_DB_PERMISSION_DENIED"],
+    ["28P01","MEMORY_DB_AUTH_FAILED"],
+    ["28000","MEMORY_DB_AUTH_FAILED"],
+    ["42P01","MEMORY_DB_SCHEMA_MISMATCH"],
+    ["3F000","MEMORY_DB_SCHEMA_MISMATCH"],
+    ["42703","MEMORY_DB_SCHEMA_MISMATCH"],
+    ["08006","MEMORY_DB_UNAVAILABLE"],
+  ]){
+    const error=Object.assign(new Error("password=SECRET postgres://u:p@host/db SELECT * FROM private"),{code});
+    assert.equal(memoryDbErrorCode(error),reason);
+    const mapped=(()=>{try{throw Object.assign(new AiMemoryError(reason),{cause:error});}
+      catch(item){return item;}})();
+    assert.equal(mapped.message,reason);
+    assert.equal(mapped.message.includes("SECRET"),false);
+    assert.equal(mapped.message.includes("postgres://"),false);
+  }
+  const pool=fakePool();
+  const original=pool.query;
+  pool.query=async(sql,params)=>{
+    if(sql.includes("FROM quizer_ai.threads WHERE owner_uid=$1 ORDER BY"))
+      throw Object.assign(new Error("permission denied for schema quizer_ai postgres://owner:SECRET@db/app"),{code:"42501"});
+    return original(sql,params);
+  };
+  const store=createAiMemoryStore({pool});
+  await assert.rejects(store.listThreads(UID,10),error=>{
+    assert.equal(error.code,"MEMORY_DB_PERMISSION_DENIED");
+    assert.equal(error.message,"MEMORY_DB_PERMISSION_DENIED");
+    assert.equal(String(error.message).includes("SECRET"),false);
+    assert.equal(String(error.message).includes("postgres://"),false);
+    return true;
+  });
 });

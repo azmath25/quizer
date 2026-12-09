@@ -11,6 +11,51 @@ const UID = /^[A-Za-z0-9_-]{1,128}$/;
 export class AiMemoryError extends Error {
   constructor(code) { super(code); this.name = "AiMemoryError"; this.code = code; }
 }
+
+const TRANSPORT_CODES = new Set([
+  "ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+]);
+
+/** Map PostgreSQL/Neon failures to machine-readable codes only.
+ * Never copy SQL, connection strings, hostnames, credentials or PG text.
+ */
+export function memoryDbErrorCode(error) {
+  if (error instanceof AiMemoryError) return error.code;
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (code === "42501") return "MEMORY_DB_PERMISSION_DENIED";
+  if (code === "28P01" || code === "28000") return "MEMORY_DB_AUTH_FAILED";
+  if (code === "42P01" || code === "3F000" || code === "42703")
+    return "MEMORY_DB_SCHEMA_MISMATCH";
+  if (code.startsWith("08") || TRANSPORT_CODES.has(code))
+    return "MEMORY_DB_UNAVAILABLE";
+  return null;
+}
+function raiseDb(error) {
+  if (error instanceof AiMemoryError) throw error;
+  const mapped = memoryDbErrorCode(error);
+  if (mapped) throw new AiMemoryError(mapped);
+  throw error;
+}
+function guardPool(pool) {
+  const run = async (fn, args) => {
+    try { return await fn(...args); }
+    catch (error) { raiseDb(error); }
+  };
+  return {
+    query: (...args) => run(pool.query.bind(pool), args),
+    connect: async () => {
+      let client;
+      try { client = await pool.connect(); }
+      catch (error) { raiseDb(error); }
+      return {
+        query: (...args) => run(client.query.bind(client), args),
+        release: () => client.release(),
+      };
+    },
+    end: async () => { if (typeof pool.end === "function") await pool.end(); },
+  };
+}
 function invalid() { throw new AiMemoryError("INVALID_FIELDS"); }
 function string(value, max, required = true) {
   if (typeof value !== "string" || value.length > max || (required && !value.trim())) invalid();
@@ -39,11 +84,11 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
       !/^postgres(?:ql)?:\/\//i.test(connectionString))) {
     throw new AiMemoryError("MEMORY_NOT_CONFIGURED");
   }
-  const db = pool ?? new pg.Pool({
+  const db = guardPool(pool ?? new pg.Pool({
     connectionString,
     max:2, idleTimeoutMillis:15000, connectionTimeoutMillis:3500,
     allowExitOnIdle:true,
-  });
+  }));
 
   return Object.freeze({
     async listThreads(uid, limit = 50) {

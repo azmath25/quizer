@@ -35,9 +35,33 @@ test("both Quizer extraction status paths expose only sanitized diagnosis",()=>{
   const single=read("functions/src/mimo/extraction.js");
   const batch=read("functions/src/mimo/batch.js");
   const frontend=read("js/pages/ai-studio.js");
+  const desk=read("js/pages/documents.js");
+  const client=read("js/services/mimo-extraction.js");
   assert.match(single,/safeMimoRunDiagnostic\(run\.output\)/);
   assert.match(batch,/safeMimoRunDiagnostic\(run\.output\)/);
   assert.match(batch,/diagnosticCode:p\.diagnosticCode/);
-  assert.match(frontend,/describeMimoRunFailure\(result\)/);
-  assert.match(frontend,/describeMimoRunFailure\(page\)/);
+  assert.match(frontend,/describeExtractionFailure\(result\)/);
+  assert.match(frontend,/describeExtractionFailure\(page\)/);
+  assert.match(frontend,/page\.state==="failed"\|\|page\.state==="attention"/);
+  assert.match(desk,/status\.state==="failed"\|\|status\.state==="attention"/);
+  assert.match(desk,/describeExtractionFailure\(status\)/);
+  assert.match(client,/MIMO_RUN_FAILED is fallback only|MIMO_RUN_FAILED as fallback only/);
+});
+
+test("failed pages prefer allowlisted diagnostic plus HTTP; MIMO_RUN_FAILED is fallback only",()=>{
+  const client=read("js/services/mimo-extraction.js");
+  const start=client.indexOf("export function describeMimoRunFailure");
+  const fallback=client.indexOf("export function describeExtractionFailure");
+  const fn=client.slice(start,fallback+900);
+  assert.match(fn,/diagnosticCode/);
+  assert.match(fn,/diagnosticHttpStatus/);
+  assert.match(fn,/HTTP /);
+  assert.match(fn,/error\|\|""\)==="MIMO_RUN_FAILED"/);
+  assert.match(fn,/do not automatically retry/);
+  assert.doesNotMatch(fn,/postgres:\/\//);
+  assert.doesNotMatch(fn,/Bearer /);
+  const frontend=read("js/pages/ai-studio.js");
+  assert.match(frontend,/describeExtractionFailure\(result\)/);
+  assert.match(frontend,/page\.state==="failed"\|\|page\.state==="attention"/);
+  assert.doesNotMatch(frontend,/Attention: "\+result\.error[\s\S]{0,80}describeExtractionFailure/);
 });

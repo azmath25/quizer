@@ -126,6 +126,7 @@ export function extractionError(error) {
     MIMO_CONFLICT:"Mimo reported a storage checksum mismatch. The image was not used.",
     MIMO_INVALID_RESPONSE:"Mimo did not return a valid compiled PNG.",
     MIMO_UPSTREAM_UNAVAILABLE:"Mimo is temporarily unavailable. Try the download again without a new extraction.",
+    MIMO_RUN_FAILED:"Extraction failed. Check this existing job; do not automatically retry.",
   };
   return map[reason]||(error?.message&&error.message.length<160?error.message:
     "Document extraction could not be completed.");
@@ -141,6 +142,9 @@ export function describeMimoRunFailure(row) {
     provider_payload_too_large:"The source exceeded the provider request size limit.",
     provider_unprocessable_request:"The provider could not process the request.",
     provider_rate_limited:"The provider rate limit was reached; check this job before retrying.",
+    model_rpm_exhausted:"Mimo request-per-minute cap reached; retry after capacity opens.",
+    model_tpm_exhausted:"Mimo token-per-minute cap is too low for this request.",
+    provider_daily_quota_exhausted:"The provider daily quota is exhausted; retry after reset, not by re-uploading.",
     provider_request_rejected:"The provider rejected the request.",
     provider_server_response_unknown:"The provider returned a server error. The charge may be uncertain.",
     provider_unexpected_status:"The provider returned an unexpected status.",
@@ -153,6 +157,13 @@ export function describeMimoRunFailure(row) {
   if(!message)return "";
   const http=row?.diagnosticHttpStatus;
   return message+(Number.isInteger(http)&&http>=400&&http<=599?" (HTTP "+http+")":"");
+}
+/** Allowlisted diagnostic plus HTTP, with MIMO_RUN_FAILED as fallback only. */
+export function describeExtractionFailure(row) {
+  return describeMimoRunFailure(row) ||
+    (String(row?.error||"")==="MIMO_RUN_FAILED"
+      ?"Extraction failed. Check this existing job; do not automatically retry."
+      :"");
 }
 
 export function decodeMimoPng(encoded) {
