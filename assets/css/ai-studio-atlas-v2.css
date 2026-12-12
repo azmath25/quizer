@@ -462,3 +462,9 @@ body[data-page="ai"]{overflow:hidden}
   .axiom-studio .ai-library-toolbar label{width:100%}
   .axiom-studio .ai-library-toolbar input{width:100%}
 }
+
+/* Reviewed quiz draft artifact: retain native theme and readable source. */
+.axiom-studio .quiz-draft-artifact{margin-top:16px;padding:16px;border:1px solid var(--border);border-radius:var(--radius);min-width:0;background:var(--surface)}
+.axiom-studio .quiz-draft-artifact pre{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;padding:12px;background:var(--surface-alt)}
+.axiom-studio .quiz-draft-artifact details{margin:12px 0}
+.axiom-studio .quiz-draft-artifact .ai-primary{display:inline-flex;align-items:center;min-height:44px}
