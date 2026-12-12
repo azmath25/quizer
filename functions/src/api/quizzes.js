@@ -359,6 +359,10 @@ define(
       c.delete(`${qp}/draftItems/${itemId}`);
     }
     const remaining = order.filter((i) => !removes.includes(i));
+    if (r.itemOrder !== undefined)
+      assert(Array.isArray(r.itemOrder), "INVALID_FIELDS", "Invalid draft order.");
+    assert(new Set(removes).size === removes.length,
+      "INVALID_FIELDS", "Duplicate removed slot.");
     next.itemOrder = r.itemOrder
       ? r.itemOrder.map((k) => mapping[k] ?? id(k))
       : remaining;
