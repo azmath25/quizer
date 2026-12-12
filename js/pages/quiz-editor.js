@@ -673,6 +673,7 @@ async function edit(root, quizId) {
       const gone = [...removed];
       for (let i = 0; i < gone.length; i += 20) {
         const batch = gone.slice(i, i + 20);
+        saveState.textContent = `Removing problems ${Math.min(i + batch.length, gone.length)}/${gone.length}…`;
         currentOrder = currentOrder.filter((id) => !batch.includes(id));
         const r = await api("saveQuizDraft", {
           quizId,
@@ -702,6 +703,7 @@ async function edit(root, quizId) {
           problemRevisionId: slot.problemRevisionId,
           points: slot.points,
         }));
+        saveState.textContent = `Saving problem changes ${Math.min(i + batch.length, changed.length)}/${changed.length}…`;
         const r = await api("saveQuizDraft", {
           quizId,
           expectedDraftVersion: version,
@@ -761,7 +763,8 @@ async function edit(root, quizId) {
       dirty = false;
       store.clear();
       saveState.textContent = `Saved to Firebase · version ${draft.version}`;
-      rows();
+      // A metadata-only save must not recreate up to 500 DOM rows.
+      if (gone.length || changed.length || finalRequest?.itemOrder) rows();
       return true;
     } catch (error) {
       saveState.textContent = "Save incomplete — retry to continue";
