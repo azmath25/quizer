@@ -3,7 +3,7 @@
 // stale-while-revalidate. Unknown actions are always treated as writes.
 // Never classify "setStar" (or a future mutation) by a name prefix.
 const READ_ACTIONS = new Set([
-  "getSessionInfo", "listMyNotifications", "getDashboard",
+  "getSessionInfo", "listMyNotifications", "getDashboard", "getHomeSummary",
   "listUsers", "listActivity", "getAdminUserActivity", "adminListContent", "listJobs", "listMyJobs",
   "listProblems", "getProblem", "listProblemRevisions",
   "listPublicQuizzes", "listMyQuizzes", "getQuizDraft", "getQuizDraftItems",
@@ -20,7 +20,7 @@ const READ_ACTIONS = new Set([
 // Only on-demand collection summaries may persist in the small UI SWR cache.
 // Never retain protected question/answer payloads or signed Storage URLs.
 const CACHED_ACTIONS = new Set([
-  "getDashboard", "listPublicQuizzes", "listMyQuizzes",
+  "getDashboard", "getHomeSummary", "listPublicQuizzes", "listMyQuizzes",
   "listAvailableQuizzes", "listMyAttempts", "listTeacherAttempts",
   "listProblems", "listMyNotifications", "listMyApplications",
   "listTeacherRequests",
