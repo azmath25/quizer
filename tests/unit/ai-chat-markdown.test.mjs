@@ -85,18 +85,18 @@ test("unknown MathJax command leaves original pasted TeX available with error",a
   assert.ok(math);
   math.simulatedMathError=true;
   await typesetChatMarkdown(root,async()=>{});
-  const source=flatten(root).find(x=>x.className==="qa-tex-source");
+  const source=flatten(root).find(x=>x.className?.includes("qa-tex-source"));
   assert.ok(source);
   assert.equal(source.open,true);
   assert.equal(source.children[1].children[0].textContent,"\\(\\unknowncommand{x}\\)");
   await typesetChatMarkdown(root,async()=>{});
-  assert.equal(flatten(root).filter(x=>x.className==="qa-tex-source").length,1);
+  assert.equal(flatten(root).filter(x=>x.className?.includes("qa-tex-source")).length,1);
 });
 test("valid math can reveal original LaTeX; MathJax rejection expands it",async()=>{
   const root=new Node("main");
   renderChatMarkdown(root,"\\(x^2+1\\)");
   await typesetChatMarkdown(root,async()=>{throw Error("renderer failed");});
-  const toggle=flatten(root).find(x=>x.className==="qa-tex-source");
+  const toggle=flatten(root).find(x=>x.className?.includes("qa-tex-source"));
   assert.equal(toggle.open,true);
   assert.match(toggle.textContent,/x\^2/);
 });
@@ -107,4 +107,16 @@ test("unterminated display math is printed instead of swallowing the next paragr
   assert.match(uncompiled.textContent,/missing/);
   assert.match(uncompiled.textContent,/frac/);
   assert.ok(nodes.some(x=>x.tag==="p"&&x.textContent.includes("Following plain text")));
+});
+
+test("Markdown table math remains inline and one source control is added per reply",async()=>{
+  const root=new Node("main");
+  renderChatMarkdown(root,"| # | Question | Answer |\n|---|---|---:|\n| 1 | Compute \\( |x| \\) | \\(x^2\\) |\n| 2 | Equation | \\(\\frac{1}{2}\\) |\n\n---\n\nText");
+  const nodes=flatten(root);
+  assert.equal(nodes.filter(n=>n.tag==="tr").length,3);
+  assert.equal(nodes.filter(n=>n.tag==="td").length,6);
+  assert.equal(nodes.filter(n=>n.className==="qa-math").length,3);
+  await typesetChatMarkdown(root,async()=>{});
+  await typesetChatMarkdown(root,async()=>{});
+  assert.equal(flatten(root).filter(n=>n.className?.includes("qa-message-source")).length,1);
 });
