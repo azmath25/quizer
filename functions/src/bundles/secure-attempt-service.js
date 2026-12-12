@@ -50,9 +50,9 @@ function live(a,now) {
   assert(!a.deadlineAt || millis(now)<millis(a.deadlineAt),
     "ATTEMPT_EXPIRED","The saved attempt deadline has passed.");
 }
-function validateItems(itemIds,a,staff=false,{activeOnly=false}={}) {
+function validateItems(itemIds,a,staff=false,{activeOnly=false,maxItems=MAX_SLICE}={}) {
   assert(Array.isArray(itemIds) && itemIds.length>0 &&
-    itemIds.length<=MAX_SLICE,"INVALID_FIELDS","Request 1–20 questions.");
+    itemIds.length<=maxItems,"INVALID_FIELDS","Invalid question batch size.");
   const seen=new Set();
   return itemIds.map(itemId=>{
     const key=id(itemId,"item ID");
@@ -370,21 +370,20 @@ export function createSecureBundleAttemptService({
     if(!result)live(c.a,c.now);
     else assert(c.a.status!=="active" || c.staff,
       "ATTEMPT_FROZEN","Results unavailable.");
-    const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:!result});
+    const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:!result,maxItems:500});
     const showSolutions=result&&(c.staff||released(c.a,"solutions",c.now));
     const s=await source(c.a,true), allowed=new Set();
-    for(const itemId of ids){
-      const item=await s.getItem(itemId);
-      for(const v of Object.values(item.questionAssetBindings??{}))allowed.add(v);
-      if(showSolutions){
-        const key=await s.getKey(itemId);
-        for(const v of Object.values(key.solutionAssetBindings??{}))allowed.add(v);
+    for(let offset=0;offset<ids.length;offset+=20){
+      const rows=await Promise.all(ids.slice(offset,offset+20).map(async itemId=>Promise.all([s.getItem(itemId),showSolutions?s.getKey(itemId):null])));
+      for(const [item,key] of rows){
+        for(const v of Object.values(item.questionAssetBindings??{}))allowed.add(v);
+        for(const v of Object.values(key?.solutionAssetBindings??{}))allowed.add(v);
       }
     }
     return {assetIds:[...allowed].sort()};
   }
   return Object.freeze({
     enabled:true,questions,validateAnswers,navigationPreview,
-    resultPage,gradeBatch,previewManualGrade,allowedAssetIds,
+    resultPage,gradeBatch,previewManualGrade,allowedAssetIds,fullAssetScope:true,
   });
 }
