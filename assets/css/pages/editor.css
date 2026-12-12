@@ -714,3 +714,19 @@ body[data-page="problems"] .bank-main{min-width:0}
   #quiz-form .quiz-edit-grid[data-tab="preview"] > .quiz-problem-list {display:none}
   #quiz-form .quiz-problem-list {min-width:0}
 }
+
+/* Spacious mathematical workspace. */
+body[data-page="quiz-editor"] #main{max-width:1440px}
+#quiz-form #quiz-edit-panel .form-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+#quiz-form #quiz-edit-panel .panel{padding:16px}
+#quiz-form .quiz-problem-list .slot-row{gap:9px;min-width:0}
+#quiz-form .quiz-problem-list .slot-actions{flex-wrap:wrap;justify-content:flex-end}
+#quiz-form #quiz-preview-panel .math-content{overflow-x:auto}
+@media(min-width:901px){
+ body[data-page="quiz-editor"] #import-panel .editor-grid{grid-template-columns:minmax(280px,.58fr) minmax(0,1fr)}
+ body[data-page="quiz-editor"] #quiz-form .quiz-edit-grid[data-inspector="closed"]{grid-template-areas:"metadata problems"}
+}
+@media(max-width:760px){
+ #quiz-form .quiz-problem-list .slot-row{grid-template-columns:auto auto minmax(0,1fr) 65px}
+ #quiz-form .quiz-problem-list .slot-actions{grid-column:2/-1;justify-content:flex-start}
+}
