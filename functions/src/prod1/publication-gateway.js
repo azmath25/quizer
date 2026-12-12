@@ -36,7 +36,7 @@ function normalizedSource(loaded){
   return normalized;
 }
 export function createProd1PublicationGateway({
-  enabled=false,db,resolveActor,resolveOrigin,neonReader,
+  enabled=false,db,resolveActor,resolveOrigin,resolveOrigins,neonReader,
   verifyAssets,legacyDispatch,legacySource=null,
 }={}){
   if(enabled!==true)return Object.freeze({enabled:false,
@@ -121,8 +121,10 @@ export function createProd1PublicationGateway({
     // opening hundreds of Firestore reads at once.
     for(let start=0;start<draft.itemOrder.length;start+=20){
       const group=draft.itemOrder.slice(start,start+20);
-      const found=await Promise.all(group.map(itemId=>
-        get(db,"quizzes/"+quizId+"/draftItems/"+id(itemId))));
+      const paths=group.map(itemId=>"quizzes/"+quizId+"/draftItems/"+id(itemId));
+      const found=typeof db.getAll==="function"
+        ?(await db.getAll(...paths.map(path=>db.doc(path)))).map(s=>s.exists?s.data():null)
+        :await Promise.all(paths.map(path=>get(db,path)));
       found.forEach((raw,index)=>{
         const slot=itemData(raw);
         assert(slot.itemId===group[index],
@@ -135,10 +137,10 @@ export function createProd1PublicationGateway({
     // cap concurrent metadata calls rather than serializing 500 requests.
     const originById=new Map();
     const uniqueProblems=[...new Set(slots.map(slot=>slot.problemId))];
-    for(let start=0;start<uniqueProblems.length;start+=8){
-      const group=uniqueProblems.slice(start,start+8);
-      const resolved=await Promise.all(group.map(problemId=>
-        resolveOrigin({actor,problemId})));
+    const originBatch=typeof resolveOrigins==="function"?50:8;
+    for(let start=0;start<uniqueProblems.length;start+=originBatch){
+      const group=uniqueProblems.slice(start,start+originBatch);
+      const resolved=typeof resolveOrigins==="function"?await resolveOrigins({actor,problemIds:group}):await Promise.all(group.map(problemId=>resolveOrigin({actor,problemId})));
       group.forEach((problemId,index)=>originById.set(problemId,resolved[index]));
     }
     const origins=slots.map(slot=>originById.get(slot.problemId));
