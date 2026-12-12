@@ -30,8 +30,7 @@ export function createProd1FirebaseBankPorts({
       !Array.isArray(auth.token),"AUTH_REQUIRED",
       "A verified Firebase callable user is required.");
     const uid=id(auth.uid);
-    const role=await get("roles/"+uid);
-    const user=await get("users/"+uid);
+    const [role,user]=await Promise.all([get("roles/"+uid),get("users/"+uid)]);
     return Object.freeze({
       uid,
       role:role?.role??"student",
