@@ -25,11 +25,12 @@ export function createQuizerPrivateImageSigner({
     assert(now instanceof Date && Number.isFinite(now.valueOf()),
       "INVALID_FIELDS","Trusted timestamp required.");
     const expiresAt=new Date(now.getTime()+120000);
-    const links=[];
-    for(const raw of assetIds){
-      const assetId=id(raw,"asset ID");
-      const snapshot=await db.doc("assets/"+assetId).get();
-      const asset=snapshot.exists?snapshot.data():null;
+    const ids=assetIds.map(raw=>id(raw,"asset ID"));
+    const snapshots=ids.length&&typeof db.getAll==="function"?await db.getAll(...ids.map(assetId=>db.doc("assets/"+assetId))):null;
+    const byPath=snapshots?new Map(snapshots.map(s=>[s.ref.path,s])):null;
+    async function signOne(assetId){
+      const snapshot=byPath?byPath.get("assets/"+assetId):await db.doc("assets/"+assetId).get();
+      const asset=snapshot?.exists?snapshot.data():null;
       assert(asset?.kind==="image" && asset.status==="ready" &&
         SAFE_IMAGE_PATH.test(asset.storagePath??"") &&
         asset.storagePath.match(SAFE_IMAGE_PATH)?.[2]===assetId &&
@@ -52,9 +53,10 @@ export function createQuizerPrivateImageSigner({
         !url.includes("firebaseStorageDownloadTokens") &&
         !url.includes("sources%2F"),
         "RESOURCE_UNAVAILABLE","Invalid private image link.");
-      links.push({assetId,url,expiresAt,
-        contentType:asset.contentType});
+      return {assetId,url,expiresAt,contentType:asset.contentType};
     }
+    const links=[];
+    for(let i=0;i<ids.length;i+=5)links.push(...await Promise.all(ids.slice(i,i+5).map(signOne)));
     return {links};
   }
   return Object.freeze({enabled:true,signReadyAssets});
