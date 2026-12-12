@@ -176,7 +176,7 @@ export function validatePublishedBundleManifest(manifest,quizId,revisionId) {
 // It must never be derived from browser-provided flags or version IDs.
 // readObject MUST use Admin SDK with EXACT generation and bounded bytes.
 export async function readPrivatePublishedBundle({
-  manifest,quizId,revisionId,readObject,authorizePinnedRead,
+  manifest,quizId,revisionId,readObject,authorizePinnedRead,verifiedCache,
 }={}) {
   const m=validatePublishedBundleManifest(manifest,quizId,revisionId);
   assert(typeof readObject==="function" &&
@@ -186,6 +186,7 @@ export async function readPrivatePublishedBundle({
   assert(permission?.authorized===true &&
     permission.pinnedRevisionId===m.revisionId,
     "RESOURCE_UNAVAILABLE","Access to this pinned revision denied.");
+  const load=async()=>{
   const object=await readObject({storagePath:m.storagePath,
     generation:m.generation,maxBytes:MAX_BUNDLE_BYTES});
   assert(object && Buffer.isBuffer(object.bytes) &&
@@ -223,4 +224,14 @@ export async function readPrivatePublishedBundle({
   // Includes protected grading. QN10.3 must implement authorized slices;
   // never return this object from a client-accessible Firebase function.
   return bundle;
+  };
+  // The manifest and permission were checked above, including on cache hits.
+  // All metadata identifying the immutable representation is in the key.
+  return verifiedCache
+    ? verifiedCache.get(JSON.stringify(m),m.byteLength*3,async()=>{
+        const value=await load();
+        const freeze=v=>{if(v&&typeof v==="object"&&!Object.isFrozen(v)){for(const child of Object.values(v))freeze(child);Object.freeze(v);}return v;};
+        return freeze(value);
+      })
+    : load();
 }
