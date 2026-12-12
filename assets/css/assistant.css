@@ -242,3 +242,22 @@
 .ai-msg .qa-tex-source{font-size:.72rem;margin-top:6px;color:var(--muted);max-width:100%}
 .ai-msg .qa-tex-source summary{cursor:pointer}
 .ai-msg .qa-tex-source pre,.ai-msg .qa-tex-uncompiled{white-space:pre-wrap;overflow-wrap:anywhere;border:1px dashed var(--border);border-radius:8px;padding:8px;margin-top:6px;font: .78rem/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+
+/* Context and rich chat content use the existing palette. */
+.ai-context { flex:none; margin:0 12px; padding:8px 0; border-bottom:1px solid var(--border); min-width:0; }
+.ai-context[hidden] { display:none; }
+.ai-context summary { cursor:pointer; font-size:.82rem; font-weight:600; overflow-wrap:anywhere; }
+.ai-context-body { white-space:pre-wrap; overflow:auto; max-height:155px; font-size:.8rem; padding:6px 0; }
+/* Shared across floating assistant and AI Studio. */
+.qa-rich-message { min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.qa-table-scroll { max-width:100%; overflow-x:auto; margin:.65em 0; }
+.qa-table { width:100%; border-collapse:collapse; font-size:.9em; white-space:normal; }
+.qa-table th,.qa-table td { border:1px solid var(--border,var(--line,#dce3eb)); padding:7px 9px; vertical-align:top; text-align:left; }
+.qa-table th { font-weight:650; background:var(--surface,transparent); }
+.qa-table .qa-align-right { text-align:right; }
+.qa-table .qa-align-center { text-align:center; }
+.qa-rich-message .qa-message-source { display:block; margin:8px 0 0; max-width:100%; font-size:.72rem; color:var(--muted); }
+.qa-message-source summary { width:max-content; max-width:100%; margin-left:auto; cursor:pointer; }
+.qa-message-source pre { max-width:100%; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+.qa-rich-message .qa-display-math { max-width:100%; overflow-x:auto; }
+.qa-rich-message hr { border:0; border-top:1px solid var(--border,var(--line,#dce3eb)); margin:1em 0; }
