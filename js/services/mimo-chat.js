@@ -6,13 +6,8 @@
 import { getFirebaseServices, getSession } from "../firebase-client.js";
 
 export function canUseMimoTeacherChat(session = getSession()) {
-  return !!(
-    session?.roleResolved &&
-    session?.accountStatus === "active" &&
-    session?.user?.uid &&
-    session.user.emailVerified === true &&
-    (session?.capabilities?.teach === true || session?.capabilities?.admin === true)
-  );
+  // Core edition does not expose AI controls or initiate AI requests.
+  return false;
 }
 
 

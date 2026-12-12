@@ -4,13 +4,12 @@ const STEPS = {
   teacher: [
     ["teaching.html", "Teaching workspace", "Create quizzes, reuse problems from your bank, and review student attempts."],
     ["quizzes.html", "Quizzes", "Browse published quizzes as your students see them."],
-    ["activity.html", "Attempts and results", "Your activity is here. In results, you can review responses, release marks and see Ask AI."],
-    ["ai.html", "AI Studio", "Open the full AI workspace here. Problem Bank also has a quick Ask AI popup."],
+    ["activity.html", "Attempts and results", "Your activity is here. In results, you can review responses, release marks."],
     ["profile.html", "Profile", "Manage your appearance and starred items, or replay this tour."],
   ],
   student: [
     ["quizzes.html", "Start a quiz", "Browse quizzes. Open answers support a math keyboard and an optional handwriting scratchpad."],
-    ["activity.html", "Your results", "Resume unfinished quizzes and review submitted answers. Ask AI opens a popup only after submission."],
+    ["activity.html", "Your results", "Resume unfinished quizzes and review submitted answers."],
     ["profile.html", "Profile", "Your starred items, appearance and tour replay are here."],
   ],
 };

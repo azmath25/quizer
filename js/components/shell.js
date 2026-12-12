@@ -5,7 +5,6 @@ const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
   ["teach", "teaching.html", "Teaching"],
-  ["ai", "ai.html", "AI Studio"],
   ["admin", "admin.html", "Admin"],
 ];
 const THEMES = {
@@ -141,7 +140,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     const footer = document.querySelector("#site-footer");
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
-    if (showAssistant && s.authResolved)
+    if (false && showAssistant && s.authResolved)
       import("./assistant.js?v=17").then((m) => m.mountAssistant(s)).catch(() => {});
   };
   document.querySelector("#site-header").addEventListener("click", (event) => {
