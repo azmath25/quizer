@@ -12,7 +12,7 @@ const get = async(db,path) => {
 };
 
 export function createFirestoreSecureBundleService({
-  enabled=false, db, privateStorage, serverNow=()=>new Date(), verifiedCache=null,
+  enabled=false, db, privateStorage, serverNow=()=>new Date(), verifiedCache=null, readSnapshot=null,
 }={}) {
   if(enabled!==true) return createSecureBundleAttemptService();
   assert(db && typeof db.doc==="function" &&
@@ -21,6 +21,7 @@ export function createFirestoreSecureBundleService({
     typeof serverNow==="function",
     "INVALID_FIELDS","Trusted Firestore and private Storage ports required.");
 
+  const read=path=>readSnapshot?readSnapshot(path):get(db,path);
   return createSecureBundleAttemptService({
     enabled:true,
     serverNow,verifiedCache,
@@ -29,7 +30,7 @@ export function createFirestoreSecureBundleService({
         typeof verifiedCallableAuth.token==="object",
         "AUTH_REQUIRED","Verified Firebase callable identity required.");
       const uid=id(verifiedCallableAuth.uid,"verified actor ID");
-      const role=await get(db,"roles/"+uid);
+      const role=await read("roles/"+uid);
       return {
         uid,role:role?.role??"student",
         accountStatus:role?.accountStatus??"active",
@@ -39,8 +40,8 @@ export function createFirestoreSecureBundleService({
         roleVersion:role?.version??0,
       };
     },
-    loadAttempt:attemptId=>get(db,"attempts/"+id(attemptId)),
-    loadRevision:({quizId,revisionId})=>get(db,
+    loadAttempt:attemptId=>read("attempts/"+id(attemptId)),
+    loadRevision:({quizId,revisionId})=>read(
       "quizzes/"+id(quizId)+"/revisions/"+id(revisionId)),
     readPrivateObject:args=>privateStorage.readExact(args),
     loadLegacyItem:({quizId,revisionId,itemId})=>get(db,
