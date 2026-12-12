@@ -222,6 +222,11 @@ async function runner(root, initial, session) {
   // Older backend revisions simply fall back to getAttemptQuestions.
   if (a.firstQuestion?.itemId === a.order[index])
     seedItem(a.firstQuestion);
+  if(a.settings.allowBack && Array.isArray(a.initialQuestions)){
+    const allowed=new Set(a.order);
+    for(const item of a.initialQuestions.slice(0,99))
+      if(item && allowed.has(item.itemId) && !itemCache.has(item.itemId))seedItem(item);
+  }
   function fetchItem(itemId) {
     if (!itemCache.has(itemId))
       itemCache.set(
