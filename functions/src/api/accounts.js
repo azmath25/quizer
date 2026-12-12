@@ -463,3 +463,24 @@ define("listMyJobs", "teacher", ["limit","cursor"], async (c,r)=>{
     result:j.status==="succeeded"&&typeof j.result?.quizId==="string"?{quizId:j.result.quizId}:null
   }))};
 });
+
+// Compact home summary: query only the collections actually displayed.
+define("getHomeSummary", "guest", [], async (c) => {
+  const items = q => q.then(r => r.items);
+  if (!c.actor) return {publicQuizzes:await items(c.list("catalog",[],{limit:2}))};
+  requireRole(c.actor,"user");
+  const uid=c.actor.uid, teacher=["teacher","admin"].includes(c.actor.role)&&c.actor.emailVerified;
+  const [quizzes,attempts,marking]=await Promise.all([
+    teacher?items(c.list("quizzes",[["ownerId","==",uid],["lifecycle","==","active"]],{limit:2})):
+      items(c.list("catalog",[],{limit:2})),
+    items(c.list("attempts",[["studentId","==",uid]],{limit:5},"startedAt")),
+    teacher?items(c.list("attempts",[["quizOwnerId","==",uid],["gradeState","==","pending_manual"]],{limit:3},"startedAt")):
+      Promise.resolve([])
+  ]);
+  const result={attempts:attempts.map(a=>({id:a.id,quizId:a.quizId,quizTitle:a.quizTitle,status:a.status,gradeState:a.gradeState,startedAt:a.startedAt,lastSavedAt:a.lastSavedAt}))};
+  if(teacher){
+    result.myQuizzes=quizzes;
+    result.marking=marking.map(a=>({id:a.id,quizId:a.quizId,quizTitle:a.quizTitle,studentDisplayName:a.studentDisplayName,pending:a.totals.pending}));
+  }else result.publicQuizzes=quizzes;
+  return result;
+});
