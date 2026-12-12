@@ -25,6 +25,11 @@ export function createProd1FirebaseBankPorts({
     const snapshot=await db.doc(path).get();
     return snapshot.exists?snapshot.data():null;
   };
+  const getMany=async paths=>{
+    if(!paths.length)return [];
+    if(typeof db.getAll!=="function")return Promise.all(paths.map(get));
+    return (await db.getAll(...paths.map(path=>db.doc(path)))).map(s=>s.exists?s.data():null);
+  };
   const resolveFirebaseActor=async auth=>{
     assert(auth?.uid&&auth?.token&&typeof auth.token==="object"&&
       !Array.isArray(auth.token),"AUTH_REQUIRED",
@@ -45,8 +50,8 @@ export function createProd1FirebaseBankPorts({
     assert(Array.isArray(assetIds)&&assetIds.length<=MAX_ASSET_REFS&&
       assetIds.every(a=>typeof a==="string"),
       "INVALID_FIELDS","Too many or invalid asset references.");
-    for(const assetId of new Set(assetIds)){
-      const asset=await get("assets/"+id(assetId));
+    const assets=await getMany([...new Set(assetIds)].map(assetId=>"assets/"+id(assetId)));
+    for(const asset of assets){
       // The initial PROD1 writer only accepts author-owned ready images or
       // source files. Shared assets need a separately tested live grant gate.
       assert(asset&&asset.ownerId===actor.uid&&asset.status==="ready"&&
@@ -71,6 +76,13 @@ export function createProd1FirebaseBankPorts({
     // failure is never interpreted as a reason to write to Firestore.
     const legacy=await get("problems/"+id(problemId));
     return legacy?"firestore_legacy":"neon_revision";
+  };
+  const resolveProblemOrigins=async ({actor,problemIds})=>{
+    requireTeacher(actor);
+    assert(Array.isArray(problemIds)&&problemIds.length<=50,
+      "INVALID_FIELDS","Resolve at most 50 problem origins.");
+    return (await getMany(problemIds.map(problemId=>"problems/"+id(problemId))))
+      .map(legacy=>legacy?"firestore_legacy":"neon_revision");
   };
   const legacyHandle=async (action,auth,request)=>{
     assert(request?.action===action&&request?.apiVersion===2,
@@ -132,6 +144,6 @@ export function createProd1FirebaseBankPorts({
     return {items};
   };
   return Object.freeze({enabled:true,resolveFirebaseActor,verifyAssets,
-    verifyAssetCopy,readFirebaseImportJob,resolveProblemOrigin,
+    verifyAssetCopy,readFirebaseImportJob,resolveProblemOrigin,resolveProblemOrigins,
     legacyHandle,legacyListHeaders});
 }
