@@ -25,7 +25,12 @@ export async function mount(root) {
   const page = pagination(list, load);
   let loadId = 0;
   async function load(cursor) {
-    if (!cursor) list.innerHTML = loading();
+    const stamp = cursor ? loadId : ++loadId;
+    if (!cursor) {
+      page(null);
+      list.innerHTML = loading();
+    }
+    root.querySelector("[data-message]").replaceChildren();
     const actionName = {
       attempts: "listMyAttempts",
       requests: "listMyApplications",
@@ -36,12 +41,14 @@ export async function mount(root) {
       ...(cursor ? { cursor } : {}),
     };
     if (!cursor) {
-      const stamp = ++loadId;
       await apiSWR(actionName, params, (r) => stamp === loadId && render(r, null));
       return;
     }
-    render(await api(actionName, params), cursor);
-    function render(result, cursor) {    if (!cursor) list.innerHTML = "";
+    const result = await api(actionName, params);
+    if (stamp === loadId) render(result, cursor);
+    function render(result, cursor) {
+      if (stamp !== loadId) return;
+      if (!cursor) list.innerHTML = "";
     if (tab === "attempts")
       list.insertAdjacentHTML(
         "beforeend",
@@ -85,14 +92,20 @@ export async function mount(root) {
         tab === "attempts" ? linkButton("Browse quizzes", "quizzes.html") : "",
       );
     page(result.nextCursor);
-    }
     list.querySelectorAll("[data-read]").forEach(
       (b) =>
         (b.onclick = async () => {
-          await api("markNotificationRead", { notificationId: b.dataset.read });
-          b.replaceWith(document.createTextNode("Read"));
+          b.disabled = true;
+          try {
+            await api("markNotificationRead", { notificationId: b.dataset.read });
+            b.replaceWith(document.createTextNode("Read"));
+          } catch (error) {
+            b.disabled = false;
+            if (stamp === loadId) message(root, error.message);
+          }
         }),
     );
+    }
   }
   async function switchTab(value) {
     tab = value;
@@ -108,7 +121,7 @@ export async function mount(root) {
     .forEach(
       (b) =>
         (b.onclick = () =>
-          switchTab(b.dataset.tab).catch((err) => message(root, err.message))),
+          b.dataset.tab !== tab && switchTab(b.dataset.tab).catch((err) => message(root, err.message))),
     );
   await switchTab(tab);
 }
