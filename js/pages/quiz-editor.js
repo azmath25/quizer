@@ -331,11 +331,19 @@ async function importPage(root) {
         importedKeys=existing.processedKeys;
         progress(`Resuming import: ${importedKeys.length} of ${parsed.questions.length} saved`);
       }
-      for (const [alias,file] of files) {
-        if (importState.assets[alias]) continue;
-        importState.assets[alias] = await uploadAsset(file,(p)=>
-          progress(`${alias}: ${p.stage} ${p.percent}%`));
-        persist();
+      const pendingImages=[...files].filter(([alias])=>!importState.assets[alias]);
+      let completedImages=0;
+      for(let i=0;i<pendingImages.length;i+=3){
+        // Wait for every started upload and persist each successful receipt,
+        // including when one sibling fails. No overlapping import retries.
+        const settled=await Promise.allSettled(pendingImages.slice(i,i+3).map(async ([alias,file])=>{
+          importState.assets[alias]=await uploadAsset(file,(p)=>
+            progress(`Images ${completedImages}/${pendingImages.length} · ${alias}: ${p.stage} ${p.percent}%`));
+          completedImages++;
+          persist();
+        }));
+        const failure=settled.find(x=>x.status==="rejected");
+        if(failure)throw failure.reason;
       }
       if (!importState.sourceAssetId) {
         // Preserve the real uploaded .tex bytes if the editor has not changed
@@ -456,7 +464,7 @@ async function edit(root, quizId) {
     saveState = root.querySelector("#save-state"),
     preview = root.querySelector("#editor-preview");
   installEditorWorkspace({ root, form });
-  let previewOffset = 0;
+  let previewOffset = 0, previewLoaded = false, previewPending = null;
   const store = drafts(`quiz.${quizId}`),
     snapshot = () => ({
       fields: Object.fromEntries(
@@ -771,7 +779,12 @@ async function edit(root, quizId) {
       throw error;
     }
   }
-  async function previewPage(reset = true) {
+  function previewPage(reset = true) {
+    if (previewPending) return previewPending;
+    previewPending = renderPreviewPage(reset).then(()=>{previewLoaded=true;}).finally(()=>{previewPending=null;});
+    return previewPending;
+  }
+  async function renderPreviewPage(reset = true) {
     if (dirty)
       message(
         root,
@@ -843,7 +856,11 @@ async function edit(root, quizId) {
   action(root, "#more-preview", () => previewPage(false));
   bindAccessibleTabs(root,"[data-editor-tab]",b=>{
     root.querySelector("#quiz-form .editor-grid").dataset.tab=b.dataset.editorTab;
+    if(b.dataset.editorTab==="preview"&&!previewLoaded)
+      void previewPage().catch(error=>message(root,error.message));
   });
   rows();
-  await previewPage();
+  if(window.matchMedia("(min-width: 901px)").matches)
+    void previewPage().catch(error=>message(root,error.message));
+  else preview.innerHTML=empty("Preview your saved draft","Open Preview or select Refresh to load the mathematics.");
 }
