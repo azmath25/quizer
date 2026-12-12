@@ -15,8 +15,10 @@ const KEY = "mathquiz.assistant.mimo.v1";
 let root, log, form, input, fileList, state, pendingFiles, busy;
 let mountedUid = null, generation = 0;
 let disposeDock = () => {};
+let openPanel = null;
+let refreshContext = () => {};
 
-const fresh = () => ({ open: false, messages: [], threadId: null });
+const fresh = () => ({ open: false, messages: [], threadId: null, context: "", contextTitle: "" });
 const load = () => {
   try {
     const saved = JSON.parse(sessionStorage.getItem(KEY + "." + mountedUid));
@@ -42,6 +44,8 @@ const load = () => {
       });
     }
     return {open: saved.open === true, messages: messages.slice(-60),
+      context: typeof saved.context === "string" ? saved.context.slice(0,4000) : "",
+      contextTitle: typeof saved.contextTitle === "string" ? saved.contextTitle.slice(0,160) : "",
       threadId: typeof saved.threadId === "string" && /^[a-f0-9-]{36}$/i.test(saved.threadId)
         ? saved.threadId : null};
   } catch { return fresh(); }
@@ -53,13 +57,14 @@ const save = () => {
 };
 
 export function mountAssistant(session) {
-  const allowed = !!session?.capabilities?.teach && canUseMimoTeacherChat(session);
+  const allowed = canUseMimoTeacherChat(session);
   if (!allowed) {
     generation++;
     disposeDock();
     disposeDock = () => {};
     root?.remove();
     root = null;
+    openPanel = null;
     mountedUid = null;
     state = null;
     pendingFiles = [];
@@ -78,7 +83,7 @@ export function mountAssistant(session) {
   if (!document.querySelector("link[data-ai-css]")) {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = "assets/css/assistant.css?v=17";
+    link.href = "assets/css/assistant.css?v=18";
     link.dataset.aiCss = "";
     document.head.append(link);
   }
@@ -87,7 +92,7 @@ export function mountAssistant(session) {
   busy = false;
   root = document.createElement("div");
   root.id = "ai-assistant";
-  root.innerHTML = `<div class="ai-dock" aria-label="Floating assistant toolbar"><button class="ai-dock-handle" type="button" aria-label="Move assistant toolbar; arrow keys also work" title="Drag to move · arrow keys to reposition">⠿</button><button class="ai-fab" type="button" aria-label="Open AI assistant" aria-expanded="false"><span aria-hidden="true">✦</span><span class="ai-fab-text">Assistant</span></button><button class="ai-fab ai-snip-fab" type="button" aria-label="Snip visible page text or mathematics" title="Select page text and LaTeX · no screen sharing">✂</button><button class="ai-fab ai-pixel-fab" type="button" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission required">▣</button></div><aside class="ai-panel" role="dialog" aria-label="AI assistant" hidden><header class="ai-head"><div><strong>Teacher AI assistant</strong><span class="ai-tag">Mimo · Live</span></div><div class="ai-head-actions"><button class="icon-button" type="button" data-ai="snip-page" aria-label="Snip visible page text or mathematics" title="Snip page content · no permission">✂</button><button class="icon-button" type="button" data-ai="snip" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission">▣</button><a class="icon-button" data-ai="open-studio" href="ai.html" aria-label="Open saved chat in AI Studio" title="View saved conversation">↗</a><button class="icon-button" type="button" data-ai="reset" aria-label="Clear conversation" title="Clear conversation">↺</button><button class="icon-button" type="button" data-ai="close" aria-label="Close assistant">✕</button></div></header><span class="ai-grip ai-grip--w" data-grip="w" role="separator" aria-orientation="vertical" aria-label="Resize width (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--n" data-grip="n" role="separator" aria-orientation="horizontal" aria-label="Resize height (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--nw" data-grip="nw" aria-hidden="true"></span><div class="ai-log" aria-live="polite"></div><form class="ai-composer"><div class="ai-files"></div><div class="ai-row"><label class="ai-attach" title="Stage a local file (not supported by text chat yet)"><span aria-hidden="true">📎</span><span class="sr-only">Attach files</span><input type="file" multiple accept=".pdf,.tex,image/png,image/jpeg,image/webp" hidden></label><textarea rows="1" placeholder="Ask a mathematical question…" maxlength="3000" aria-label="Message"></textarea><button class="button primary small" type="submit">Send</button></div><p class="ai-footnote">Connected to Mimo for text chat. Images, PDFs and screenshots stay local and cannot be sent yet.</p></form></aside>`;
+  root.innerHTML = `<div class="ai-dock" aria-label="Floating assistant toolbar"><button class="ai-dock-handle" type="button" aria-label="Move assistant toolbar; arrow keys also work" title="Drag to move · arrow keys to reposition">⠿</button><button class="ai-fab" type="button" aria-label="Open AI assistant" aria-expanded="false"><span aria-hidden="true">✦</span><span class="ai-fab-text">Assistant</span></button><button class="ai-fab ai-snip-fab" type="button" aria-label="Snip visible page text or mathematics" title="Select page text and LaTeX · no screen sharing">✂</button><button class="ai-fab ai-pixel-fab" type="button" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission required">▣</button></div><aside class="ai-panel" role="dialog" aria-label="AI assistant" hidden><header class="ai-head"><div><strong>Teacher AI assistant</strong><span class="ai-tag">Mimo · Live</span></div><div class="ai-head-actions"><button class="icon-button" type="button" data-ai="snip-page" aria-label="Snip visible page text or mathematics" title="Snip page content · no permission">✂</button><button class="icon-button" type="button" data-ai="snip" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission">▣</button><a class="icon-button" data-ai="open-studio" href="ai.html" aria-label="Open saved chat in AI Studio" title="View saved conversation">↗</a><button class="icon-button" type="button" data-ai="reset" aria-label="Clear conversation" title="Clear conversation">↺</button><button class="icon-button" type="button" data-ai="close" aria-label="Close assistant">✕</button></div></header><span class="ai-grip ai-grip--w" data-grip="w" role="separator" aria-orientation="vertical" aria-label="Resize width (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--n" data-grip="n" role="separator" aria-orientation="horizontal" aria-label="Resize height (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--nw" data-grip="nw" aria-hidden="true"></span><details class="ai-context" hidden><summary></summary><div class="ai-context-body"></div></details><div class="ai-log" aria-live="polite"></div><form class="ai-composer"><div class="ai-files"></div><div class="ai-row"><label class="ai-attach" title="Stage a local file (not supported by text chat yet)"><span aria-hidden="true">📎</span><span class="sr-only">Attach files</span><input type="file" multiple accept=".pdf,.tex,image/png,image/jpeg,image/webp" hidden></label><textarea rows="1" placeholder="Ask a mathematical question…" maxlength="3000" aria-label="Message"></textarea><button class="button primary small" type="submit">Send</button></div><p class="ai-footnote">Connected to Mimo for text chat. Images, PDFs and screenshots stay local and cannot be sent yet.</p></form></aside>`;
   document.body.append(root);
   log = root.querySelector(".ai-log");
   form = root.querySelector("form");
@@ -103,6 +108,18 @@ export function mountAssistant(session) {
     save();
     if (open) input.focus({ preventScroll: true });
   };
+  openPanel = setOpen;
+  refreshContext = () => {
+    const ctx=root.querySelector(".ai-context");
+    ctx.hidden=!state.context;
+    ctx.querySelector("summary").textContent=state.contextTitle||"Problem context";
+    const body=ctx.querySelector(".ai-context-body");
+    body.textContent=state.context;
+    ctx.open=false;
+    const link=root.querySelector("[data-ai=open-studio]");
+    link.href=state.threadId?"ai.html?thread="+encodeURIComponent(state.threadId):"ai.html";
+  };
+  refreshContext();
   initResize(panel);
   disposeDock = initDockDrag(root.querySelector(".ai-dock"));
   const appendClip = async () => {
@@ -170,6 +187,9 @@ export function mountAssistant(session) {
       return;
     state.messages = [];
     state.threadId = null;
+    state.context = "";
+    state.contextTitle = "";
+    refreshContext();
     updateStudioLink();
     save();
     render();
@@ -200,6 +220,25 @@ export function mountAssistant(session) {
   log.addEventListener("click", onLogClick);
   render();
   setOpen(state.open);
+}
+
+// Problem-level Ask AI opens the same resizable assistant; a different
+// problem gets a fresh thread so unrelated conversation history is not sent.
+export function openContextAssistant({title="Ask AI",context=""}={}) {
+  const session=getSession();
+  if(!canUseMimoTeacherChat(session)){toast("Verified teacher access required.",{tone:"info"});return;}
+  mountAssistant(session);
+  if(!root||!openPanel)return;
+  const next=String(context||"").slice(0,4000);
+  if(busy){openPanel(true);toast("A reply is in progress. Open the problem again after it finishes.",{tone:"info"});return;}
+  if(next!==state.context){
+    state.messages=[];state.threadId=null;state.context=next;
+    state.contextTitle=String(title).slice(0,160);
+    pendingFiles=[];drawFiles();input.value="";
+    refreshContext();save();render();
+  }
+  openPanel(true);
+  return {close:()=>openPanel?.(false)};
 }
 
 function drawFiles() {
@@ -237,6 +276,7 @@ async function send({ prompt, files = [] }) {
       message, messages: state.messages, requestId,
     });
     if(state.threadId)payload.threadId=state.threadId;
+    payload.context=state.context||"";
   } catch (error) {
     toast(error.message, {tone:"error"});
     return;
@@ -266,6 +306,7 @@ async function send({ prompt, files = [] }) {
       role:"assistant", text:response.reply, confirmed:true,
       runId:response.runId || null,
     });
+    if(!response.saved)state.messages.push({role:"assistant",error:true,confirmed:false,text:"Reply received, but saved history could not be confirmed."});
     // Preserve the next draft written while Mimo is working.
   } catch (error) {
     if (generation !== myGeneration || mountedUid !== myOwner || !root) return;
