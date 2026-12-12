@@ -188,3 +188,23 @@ test("F1 teacher/admin nav keeps each route only once, including mobile More",()
     assert.equal(m.filter(x=>x==="profile.html").length,1);
   }
 });
+
+
+test("F1 nested quiz and teaching routes highlight exactly one navigation section",()=>{
+  const session={...teacher,authResolved:true,capabilities:{teach:true,admin:true}};
+  const cases={
+    catalog:"quizzes.html",quiz:"quizzes.html",access:"quizzes.html",
+    "quiz-editor":"teaching.html","quiz-manage":"teaching.html",
+    problems:"teaching.html","problem-edit":"teaching.html",
+    results:"activity.html",ai:"ai.html",admin:"admin.html",
+  };
+  for(const [page,href] of Object.entries(cases)){
+    for(const compact of [false,true]){
+      const nav=shellNav(session,{page,compact});
+      for(const html of [nav.desktop,nav.mobile]){
+        const active=[...html.matchAll(/href="([^"]+)" aria-current="page"/g)].map(m=>m[1]);
+        assert.deepEqual(active,[href],page+" / compact="+compact);
+      }
+    }
+  }
+});
