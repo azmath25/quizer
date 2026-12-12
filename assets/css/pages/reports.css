@@ -139,3 +139,6 @@ body[data-page="teaching"] #teaching-list.grid > :is(.empty,.loading){grid-colum
   body:is([data-page="teaching"],[data-page="activity"],[data-page="admin"]) .list-row .actions{flex-wrap:wrap;justify-content:flex-start}
   body:is([data-page="teaching"],[data-page="activity"],[data-page="admin"]) .list-row .button{min-height:44px}
 }
+
+/* Unified job monitor: compact rows and native theme-aware progress. */
+.job-filter{margin-block:8px;flex-wrap:wrap}.job-filter [aria-pressed="true"]{font-weight:650;box-shadow:inset 0 -2px currentColor}.job-row .row-main{min-width:0;overflow-wrap:anywhere}.job-progress{display:flex;gap:8px;align-items:center;font-size:.8rem;max-width:360px}.job-progress progress{flex:1;min-width:60px;height:8px;accent-color:var(--accent)}.job-progress span{white-space:nowrap}@media(max-width:600px){.job-row{align-items:flex-start;flex-wrap:wrap}.job-row .actions{justify-content:flex-start}}

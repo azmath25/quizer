@@ -1,3 +1,4 @@
+import {onLeave} from "../core/router.js";
 import {getSession} from "../firebase-client.js";
 import {mountJobs} from "../components/job-list.js";
 import { api, apiSWR } from "../services/api.js";
@@ -26,15 +27,16 @@ export async function mount(root) {
     `<div class="tabs workspace-subnav" role="tablist" aria-label="Activity"><button role="tab" data-tab="attempts">Attempts</button><button role="tab" data-tab="requests">Access requests</button><button role="tab" data-tab="updates">Updates</button>${canTeach?'<button role="tab" data-tab="jobs">Jobs</button>':""}</div><div data-message></div><div class="panel" id="activity-list"></div>`;
   const list = root.querySelector("#activity-list");
   const page = pagination(list, load);
-  let loadId = 0;
+  let loadId = 0, disposeJobs=null;
   async function load(cursor) {
     const stamp = cursor ? loadId : ++loadId;
     if (!cursor) {
+      disposeJobs?.();disposeJobs=null;
       page(null);
       list.innerHTML = loading();
     }
     root.querySelector("[data-message]").replaceChildren();
-    if(tab==="jobs"){page(null);await mountJobs(list,{valid:()=>stamp===loadId&&tab==="jobs"});return;}
+    if(tab==="jobs"){page(null);const dispose=await mountJobs(list,{valid:()=>stamp===loadId&&tab==="jobs"});if(stamp===loadId&&tab==="jobs")disposeJobs=dispose;else dispose?.();return;}
     const actionName = {
       attempts: "listMyAttempts",
       requests: "listMyApplications",
@@ -135,5 +137,6 @@ export async function mount(root) {
         (b.onclick = () =>
           b.dataset.tab !== tab && switchTab(b.dataset.tab).catch((err) => message(root, err.message))),
     );
+  onLeave(()=>{++loadId;disposeJobs?.();});
   await switchTab(tab);
 }

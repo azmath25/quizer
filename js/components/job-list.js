@@ -1,46 +1,107 @@
 import {api} from "../services/api.js";
+import {getSession} from "../firebase-client.js";
 import {readJobReceipts} from "../services/job-receipts.js";
+import {listMimoExtractions,listMimoBatches} from "../services/mimo-extraction.js";
 import {e,empty,loading,badge,date,linkButton,busy,message} from "./ui.js";
-const labels={publish_quiz:"Publish quiz",duplicate_quiz:"Duplicate quiz",export_backup:"Quiz backup",export_results:"Results export",finalize_asset:"Process image",import:"Quiz import",grade_attempt:"Grade attempt"};
+const labels={publish_quiz:"Publish quiz",duplicate_quiz:"Duplicate quiz",export_backup:"Quiz backup",export_quiz:"Quiz backup",export_results:"Results export",finalize_asset:"Process image",import:"Quiz import",grade_attempt:"Grade attempt"};
+const pending=new Set(["queued","running","submitted","accepted","pending","processing","staging"]);
+const attention=new Set(["failed","attention","ready_review","budget_exhausted"]);
+const normalized=j=>({...j,status:j.status||j.state||"queued"});
 export async function mountJobs(root,{valid=()=>true}={}){
-  root.innerHTML='<div class="section-head"><h2>Processing jobs</h2><button type="button" class="button secondary small" data-refresh-jobs>Refresh</button></div><div data-job-list></div>';
-  const list=root.querySelector("[data-job-list]");
-  let generation=0;
-  async function load(){
-    const stamp=++generation;
-    const current=()=>valid()&&generation===stamp&&list.isConnected;
-    list.innerHTML=loading("Loading jobs…");
-    let rows=[],fallback=false;
-    try{rows=(await api("listMyJobs",{limit:50})).items||[];}
-    catch{
-      // Compatibility while the new owner-scoped endpoint is being deployed.
-      // IDs are receipts only; the current user's server authorization is
-      // rechecked on every getJob call, never trusted from local storage.
-      fallback=true;
-      const receipts=readJobReceipts().slice(0,20);
-      const results=await Promise.allSettled(receipts.map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));
-      rows=results.filter(x=>x.status==="fulfilled").map(x=>x.value);
-    }
+  const epoch=getSession().epoch;
+  root.innerHTML='<div class="section-head"><h2>Jobs</h2><button type="button" class="button secondary small" data-refresh-jobs>Refresh</button></div><div class="job-filter actions" role="group" aria-label="Filter jobs"><button class="button ghost small" data-job-filter="active">Active</button><button class="button ghost small" data-job-filter="attention">Needs attention</button><button class="button ghost small" data-job-filter="all">All</button></div><p class="muted small" data-job-summary aria-live="polite"></p><div data-job-list></div><div class="actions" data-job-more></div>';
+  const list=root.querySelector("[data-job-list]"),summary=root.querySelector("[data-job-summary]"),more=root.querySelector("[data-job-more]");
+  const refresh=root.querySelector("[data-refresh-jobs]");
+  let rows=[],filter="all",timer=null,flight=null,cursor=null,issues=[],disposed=false,loaded=false;
+  const current=()=>!disposed&&valid()&&root.isConnected&&getSession().epoch===epoch;
+  const stop=()=>{disposed=true;clearTimeout(timer);document.removeEventListener("visibilitychange",visibility);};
+  function schedule(){
+    clearTimeout(timer);
+    if(!current()){stop();return;}
+    if(!document.hidden&&rows.some(j=>pending.has(j.status)))timer=setTimeout(()=>void load(),15000);
+  }
+  function visibility(){if(!current()){stop();return;}if(document.hidden)clearTimeout(timer);else if(rows.some(j=>pending.has(j.status)))void load();}
+  document.addEventListener("visibilitychange",visibility);
+  function render(){
     if(!current())return;
-    list.innerHTML=(fallback?'<p class="muted small">Showing recent job receipts from this browser. Full history requires the updated server.</p>':"")+(rows.length?rows.map(j=>{
-      const id=j.jobId||j.id,stage=j.progress?.stage||j.status;
-      const progress=j.progress?.total>0?j.progress.processed+" / "+j.progress.total:"";
-      const kind=j.kind||"",exported=kind.startsWith("export")&&j.status==="succeeded";
-      return '<div class="list-row"><div class="row-main"><h3>'+e(j.label||labels[kind]||kind.replaceAll("_"," ")||"Processing job")+'</h3><p>'+e(stage)+(progress?" · "+e(progress):"")+" · "+date(j.updatedAt)+'</p></div><div class="actions">'+badge(j.status,j.status==="succeeded"?"green":j.status==="failed"?"amber":"")+
-      (exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
-      (j.status==="failed"&&(kind!=="import"||j.background===true)?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
-      (j.status==="succeeded"&&j.result?.quizId?linkButton("Open quiz","quiz-manage.html?id="+encodeURIComponent(j.result.quizId),"secondary"):"")+
+    const active=rows.filter(j=>pending.has(j.status)).length,needs=rows.filter(j=>attention.has(j.status)).length;
+    summary.textContent=active+" active · "+needs+" need attention"+(issues.length?" · "+issues.join(" · "):"");
+    for(const b of root.querySelectorAll("[data-job-filter]"))b.setAttribute("aria-pressed",String(b.dataset.jobFilter===filter));
+    const visible=rows.filter(j=>filter==="all"||(filter==="active"?pending.has(j.status):attention.has(j.status)));
+    list.innerHTML=visible.length?visible.map(j=>{
+      const id=j.jobId||j.id,kind=j.kind||"",mimo=j.provider==="mimo";
+      const stage=j.progress?.stage||j.status, total=Number(j.progress?.total)||0, done=Math.max(0,Number(j.progress?.processed)||0);
+      const exported=kind.startsWith("export")&&j.status==="succeeded";
+      const state=({ready_review:"Ready for review",attention:"Needs action",budget_exhausted:"Paused",succeeded:"Completed"})[j.status]||j.status;
+      const title=j.fileName||j.label||labels[kind]||(mimo?"Document extraction":kind.replaceAll("_"," "))||"Processing job";
+      return '<div class="list-row job-row"><div class="row-main"><h3>'+e(title)+'</h3><p>'+e(stage)+(j.updatedAt||j.createdAt?" · "+date(j.updatedAt||j.createdAt):"")+'</p>'+
+      (total>0?'<div class="job-progress"><progress max="'+total+'" value="'+Math.min(done,total)+'" aria-label="Job progress"></progress><span>'+done+' / '+total+'</span></div>':"")+
+      (j.error?.message?'<p class="small danger-text">'+e(j.error.message)+'</p>':"")+
+      '</div><div class="actions">'+badge(state,j.status==="succeeded"||j.status==="completed"?"green":attention.has(j.status)?"amber":"")+
+      (mimo?linkButton("Open document","ai.html?artifact="+encodeURIComponent(id),"secondary"):"")+
+      (!mimo&&exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
+      (!mimo&&j.status==="failed"&&(kind!=="import"||j.background===true)?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
+      (!mimo&&j.status==="succeeded"&&j.result?.quizId?linkButton("Open quiz","quiz-manage.html?id="+encodeURIComponent(j.result.quizId),"secondary"):"")+
       '</div></div>';
-    }).join(""):empty("No processing jobs yet","New publication and export jobs will appear here."));
+    }).join(""):empty("No matching jobs",loaded?"New jobs will appear here after submission.":"");
+    more.innerHTML=cursor?'<button type="button" class="button secondary small" data-more-jobs>Load older Quizer jobs</button>':"";
+    more.querySelector("button")?.addEventListener("click",()=>void load(true));
     for(const b of list.querySelectorAll("[data-job-export]"))b.onclick=()=>busy(b,async()=>{
-      const f=await api("getExportLink",{jobId:b.dataset.jobExport});
-      if(!current())return;
+      const f=await api("getExportLink",{jobId:b.dataset.jobExport});if(!current())return;
       const a=document.createElement("a");a.href=f.url;a.download=f.filename;a.rel="noreferrer";a.textContent="Download "+f.filename;b.replaceWith(a);
     },root);
     for(const b of list.querySelectorAll("[data-job-retry]"))b.onclick=()=>busy(b,async()=>{
       await api("retryJob",{jobId:b.dataset.jobRetry});if(current())await load();
     },root);
   }
-  root.querySelector("[data-refresh-jobs]").onclick=()=>void load().catch(err=>message(root,err.message));
+  async function getQuizer(next){
+    try{return await api("listMyJobs",{limit:50,...(next?{cursor:next}:{})});}
+    catch(err){
+      // Only fall back for a missing endpoint on an older backend, not
+      // for connectivity, permissions or rate-limit failures.
+      const reason=err.details?.reason||err.reason;
+      if(next||reason!=="INVALID_FIELDS"||!/unknown action/i.test(err.message||""))throw err;
+      const results=await Promise.allSettled(readJobReceipts().slice(0,10).map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));
+      return {items:results.filter(x=>x.status==="fulfilled").map(x=>x.value),fallback:true};
+    }
+  }
+  function load(older=false){
+    if(!current())return Promise.resolve();
+    if(flight)return flight;
+    clearTimeout(timer);
+    const next=older?cursor:null;
+    if(!loaded)list.innerHTML=loading("Loading jobs…");
+    refresh.disabled=true;
+    flight=(async()=>{
+      const sources=older?[getQuizer(next)]:[getQuizer(null),listMimoExtractions(),listMimoBatches()];
+      const result=await Promise.allSettled(sources);
+      if(!current())return;
+      issues=[];
+      const q=result[0];
+      if(q.status==="fulfilled"){
+        const fresh=(q.value.items||[]).map(normalized);
+        const byId=new Map(rows.filter(j=>j.provider!=="mimo").map(j=>[j.jobId||j.id,j]));
+        fresh.forEach(j=>byId.set(j.jobId||j.id,j));
+        rows=[...rows.filter(j=>j.provider==="mimo"),...byId.values()];
+        if(older||!loaded||!cursor)cursor=q.value.nextCursor||null;
+        if(q.value.fallback)issues.push("Recent browser receipts only");
+      }else issues.push("Quizer jobs unavailable");
+      if(!older)for(let i=1;i<3;i++){
+        const kind=i===1?"single":"batch",r=result[i];
+        if(r.status==="fulfilled"){
+          rows=rows.filter(j=>!(j.provider==="mimo"&&j.kind===kind));
+          rows.push(...(r.value.jobs||[]).map(j=>normalized({...j,provider:"mimo",kind})));
+        }else issues.push(kind==="single"?"AI page jobs unavailable":"AI document jobs unavailable");
+      }
+      rows.sort((a,b)=>String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||"")));
+      loaded=true;render();
+    })().catch(err=>{if(current())message(root,err.message);}).finally(()=>{
+      flight=null;if(current()){refresh.disabled=false;schedule();}else stop();
+    });
+    return flight;
+  }
+  for(const b of root.querySelectorAll("[data-job-filter]"))b.onclick=()=>{filter=b.dataset.jobFilter;render();};
+  refresh.onclick=()=>void load();
   await load();
+  return stop;
 }
