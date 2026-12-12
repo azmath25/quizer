@@ -114,10 +114,27 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       .filter(([key]) => key !== "admin" || s.capabilities.admin)
       .filter(([key]) => key !== "ai" || s.capabilities.teach || s.capabilities.admin)
       .filter(([key]) => key !== "activity" || !!s.user);
-    const active = (url) =>
-      url.split(".")[0] === page ||
-      (page === "home" && url === "index.html") ||
-      (page === "catalog" && url === "quizzes.html");
+    const active = (url) => {
+      const sectionByPage = {
+        home: "index.html",
+        catalog: "quizzes.html",
+        quiz: "quizzes.html",
+        access: "quizzes.html",
+        activity: "activity.html",
+        results: "activity.html",
+        teaching: "teaching.html",
+        "quiz-manage": "teaching.html",
+        "quiz-editor": "teaching.html",
+        problems: "teaching.html",
+        "problem-edit": "teaching.html",
+        guide: "teaching.html",
+        ai: "ai.html",
+        admin: "admin.html",
+        profile: "profile.html",
+        login: "login.html",
+      };
+      return url === sectionByPage[page];
+    };
     // At tablet widths keep the primary teacher destinations visible and
     // move secondary links to a single accessible More menu, not display:none.
     const compact = compactNavQuery?.matches === true;
@@ -204,6 +221,16 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     if (!event.target.closest("#theme-menu")) {
       const menu = document.querySelector("#theme-menu");
       if (menu) menu.open = false;
+    }
+    for (const menu of document.querySelectorAll(".global-more[open], .mobile-more[open]")) {
+      if (!menu.contains(event.target) || event.target.closest("a[href]")) menu.open = false;
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    for (const menu of document.querySelectorAll(".global-more[open], .mobile-more[open]")) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
     }
   });
   watchSession(draw);
