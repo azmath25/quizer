@@ -45,6 +45,7 @@ export const isStale = (t) => t !== token;
 export const onLeave = (fn) => cleanups.push(fn);
 export const onLeaveGuard = (fn) => guards.push(fn);
 export const loadModule = (file) => {
+  if (!routes[file]) return Promise.reject(new Error("Unknown route."));
   if (!modules.has(file))
     modules.set(
       file,
