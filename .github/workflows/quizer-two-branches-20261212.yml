@@ -71,6 +71,7 @@ jobs:
           for p in js/components/shell.js js/pages/home.js js/pages/profile.js js/pages/teaching.js js/pages/problems.js js/pages/quiz-editor.js js/components/tour.js js/services/mimo-chat.js; do
             node --check "$p"
           done
+          node scripts/sync-functions-shared.mjs
           node scripts/verify-static.mjs
           node scripts/build.mjs
           ! grep -q 'js/pages/ai-studio.js' dist/ai.html
