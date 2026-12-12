@@ -74,31 +74,31 @@ function leave() {
       fn();
     } catch {}
 }
-async function ensureCSS(hrefs) {
+const styleLoads = new WeakMap();
+async function ensureCSS(hrefs, t) {
   const wanted = new Set(hrefs.map((h) => new URL(h, base).href)),
     links = [...document.querySelectorAll("link[data-route-css]")],
     have = new Set(links.map((l) => l.href));
-  await Promise.all(
-    [...wanted]
-      .filter((h) => !have.has(h))
-      .map(
-        (href) =>
-          new Promise((done) => {
-            const l = document.createElement("link");
-            l.rel = "stylesheet";
-            l.href = href;
-            l.dataset.routeCss = "";
-            l.onload = l.onerror = done;
-            document.head.append(l);
-            setTimeout(done, 3000);
-          }),
-      ),
-  );
-  for (const l of links) if (!wanted.has(l.href)) l.remove();
+  await Promise.all([...wanted].map(href => {
+    const existing = links.find(l => l.href === href);
+    if (existing) return styleLoads.get(existing) || Promise.resolve();
+    const l = document.createElement("link");
+    l.rel = "stylesheet"; l.href = href; l.dataset.routeCss = "";
+    const ready = new Promise(done => {
+      l.onload = l.onerror = done;
+      setTimeout(done, 3000);
+    });
+    styleLoads.set(l, ready);
+    document.head.append(l);
+    return ready;
+  }));
+  if (isStale(t)) return;
+  for (const l of document.querySelectorAll("link[data-route-css]"))
+    if (!wanted.has(l.href)) l.remove();
 }
 async function show(file, t) {
   const [page, title, styles] = routes[file];
-  await ensureCSS(styles);
+  await ensureCSS(styles, t);
   if (isStale(t)) return;
   document.body.dataset.page = page;
   document.title = `${title} · Math Quiz`;
@@ -125,7 +125,7 @@ export async function go(href, { replace = false } = {}) {
 export async function startRouter(renderPage) {
   render = renderPage;
   const first = fileOf(new URL(location.href));
-  for (const l of document.querySelectorAll('link[href*="css/pages/"]'))
+  for (const l of document.querySelectorAll('link[href*="css/pages/"],link[href*="css/problem-card.css"]'))
     l.dataset.routeCss = "";
   document.addEventListener("click", (event) => {
     if (
