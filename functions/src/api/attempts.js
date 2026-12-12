@@ -142,9 +142,10 @@ define(
   "verified",
   ["quizId", "sourceAttemptId"],
   async (c, r) => {
-    const quiz = await c.get(path("quizzes", r.quizId)),
-      pp = `quizzes/${r.quizId}/participants/${c.actor.uid}`;
-    let part = await c.get(pp, false);
+    const pp = `quizzes/${r.quizId}/participants/${c.actor.uid}`;
+    const [quiz, initialPart] = await c.getMany([path("quizzes", r.quizId), pp], false);
+    assert(quiz, "RESOURCE_UNAVAILABLE", "This quiz is unavailable.");
+    let part = initialPart;
     if (part?.activeAttemptId) {
       let existing = await c.get(`attempts/${part.activeAttemptId}`, false);
       if (existing) {
@@ -205,8 +206,11 @@ define(
       shuffleOptions:settings.shuffleOptions===true,
       retry:Boolean(r.sourceAttemptId),
     });
-    const itemDocs=new Map(await Promise.all(firstIds.map(async itemId=>
-      [itemId,await c.get(itemPath(itemId))])));
+    const [firstDocs, profile] = await Promise.all([
+      c.getMany(firstIds.map(itemPath)),
+      c.get(`users/${c.actor.uid}`, false),
+    ]);
+    const itemDocs = new Map(firstIds.map((itemId,i) => [itemId,firstDocs[i]]));
     if(total===null)
       total=selected.reduce((sum,itemId)=>sum+itemDocs.get(itemId).points,0);
     const optionOrder={};
@@ -215,8 +219,7 @@ define(
         const ids=itemDocs.get(itemId).options.map(o=>o.id);
         optionOrder[itemId]=settings.shuffleOptions?shuffle(ids):ids;
       }
-    const profile = await c.get(`users/${c.actor.uid}`, false),
-      attemptId = c.key("att_", r.quizId);
+    const attemptId = c.key("att_", r.quizId);
     const times = [
         settings.durationSeconds
           ? millis(c.now) + settings.durationSeconds * 1000
@@ -307,6 +310,9 @@ async function attemptItemRow(c, a, attemptId, itemId) {
     c.get(`quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`),
     c.get(`attempts/${attemptId}/answers/${itemId}`, false),
   ]);
+  return makeAttemptItemRow(item, answer);
+}
+function makeAttemptItemRow(item, answer) {
   return {
     ...studentItem(item),
     answer: answer
@@ -338,8 +344,7 @@ define(
       "INVALID_FIELDS",
       "Request 1–20 problems.",
     );
-    const items = [];
-    let bytes = 0;
+    // Validate the entire scope before touching any question content.
     for (const itemId of r.itemIds) {
       id(itemId);
       const index = a.order.indexOf(itemId);
@@ -351,7 +356,17 @@ define(
         "RESOURCE_UNAVAILABLE",
         "This problem is unavailable.",
       );
-      const row = await attemptItemRow(c, a, r.attemptId, itemId);
+    }
+    const itemPaths = r.itemIds.map(itemId =>
+      `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`);
+    const answerPaths = r.itemIds.map(itemId =>
+      `attempts/${r.attemptId}/answers/${itemId}`);
+    const docs = await c.getMany([...itemPaths, ...answerPaths], false);
+    const items = [];
+    let bytes = 0;
+    for (let i = 0; i < r.itemIds.length; i++) {
+      assert(docs[i], "RESOURCE_UNAVAILABLE", "This problem is unavailable.");
+      const row = makeAttemptItemRow(docs[i], docs[i + r.itemIds.length]);
       const size = byteSize(row);
       if (bytes + size > 1000000 && items.length) break;
       bytes += size;
@@ -393,6 +408,8 @@ define(
     let count = a.answeredCount,
       changed = false;
     const answeredIds = new Set(a.answeredItemIds ?? []);
+    // Authorize every requested item before batching its immutable content
+    // and mutable answer snapshot inside the same transaction.
     for (const change of r.changes) {
       fields(change, ["itemId", "value", "expectedRevision"], "answer");
       const itemId = id(change.itemId);
@@ -405,9 +422,15 @@ define(
         "INVALID_FIELDS",
         "You cannot change that problem now.",
       );
-      const item = await c.get(
-        `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`,
-      );
+    }
+    const changeIds = r.changes.map(change => change.itemId);
+    const rows = await c.getMany([
+      ...changeIds.map(itemId => `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`),
+      ...changeIds.map(itemId => `${p}/answers/${itemId}`),
+    ], false);
+    for (let i = 0; i < r.changes.length; i++) {
+      const change = r.changes[i], itemId = change.itemId, item = rows[i];
+      assert(item, "RESOURCE_UNAVAILABLE", "This problem is unavailable.");
       text(
         change.value,
         "Response",
@@ -425,7 +448,7 @@ define(
         "Choose a valid option.",
       );
       const ap = `${p}/answers/${itemId}`,
-        old = await c.get(ap, false);
+        old = rows[i + r.changes.length];
       version(old?.revision ?? 0, change.expectedRevision);
       if ((old?.value ?? "") === change.value) {
         confirmed.push({
