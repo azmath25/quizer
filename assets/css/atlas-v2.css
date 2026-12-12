@@ -482,3 +482,11 @@ body[data-page="home"] .home-ordered .home-section .section-head a{
     grid-template-columns:minmax(0,1fr);
   }
 }
+
+/* Keep the active destination visible even inside the compact More menu. */
+@media(max-width:760px){
+  #mobile-nav .mobile-more.has-current summary{
+    background:var(--brand-tint);color:var(--brand)
+  }
+  #mobile-nav .mobile-more-options a{flex-direction:row;justify-content:flex-start}
+}
