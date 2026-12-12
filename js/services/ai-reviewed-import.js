@@ -36,7 +36,7 @@ export async function importApprovedExtraction(prepared,{
   }catch{}
   // Stable per source+teacher+approved-content import intent. A corrected
   // review produces a NEW fingerprint and cannot mutate an older receipt.
-  const nonce="aireview_"+(await sourceDigest(JSON.stringify([
+  const nonce="aireview_bg_"+(await sourceDigest(JSON.stringify([
     actor.user.uid,sourceJobId,target,fingerprint,visibility,
   ]))).slice(0,45);
   if(!recovery){
@@ -48,7 +48,7 @@ export async function importApprovedExtraction(prepared,{
       onProgress("Source: "+progress.stage),"source");
     const created=await api("createImportJob",{
       name:title,sourceAssetId,itemCount:records.length,
-      bankOnly:target==="bank",sourceFingerprint:fingerprint,
+      bankOnly:target==="bank",sourceFingerprint:fingerprint,background:true,
     },nonce);
     recovery={jobId:created.jobId,sourceAssetId,fingerprint};
     try{localStorage.setItem(checkpointKey,JSON.stringify(recovery));}catch{}
@@ -62,6 +62,23 @@ export async function importApprovedExtraction(prepared,{
     // Retain the confirmed receipt across page reloads and repeat clicks.
     // No private question text or secret is stored in browser storage.
     return checkpoint.result;
+  }
+  if(checkpoint.background===true){
+    if(["queued","running","failed"].includes(checkpoint.status))
+      return {jobId:recovery.jobId,background:true,status:checkpoint.status};
+    if(checkpoint.status!=="staging")throw Error("Existing import requires manual reconciliation.");
+    const batches=planImportBatches(records);
+    for(let i=0;i<batches.length;i++){
+      const group=batches[i];
+      const requestId="aireview_stage_"+(await sourceDigest(JSON.stringify([recovery.jobId,i,group]))).slice(0,40);
+      await api("stageImportBatch",{jobId:recovery.jobId,batchIndex:i,records:group},requestId);
+      onProgress("Accepted input "+(i+1)+" of "+batches.length);
+    }
+    const finish={jobId:recovery.jobId,title,description:"Imported from teacher-reviewed Mimo extraction",
+      settings:DEFAULT_SETTINGS,order:records.map(x=>x.importItemKey)};
+    const sealId="aireview_seal_"+(await sourceDigest(JSON.stringify(finish))).slice(0,40);
+    await api("sealImportJob",finish,sealId);
+    return {jobId:recovery.jobId,background:true,status:"queued"};
   }
   if(checkpoint.status!=="running")throw Error("Existing import requires manual reconciliation.");
   const remaining=missingImportRecords(records,checkpoint.processedKeys);

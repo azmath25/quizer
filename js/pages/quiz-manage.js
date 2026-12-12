@@ -1,6 +1,6 @@
 import {announceJob} from "../services/job-receipts.js";
 import { go } from "../core/router.js";
-import { api, waitForJob } from "../services/api.js";
+import { api } from "../services/api.js";
 import {
   pageHead,
   linkButton,
@@ -58,19 +58,6 @@ export async function mount(root) {
     quiz = data.quiz;
     draft = data.draft;
   }
-  async function progress(jobId) {
-    message(root, "Processing…", "info");
-    const result = await waitForJob(jobId, (j) =>
-      message(
-        root,
-        `${j.progress.stage}: ${j.progress.processed} / ${j.progress.total}`,
-        "info",
-      ),
-    );
-    message(root, "Completed.", "success");
-    await refresh();
-    return result;
-  }
   async function showContent() {
     panel.innerHTML = `<div class="workspace-grid"><div class="stack"><section class="panel"><div class="section-head"><h2>Content</h2>${badge(quiz.lifecycle === "trashed" ? "Trash" : quiz.publishedRevisionId ? "Published" : "Draft", quiz.publishedRevisionId ? "green" : "")}</div><p class="muted">${e(draft.description || "No description added.")}</p><div class="stat-grid"><div class="stat"><strong>${draft.itemOrder.length}</strong><span>Problems in draft</span></div><div class="stat"><strong>${points(data.items.reduce((s, i) => s + i.points, 0))}</strong><span>Total points</span></div><div class="stat"><strong>${draft.settings.durationSeconds ? Math.round(draft.settings.durationSeconds / 60) : "∞"}</strong><span>Minutes</span></div><div class="stat"><strong>${draft.version}</strong><span>Draft version</span></div></div><hr><p class="muted small">Students take the published version. Save and publish your draft when it is ready.</p><div class="actions">${linkButton("Edit problems and settings", `upload.html?id=${quizId}`, "secondary")}<button class="button primary" id="publish" ${quiz.lifecycle === "trashed" || quiz.publishingJobId ? "disabled" : ""}>Publish draft</button></div>${quiz.publishingJobId ? `<div class="notice">A publication or copy is processing.<div class="actions"><button class="button secondary" id="check-job">Check progress</button><button class="button secondary" id="retry-job">Retry failed job</button><button class="button ghost" id="cancel-job">Cancel failed job</button></div></div>` : ""}</section><section class="panel"><div class="section-head"><h2>Published revisions</h2><button type="button" class="button secondary small" id="revisions-load">Load revisions</button></div><div id="revisions">${empty("Revisions not loaded", "Press Load revisions to view published versions.")}</div></section></div><aside class="stack"><section class="panel"><h2>Quiz link</h2><p class="muted small">The link stays the same after you edit or publish a revision.</p><p class="link-output">${e(shareURL)}</p><button class="button secondary" id="copy-link">Copy quiz link</button></section><section class="panel"><h2>Manage content</h2><div class="stack"><button class="button secondary" id="duplicate">Duplicate as a private quiz</button><button class="button secondary" id="backup" ${!quiz.publishedRevisionId ? "disabled" : ""}>Export published backup</button>${quiz.publishedRevisionId ? '<button class="button secondary" id="unpublish">Unpublish</button>' : ""}<button class="button ${quiz.lifecycle === "trashed" ? "primary" : "secondary"}" id="trash">${quiz.lifecycle === "trashed" ? "Restore as private" : "Move to Trash"}</button></div><div id="export-download"></div><p class="muted small">Trash keeps versions and student results. Restored quizzes require approval.</p></section></aside></div>`;
     action(panel, "#copy-link", async () => {
@@ -103,8 +90,10 @@ export async function mount(root) {
       go("activity.html#jobs");
     });
     action(panel, "#retry-job", async () => {
-      await api("retryJob", { jobId: quiz.publishingJobId });
-      await progress(quiz.publishingJobId);
+      const jobId=quiz.publishingJobId;
+      await api("retryJob", { jobId });
+      announceJob(jobId,"Publication retry");
+      await refresh();
       await showContent();
     });
     action(panel, "#cancel-job", async () => {

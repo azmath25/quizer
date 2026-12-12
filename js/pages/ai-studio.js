@@ -11,6 +11,7 @@ import {submitMimoExtraction,readMimoExtraction,readMimoPng,listMimoExtractions,
   buildTeacherReview,decideTeacherReview,exportTeacherReview,
   extractionError,describeMimoRunFailure,decodeMimoPng} from "../services/mimo-extraction.js";
 import {importApprovedExtraction} from "../services/ai-reviewed-import.js";
+import {announceJob} from "../services/job-receipts.js";
 import {uploadAsset,resolveImages} from "../services/assets.js";
 import {snipPageContent} from "../components/page-snip.js";
 import {mountLocalSourcePreview} from "../components/ai-source-preview.js";
@@ -604,6 +605,7 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
           title:title.value,sourceJobId:result.jobId,target,
           onProgress:progress=>status(progress),
         });
+        if(saved.background){announceJob(saved.jobId,"Reviewed problem import");status("Job created — track progress in My activity / Jobs.");return;}
         if(target==="quiz"&&saved.quizId)location.assign("upload.html?id="+encodeURIComponent(saved.quizId));
         else location.assign("problems.html");
       }catch(e){status(String(e.message||"Import failed").slice(0,250),true);}
@@ -638,6 +640,13 @@ function showQuizDraftArtifact(container,prepared,{title,sourceJobId}){
         title:title||prepared.title,sourceJobId,target:"quiz",
         onProgress:value=>{progress.textContent=value;},
       });
+      if(saved?.background){
+        announceJob(saved.jobId,"Reviewed quiz import");
+        const link=node("a","Open Jobs","ai-primary");link.href="activity.html#jobs";
+        save.replaceWith(link);
+        progress.textContent="Job accepted. Your private quiz draft will be available in Jobs when complete.";
+        return;
+      }
       if(!saved?.quizId)throw Error("Saved draft ID unavailable.");
       const link=node("a","Open in quiz editor","ai-primary");
       link.href="upload.html?id="+encodeURIComponent(saved.quizId);
@@ -831,6 +840,7 @@ async function selectBatch(id){
             sourceJobId:id,title:prepared.title,target:job.target,
             onProgress:message=>status(message),
           });
+          if(saved.background){announceJob(saved.jobId,"Reviewed document import");status("Job accepted — track progress in My activity / Jobs.");button.disabled=false;return;}
           if(job.target==="quiz"&&saved.quizId)
             location.assign("upload.html?id="+encodeURIComponent(saved.quizId));
           else location.assign("problems.html");

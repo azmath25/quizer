@@ -6,6 +6,7 @@ const AI_INTERFACE_ENABLED = true;
 const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
+  ["jobs", "activity.html#jobs", "Jobs"],
   ["teach", "teaching.html", "Teaching"],
   ...(AI_INTERFACE_ENABLED ? [["ai", "ai.html", "AI Studio"]] : []),
   ["admin", "admin.html", "Admin"],
@@ -117,7 +118,8 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       .filter(([key]) => key !== "teach" || s.capabilities.teach)
       .filter(([key]) => key !== "admin" || s.capabilities.admin)
       .filter(([key]) => key !== "ai" || s.capabilities.teach || s.capabilities.admin)
-      .filter(([key]) => key !== "activity" || !!s.user);
+      .filter(([key]) => key !== "activity" || !!s.user)
+      .filter(([key]) => key !== "jobs" || s.capabilities.teach || s.capabilities.admin);
     const active = (url) => {
       const sectionByPage = {
         home: "index.html",
@@ -137,6 +139,10 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
         profile: "profile.html",
         login: "login.html",
       };
+      if(page==="activity"){
+        if(url==="activity.html#jobs")return location.hash==="#jobs";
+        if(url==="activity.html")return location.hash!=="#jobs";
+      }
       return url === sectionByPage[page];
     };
     // At tablet widths keep the primary teacher destinations visible and
@@ -191,6 +197,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     const mobileExtra = teacher
       ? [["profile", "profile.html", "Profile"],
          ["activity", "activity.html", "My activity"],
+         ["jobs", "activity.html#jobs", "Jobs"],
          ...(s.capabilities.admin ? [["admin", "admin.html", "Admin"]] : [])]
       : [];
     mobileNav.style.setProperty("--mobile-items", String(mobileLinks.length + (mobileExtra.length ? 1 : 0)));
