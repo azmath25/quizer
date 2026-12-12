@@ -42,8 +42,8 @@ export function createProd1DraftMutationGateway({
     const actor=requireTeacher(await resolveActor(auth));
     const quizId=id(r.quizId);
     const pins=[];
-    let needsHybrid=false;
-    for(const item of upserts){
+    // Bounded read-only preflight matches the three-connection SQL pool.
+    async function preflight(item){
       fields(item,slotFields);
       assert(Boolean(item.clientKey)!==Boolean(item.itemId),
         "INVALID_FIELDS","Choose one client key or item ID.");
@@ -53,7 +53,6 @@ export function createProd1DraftMutationGateway({
       assert(["firestore_legacy","neon_revision"].includes(origin),
         "RESOURCE_UNAVAILABLE","Unknown problem provenance.");
       if(origin==="neon_revision"){
-        needsHybrid=true;
         const resolved=await neonReader.getProblemForTeacher({
           actor,problemId,revisionId});
         // First release permits only self-owned Neon pins. Third-party
@@ -65,9 +64,11 @@ export function createProd1DraftMutationGateway({
           "RESOURCE_UNAVAILABLE","Owner's pinned Neon revision unavailable.");
         await verifyAssets({actor,assetIds:assetIds(resolved.content,resolved.grading)});
       }
-      pins.push({item,problemId,revisionId,origin});
+      return {item,problemId,revisionId,origin};
     }
-    if(!needsHybrid)
+    for(let i=0;i<upserts.length;i+=3)
+      pins.push(...await Promise.all(upserts.slice(i,i+3).map(preflight)));
+    if(!pins.some(pin=>pin.origin==="neon_revision"))
       return (await legacyDispatch(db,auth,r)).data;
     const digest=hash(r);
     // Only trusted Firebase actors can reach this transaction; the current
@@ -79,11 +80,18 @@ export function createProd1DraftMutationGateway({
         return snap.exists?snap.data():null;
       };
       const rp="operations/"+actor.uid+"/requests/"+r.requestId;
-      const [receipt,role,quiz,draft]=await Promise.all([
+      const [receipt,role,quiz,draft,maintenance]=await Promise.all([
         read(rp),read("roles/"+actor.uid),
         read("quizzes/"+quizId),
         read("quizzes/"+quizId+"/drafts/current"),
+        read("system/maintenance"),
       ]);
+      assert(role&&role.accountStatus!=="disabled",
+        "ACCOUNT_DISABLED","This account is disabled.");
+      assert(["teacher","admin"].includes(role.role),
+        "ROLE_REQUIRED","Teacher access required.");
+      assert(!maintenance?.enabled,"MAINTENANCE",
+        "The quiz service is temporarily in maintenance. Please try again later.");
       if(receipt){
         assert(receipt.inputHash===digest,
           "VERSION_CONFLICT","Request ID was reused.");
