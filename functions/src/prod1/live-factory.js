@@ -91,7 +91,7 @@ export async function createProd1LiveRuntime({
       neonReader:bank.read});
     const draftMutations=createProd1DraftMutationGateway({
       enabled:true,db,resolveActor:ports.resolveFirebaseActor,
-      resolveOrigin:ports.resolveProblemOrigin,
+      resolveOrigin:ports.resolveProblemOrigin,resolveOrigins:ports.resolveProblemOrigins,
       neonReader:bank.read,legacyDispatch,
       verifyAssets:ports.verifyAssets});
     const legacySource=createProd1LegacyPublicationSource({
@@ -101,7 +101,7 @@ export async function createProd1LiveRuntime({
       verifyAssets:ports.verifyAssets});
     const publication=createProd1PublicationGateway({
       enabled:true,db,resolveActor:ports.resolveFirebaseActor,
-      resolveOrigin:ports.resolveProblemOrigin,neonReader:bank.read,
+      resolveOrigin:ports.resolveProblemOrigin,resolveOrigins:ports.resolveProblemOrigins,neonReader:bank.read,
       verifyAssets:ports.verifyAssets,legacyDispatch,
       legacySource});
     const finisher=createProd1ImportFinisher({
