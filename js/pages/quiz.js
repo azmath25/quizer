@@ -325,6 +325,32 @@ async function runner(root, initial, session) {
       warming = false;
     }
   }
+  // Only look ahead when the server permits revisiting future questions.
+  // Fetch the next problem's authorized signed links AND warm the actual
+  // image bytes while the current problem is being answered.
+  let diagramWarm = null;
+  function warmNextDiagrams() {
+    if (!a.settings.allowBack || stopped || getSession().epoch !== epoch) return;
+    const nextId = a.order[index + 1];
+    if (!nextId || diagramWarm?.id === nextId) return;
+    const ticket = {id:nextId};
+    diagramWarm = ticket;
+    void (async () => {
+      const next = await fetchItem(nextId);
+      if (stopped || diagramWarm !== ticket || getSession().epoch !== epoch) return;
+      const urls = await resolveImages(next.questionAssetBindings || {}, ctx);
+      if (stopped || diagramWarm !== ticket || getSession().epoch !== epoch) return;
+      // Retain the decoded images until the next lookahead. No additional
+      // permission bypass, no answer keys, no unbounded whole-quiz downloads.
+      ticket.images = Object.values(urls).filter(Boolean).map(url => {
+        const image = new Image();
+        image.referrerPolicy = "no-referrer";
+        image.src = url;
+        return image;
+      });
+      await Promise.allSettled(ticket.images.map(img => img.decode?.()));
+    })().catch(() => { if(diagramWarm === ticket) diagramWarm = null; });
+  }
   async function showQuestion() {
     if (stopped) return;
     const view = ++viewSequence;
@@ -360,6 +386,7 @@ async function runner(root, initial, session) {
         img.dataset.quizImagePending = "true";
     }
     fillQuestionImages(bindings, view);
+    warmNextDiagrams();
     function change(value) {
       const base = answers.get(itemId) ?? { revision: 0, value: "" };
       if (
