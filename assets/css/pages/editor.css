@@ -663,3 +663,19 @@ body[data-page="problems"] .bank-layout:not(:has(.selection-panel:not([hidden]))
   max-width: 820px;
   width: 100%;
 }
+
+/* F3/F4: preserve full source and mathematical preview, without horizontal clipping. */
+body:is([data-page="quiz-editor"],[data-page="problem-edit"]) :is(.editor-grid,.editor-panel,.editor-preview,.source-input){min-width:0}
+body:is([data-page="quiz-editor"],[data-page="problem-edit"]) .source-input{width:100%;max-width:100%}
+body[data-page="problems"] .bank-main{min-width:0}
+@media(min-width:901px){
+  body[data-page="quiz-editor"] .editor-grid[data-inspector="closed"]{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:900px){
+  body:is([data-page="quiz-editor"],[data-page="problem-edit"]) .editor-preview{min-width:0;overflow-x:auto}
+  body:is([data-page="quiz-editor"],[data-page="problem-edit"]) .editor-actions{flex-wrap:wrap}
+}
+@media(max-width:760px){
+  body:is([data-page="quiz-editor"],[data-page="problem-edit"]) .editor-actions .save-state{flex:1 1 100%;overflow-wrap:anywhere}
+  body[data-page="problems"] .pager .button{min-height:44px}
+}
