@@ -56,12 +56,19 @@ export async function mount(root) {
           : {}),
       ...(cursor ? { cursor } : {}),
     };
+    try {
     if (!cursor) {
       await apiSWR(action, params, (r) => stamp === loadId && render(r, null));
       return;
     }
     const result = await api(action, params);
     if (stamp === loadId) render(result, cursor);
+    } catch(error) {
+      if(stamp!==loadId || error.reason==="SESSION_CHANGED") return;
+      if(!cursor) list.innerHTML=empty("Could not load this list","Try again using the button below.",'<button type="button" class="button secondary" data-retry-list>Retry</button>');
+      list.querySelector("[data-retry-list]")?.addEventListener("click",()=>void load());
+      message(root,error.message);
+    }
     function render(result, cursor) {
       if (stamp !== loadId) return;
       if (!cursor) {
