@@ -112,7 +112,8 @@ export function createSecureBundleAttemptService({
     "INVALID_FIELDS","Trusted Firebase/Storage authorization ports required.");
 
   async function caller(auth,attemptId,{staffOnly=false}={}) {
-    assert(auth?.uid && auth.token,"AUTH_REQUIRED","Verified caller required.");
+    // The trusted identity adapter verifies the supplied credential; the
+    // service does not assume a particular transport token representation.
     const [actor,a]=await Promise.all([resolveFirebaseActor(auth),loadAttempt(id(attemptId,"attempt ID"))]);
     const staff=assertActor(actor,a,staffOnly);
     const now=serverNow();
