@@ -87,8 +87,7 @@ export async function mount(root, session) {
       busy(
         event.currentTarget,
         async () => {
-          await load(nextCursor);
-          turn(page + 1);
+          if (await load(nextCursor)) turn(page + 1);
         },
         root,
       );
@@ -665,9 +664,11 @@ export async function mount(root, session) {
   let loadToken = 0;
   async function load(cursor) {
     const first = !cursor;
+    const token = first ? ++loadToken : loadToken;
     if (first) {
-      loadToken++;
       page = 0;
+      nextCursor = null;
+      pager.hidden = true;
       rows = [];
       list.innerHTML = loading();
     }
@@ -687,34 +688,35 @@ export async function mount(root, session) {
           limit: 100,
           ...(next ? { cursor: next } : {}),
         });
+        if (token !== loadToken) return false;
         fresh.push(...result.items);
         next = result.nextCursor;
         if (!next) break;
       }
     } else {
       if (first) {
-        const token = ++loadToken;
         await apiSWR(
           "listProblems",
           { ...base, limit: 12 },
-          async (data, stale) => {
-            if (!stale) await stars;
+          (data) => {
             if (token !== loadToken) return;
             rows = [...data.items];
-            render();
             setPage(data.nextCursor);
           },
         );
-        return;
+        await stars;
+        if (token === loadToken) render();
+        return token === loadToken;
       }
       const result = await api("listProblems", { ...base, limit: 12, cursor });
       fresh = result.items;
       next = result.nextCursor;
     }
     await stars;
+    if (token !== loadToken) return false;
     rows.push(...fresh);
-    render();
     setPage(next);
+    return true;
   }
   function bindCards(scope) {
     scope.querySelectorAll("[data-select]").forEach(
@@ -828,6 +830,7 @@ export async function mount(root, session) {
         busy(
           b,
           async () => {
+            if (view === b.dataset.view) return;
             view = b.dataset.view;
             root
               .querySelectorAll("[data-view]")
