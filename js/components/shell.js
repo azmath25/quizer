@@ -2,11 +2,12 @@ import { watchSession, getSession } from "../firebase-client.js";
 import { icon, e } from "./ui.js";
 // Brand is the Home link. Each other destination appears only once in
 // the active global navigation (or its compact More menu).
+const AI_INTERFACE_ENABLED = true;
 const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
   ["teach", "teaching.html", "Teaching"],
-  ["ai", "ai.html", "AI Studio"],
+  ...(AI_INTERFACE_ENABLED ? [["ai", "ai.html", "AI Studio"]] : []),
   ["admin", "admin.html", "Admin"],
 ];
 const THEMES = {
@@ -161,6 +162,8 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     }
     const account = document.querySelector("#account-link");
     account.href = s.authResolved && !s.user ? "login.html" : "profile.html";
+    if (active(s.authResolved && !s.user ? "login.html" : "profile.html")) account.setAttribute("aria-current", "page");
+    else account.removeAttribute("aria-current");
     // The visible name is hidden only on narrow mobile headers.
     account.setAttribute("aria-label", s.authResolved && !s.user ? "Sign in" : "Profile");
     account.innerHTML = s.user
@@ -175,8 +178,8 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       ["quiz", "quizzes.html", "Quizzes"],
       ...(s.capabilities.teach
         ? [["teach", "teaching.html", "Teaching"]]
-        : s.user ? [["activity", "activity.html", "Activity"]] : []),
-      ...(teacher ? [["ai", "ai.html", "AI Studio"]] : []),
+        : s.user && !teacher ? [["activity", "activity.html", "Activity"]] : []),
+      ...(AI_INTERFACE_ENABLED && teacher ? [["ai", "ai.html", "AI Studio"]] : []),
       ...(!teacher
         ? [["profile", s.user ? "profile.html" : "login.html", s.user ? "Profile" : "Sign in"]]
         : []),
@@ -192,14 +195,14 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       `<a href="${url}" ${active(url) ? 'aria-current="page"' : ""}>
         ${icon(key === "ai" ? "sparkles" : key)}<span>${e(label)}</span></a>`
     ).join("") + (mobileExtra.length
-      ? `<details class="mobile-more">
+      ? `<details class="mobile-more ${mobileExtra.some(([,url]) => active(url)) ? "has-current" : ""}">
           <summary aria-label="More destinations">${icon("profile")}<span>More</span></summary>
           <div class="mobile-more-options">${mobileExtra.map(navLink).join("")}</div>
         </details>` : "");
     const footer = document.querySelector("#site-footer");
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
-    if (showAssistant && s.authResolved)
+    if (AI_INTERFACE_ENABLED && showAssistant && s.authResolved)
       import("./assistant.js?v=17").then((m) => m.mountAssistant(s)).catch(() => {});
   };
   document.querySelector("#site-header").addEventListener("click", (event) => {
