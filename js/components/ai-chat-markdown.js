@@ -12,7 +12,7 @@ function inline(parent, input, depth = 0) {
   let last = 0;
   for (const match of input.matchAll(regex)) {
     const token = match[0];
-    if (match.index > last) parent.append(document.createTextNode(input.slice(last, match.index)));
+    if (match.index > last) parent.append(document.createTextNode(input.slice(last, match.index).replace(/\\\|/g,"|")));
     let node;
     if (token.startsWith("$") || token.startsWith("\\(") || token.startsWith("\\[")) {
       node = document.createElement("span");
@@ -44,14 +44,13 @@ function inline(parent, input, depth = 0) {
     parent.append(node);
     last = match.index + token.length;
   }
-  if (last < input.length) parent.append(document.createTextNode(input.slice(last)));
+  if (last < input.length) parent.append(document.createTextNode(input.slice(last).replace(/\\\|/g,"|")));
 }
 
 
 function tableCells(line) {
   const text=line.trim();
-  const protectedRanges=[...text.matchAll(new RegExp(INLINE.source,"g"))]
-    .filter(m=>/^(?:\\[([]|\$|\x60)/.test(m[0]))
+  const protectedRanges=[...text.matchAll(/\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\x60[^\x60\n]+\x60/g)]
     .map(m=>[m.index,m.index+m[0].length]);
   let cells=[], start=0, range=0;
   for(let i=0;i<text.length;i++){
@@ -64,7 +63,7 @@ function tableCells(line) {
   cells.push(text.slice(start).trim());
   if(text.startsWith("|"))cells.shift();
   if(text.endsWith("|")&&cells.at(-1)==="")cells.pop();
-  return cells.map(x=>x.replace(/\\\|/g,"|"));
+  return cells;
 }
 function tableStart(lines,i){
   const head=tableCells(lines[i]||""), sep=tableCells(lines[i+1]||"");
