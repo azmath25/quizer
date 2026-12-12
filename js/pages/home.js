@@ -4,7 +4,13 @@ import { linkButton, quizCard, empty, e, icon, badge, date, notice } from "../co
 // The home page is a dashboard, not a second navigation menu.
 // Keep one dashboard request, all previous data, and capability-checked links.
 export async function mount(root, session) {
-  await apiSWR("getDashboard", {}, data => draw(root, session, data));
+  try {
+    await apiSWR("getHomeSummary", {}, data => draw(root, session, data));
+  } catch(error) {
+    // Older backend editions do not yet expose the compact summary.
+    if(!/invalid-argument|not-found|unimplemented/.test(error.code||""))throw error;
+    await apiSWR("getDashboard", {}, data => draw(root, session, data));
+  }
 }
 
 function draw(root, session, data) {
