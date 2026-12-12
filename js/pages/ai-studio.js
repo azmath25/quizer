@@ -585,13 +585,14 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
     head.append(importButtons);container.append(head);return;
   }
   for(const target of ["quiz","bank"]){
-    const button=node("button",target==="quiz"?"Import approved to private quiz":"Import approved to Problem Bank","ai-primary");
+    const button=node("button",target==="quiz"?"Preview quiz draft":"Import approved to Problem Bank","ai-primary");
     button.type="button";button.disabled=!sourceVerified;
     button.onclick=async()=>{
-      if(!confirm("Import only the teacher-approved questions into your private "+(target==="quiz"?"quiz draft":"problem bank")+"?"))return;
+      if(target==="bank"&&!confirm("Import only teacher-approved questions into your Problem Bank?"))return;
       button.disabled=true;
       try{
         const prepared=exportTeacherReview(review,title.value);
+        if(target==="quiz"){showQuizDraftArtifact(head,prepared,{title:title.value,sourceJobId:result.jobId});return;}
         const saved=await importApprovedExtraction(prepared,{
           title:title.value,sourceJobId:result.jobId,target,
           onProgress:progress=>status(progress),
@@ -606,6 +607,37 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
   head.append(importButtons);container.append(head);
 }
 
+// A reviewed extraction is presented as an artifact before any import.
+ // The real saved quiz ID, not copied chat text, opens the existing editor.
+function showQuizDraftArtifact(container,prepared,{title,sourceJobId}){
+  if(!Array.isArray(prepared?.items)||!prepared.items.length||
+     typeof prepared.latex!=="string"||!prepared.latex.trim())
+    throw Error("No approved questions are available for a quiz draft.");
+  const card=node("section","","ai-card quiz-draft-artifact");
+  card.append(node("h3",title||prepared.title||"Reviewed quiz draft"));
+  card.append(node("p",prepared.items.length+" reviewed problems · Private draft · Not published","ai-muted"));
+  const source=node("details");
+  source.append(node("summary","View LaTeX source"),node("pre",prepared.latex));
+  card.append(source);
+  const save=node("button","Save private draft","ai-primary");save.type="button";
+  const progress=node("p","Ready to save","ai-muted");progress.setAttribute("role","status");
+  save.onclick=async()=>{
+    save.disabled=true;
+    try{
+      const saved=await importApprovedExtraction(prepared,{
+        title:title||prepared.title,sourceJobId,target:"quiz",
+        onProgress:value=>{progress.textContent=value;},
+      });
+      if(!saved?.quizId)throw Error("Saved draft ID unavailable.");
+      const link=node("a","Open in quiz editor","ai-primary");
+      link.href="upload.html?id="+encodeURIComponent(saved.quizId);
+      save.replaceWith(link);progress.textContent="Saved as a private quiz draft. You can edit and publish it in Quizer.";
+    }catch(error){progress.textContent=safeError(error);save.disabled=false;}
+  };
+  card.append(save,progress);
+  const old=container.querySelector(".quiz-draft-artifact");
+  if(old)old.replaceWith(card);else container.append(card);
+}
 function makeBatchPngViewer(jobId,pageNumber){
   return createMimoPngViewer({
     jobId,pageNumber,
@@ -768,13 +800,15 @@ async function selectBatch(id){
     if(job.state==="ready_review"){
       const button=node("button",job.target==="bank"
         ?"Import all approved questions to Problem Bank"
-        :"Create private quiz draft from all approved questions","ai-primary");
+        :"Preview reviewed quiz draft","ai-primary");
       button.type="button";
       button.onclick=async()=>{
-        if(!confirm("Import only reviewed, approved questions from the entire document?"))return;
+        if(job.target==="bank"&&!confirm("Import only reviewed, approved questions from the entire document?"))return;
         button.disabled=true;
         try{
           const prepared=await readMimoBatchPrepared(id);
+          if(id!==selectedJob)return;
+          if(job.target==="quiz"){showQuizDraftArtifact(target,prepared,{title:prepared.title,sourceJobId:id});button.disabled=false;return;}
           const saved=await importApprovedExtraction(prepared,{
             sourceJobId:id,title:prepared.title,target:job.target,
             onProgress:message=>status(message),
