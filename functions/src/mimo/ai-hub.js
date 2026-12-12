@@ -5,7 +5,7 @@
  */
 import {createTeacherChat} from "./teacher-chat.js";
 import {createExtractionService} from "./extraction.js";
-import {AiMemoryError,sharedAiMemoryStore} from "./memory-store.js";
+import {AiMemoryError,memoryDbErrorCode,sharedAiMemoryStore} from "./memory-store.js";
 
 export class AiHubError extends Error {
   constructor(code) { super(code); this.name = "AiHubError"; this.code = code; }
@@ -179,5 +179,5 @@ export function createAiHub({
 export function aiHubErrorCode(error) {
   if (error instanceof AiHubError || error instanceof AiMemoryError)
     return error.code;
-  return null;
+  return memoryDbErrorCode(error);
 }
