@@ -233,8 +233,10 @@ define(
 );
 define("getQuizDraft", "teacher", ["quizId"], async (c, r) => {
   const quiz = await getOwnedQuiz(c, r.quizId);
-  const draft = await c.get(`quizzes/${r.quizId}/drafts/current`);
-  const items = await c.all(`quizzes/${r.quizId}/draftItems`);
+  const [draft,items] = await Promise.all([
+    c.get(`quizzes/${r.quizId}/drafts/current`),
+    c.all(`quizzes/${r.quizId}/draftItems`),
+  ]);
   return {
     quizId: r.quizId,
     quiz,
