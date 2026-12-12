@@ -27,13 +27,21 @@ export async function mount(root, session) {
   let offset = 0,
     current,
     nextOffset = null,
-    poll;
+    poll, loadSequence = 0, disposed = false;
+  const stopPoll = () => { disposed = true; ++loadSequence; clearTimeout(poll); };
+  document.addEventListener("session-cleared", stopPoll, { once: true });
+  onLeave(() => { stopPoll(); document.removeEventListener("session-cleared", stopPoll); });
   async function load(reset = true) {
+    if (disposed) return;
+    const stamp = ++loadSequence;
+    clearTimeout(poll);
+    const valid = () => !disposed && stamp === loadSequence;
     if (reset) offset = 0;
     const actionName = session.capabilities.admin
       ? "getAdminAttempt"
       : "getAttemptResult";
     const result = await api(actionName, { attemptId, offset, limit: 10 });
+    if (!valid()) return;
     current = result.attempt;
     nextOffset = result.nextOffset;
     if (reset) {
@@ -71,7 +79,7 @@ export async function mount(root, session) {
       const turn = async (to) => {
         offset = to;
         await load(false);
-        root.querySelector("#review-list").scrollIntoView({ block: "start" });
+        root.querySelector("#review-list")?.scrollIntoView({ block: "start" });
       };
       action(root, "#prev-results", () => turn(Math.max(0, offset - 10)));
       action(root, "#next-results", () => turn(nextOffset));
@@ -152,6 +160,7 @@ export async function mount(root, session) {
           '<p class="notice warning">The old app omitted response text from this large result.</p>',
         );
       const legacy = await api("getLegacyResponses", { attemptId, limit: 100 });
+      if (!valid()) return;
       list.insertAdjacentHTML(
         "beforeend",
         legacy.items
@@ -170,6 +179,7 @@ export async function mount(root, session) {
         },
         { kind: "result", id: attemptId },
       );
+      if (!valid()) return;
       const row = document.createElement("article");
       row.className = "panel review-question";
       const choiceAnswer =
@@ -179,6 +189,7 @@ export async function mount(root, session) {
       row.innerHTML = `<div class="question-meta"><strong>PROBLEM ${offset + i + 1}</strong><div class="actions">${item.grade ? badge(item.grade.status, item.grade.status === "correct" ? "green" : item.grade.status === "incorrect" ? "red" : "amber") : ""}<span>${item.grade ? points(item.grade.awarded) + " / " : ""}${points(item.points)} points</span></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<ol class="preview-options">${item.options.map((o, i) => `<li class="math-content">${String.fromCharCode(65 + i)}. ${latexHTML(o.textLatex, images)}</li>`).join("")}</ol>` : ""}<div class="review-answer"><div class="label">${current.status === "active" ? "Last saved response" : "Submitted response"}</div><div class="math-content">${latexHTML(choiceAnswer ?? item.answer.value, images) || '<span class="muted">Unanswered</span>'}</div></div><div class="actions"><span class="muted small">${item.answer.updatedAt ? "Saved " + date(item.answer.updatedAt) : "No saved response"}</span>${current.status !== "active" && canUseMimoTeacherChat(session) ? '<button type="button" class="button secondary small" data-ask-ai-result>Ask AI</button>' : ""}<button class="button ghost small" data-history>Change history</button></div>${item.grade?.feedbackLatex ? `<div class="notice"><strong>Teacher feedback</strong><div class="math-content">${latexHTML(item.grade.feedbackLatex)}</div></div>` : ""}${item.solution ? `<details class="answer-key"><summary>Answer and solution</summary>${item.type === "choice" ? `<p class="math-content">${latexHTML(item.options.find((o) => o.id === item.solution.correctOptionId)?.textLatex || "", images)}</p>` : `<p>${e(item.solution.acceptedAnswers.join(" or "))}</p>`}<div class="math-content">${latexHTML(item.solution.explanationLatex, images)}</div>${item.solution.rubricLatex ? `<h3>Marking rubric</h3><div class="math-content">${latexHTML(item.solution.rubricLatex, images)}</div>` : ""}</details>` : ""}${current.canGrade && current.status !== "active" && ["pending_manual", "final"].includes(current.gradeState) && item.answerMode === "manual" && item.answer.value.trim() ? `<form class="manual-grade stack"><h3>${item.grade?.manualPoints !== null ? "Correct this mark" : "Mark written response"}</h3><div class="form-grid">${field("Points", "points", "number", item.grade?.manualPoints ?? "", 'required min="0" max="' + item.points + '" step="any"')}${field("Correction reason", "reason", "text", "", 'maxlength="500" ' + (item.grade?.manualPoints !== null ? "required" : ""))}</div>${textarea("Feedback to student", "feedback", item.grade?.feedbackLatex || "", 'maxlength="30000" rows="3"')}<div data-message></div><div><button class="button primary">Save mark</button></div></form>` : ""}`;
       list.append(row);
       await typeset(row);
+      if (!valid()) return;
       action(row, "[data-ask-ai-result]", () => {
         if (current.status === "active" || !canUseMimoTeacherChat(getSession())) return;
         const visible = [
@@ -228,10 +239,5 @@ export async function mount(root, session) {
       `Page ${Math.floor(offset / 10) + 1} of ${Math.max(1, Math.ceil(result.totalItems / 10))}`;
   }
   await load();
-  const stopPoll = () => clearTimeout(poll);
-  document.addEventListener("session-cleared", stopPoll, { once: true });
-  onLeave(() => {
-    stopPoll();
-    document.removeEventListener("session-cleared", stopPoll);
-  });
+
 }
