@@ -99,6 +99,8 @@ async function ensureCSS(hrefs, t) {
 }
 async function show(file, t) {
   const [page, title, styles] = routes[file];
+  // Static module and CSS transfers can run concurrently.
+  void loadModule(file).catch(() => {});
   await ensureCSS(styles, t);
   if (isStale(t)) return;
   document.body.dataset.page = page;
