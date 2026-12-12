@@ -524,7 +524,7 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
     const inspected=node("input");inspected.type="checkbox";inspected.disabled=!sourceVerified;
     const inspectedLabel=node("label"," I checked this question against the original page");
     inspectedLabel.prepend(inspected);card.append(inspectedLabel);
-    const manual=node("input");manual.type="checkbox";manual.disabled=!sourceVerified;
+    const manual=node("input");manual.type="checkbox";manual.disabled=!sourceVerified||q.question_type==="multiple_choice";
     const manualLabel=node("label"," Teacher will mark this open-ended answer manually");
     manualLabel.prepend(manual);card.append(manualLabel);
     const actions=node("div","","ai-buttons");
@@ -801,6 +801,14 @@ async function selectBatch(id){
     card.append(list);
     target.replaceChildren(card);
     if(job.state==="ready_review"){
+      const pages=job.pages||[];
+      // Keep older deployed APIs compatible; their prepared endpoint still validates every review.
+      if(pages.length===job.pageCount&&pages.every(p=>typeof p.reviewSaved==="boolean")){
+        const reviewed=pages.filter(p=>p.reviewSaved).length;
+        const approved=pages.reduce((n,p)=>n+(p.approvedCount||0),0);
+        if(reviewed!==job.pageCount){target.append(node("p",reviewed+" of "+job.pageCount+" pages reviewed. Save the remaining page reviews before preparing the draft.","ai-muted"));return;}
+        if(!approved){target.append(node("p","No approved questions. Review the document before importing.","ai-muted"));return;}
+      }
       const button=node("button",job.target==="bank"
         ?"Import all approved questions to Problem Bank"
         :"Preview reviewed quiz draft","ai-primary");
