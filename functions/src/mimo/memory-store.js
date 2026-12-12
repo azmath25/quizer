@@ -11,6 +11,17 @@ const UID = /^[A-Za-z0-9_-]{1,128}$/;
 export class AiMemoryError extends Error {
   constructor(code) { super(code); this.name = "AiMemoryError"; this.code = code; }
 }
+// Only stable codes may cross the authenticated callable boundary.
+export function memoryDbErrorCode(error) {
+  if (error instanceof AiMemoryError) return error.code;
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (code === "42501") return "MEMORY_DB_PERMISSION_DENIED";
+  if (code === "28P01" || code === "28000") return "MEMORY_DB_AUTH_FAILED";
+  if (["42P01","3F000","42703"].includes(code)) return "MEMORY_DB_SCHEMA_MISMATCH";
+  if (code.startsWith("08") || ["ECONNRESET","ECONNREFUSED","ETIMEDOUT","ENOTFOUND","EAI_AGAIN","ERR_TLS_CERT_ALTNAME_INVALID"].includes(code))
+    return "MEMORY_DB_UNAVAILABLE";
+  return null;
+}
 function invalid() { throw new AiMemoryError("INVALID_FIELDS"); }
 function string(value, max, required = true) {
   if (typeof value !== "string" || value.length > max || (required && !value.trim())) invalid();
