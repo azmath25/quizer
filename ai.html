@@ -211,13 +211,21 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
         <section id="ai-jobs-panel" class="studio-jobs-panel" hidden aria-label="Document extraction workspace">
           <div class="studio-jobs-content axiom-docs">
             <header class="ai-doc-header">
-              <div><h1>Extract PDF or image</h1>
-                <p>Upload a source, start extraction, and review the results when ready.</p>
+              <div><h1 id="ai-doc-title">Documents</h1>
+                <p id="ai-doc-description">Open a saved document or start a new extraction.</p>
               </div>
-              <button class="mini-btn" type="button" data-act="inspector" id="ai-view-jobs"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> Saved jobs</button>
+              <div class="ai-doc-actions">
+                <button class="mini-btn" id="ai-view-jobs" type="button" hidden>All documents</button>
+                <button class="mini-btn" id="ai-library-refresh" type="button">Refresh</button>
+                <button class="ai-primary" id="ai-new-extraction" type="button">+ New extraction</button>
+              </div>
               <button class="mini-btn" id="ai-return-chat" type="button" hidden>Back to chat</button>
             </header>
-            <section class="axiom-doc-form" aria-label="New extraction">
+            <section id="ai-document-library" aria-label="Saved documents">
+              <div class="ai-library-toolbar"><h2>All documents</h2><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
+              <div id="ai-library-list" aria-live="polite"></div>
+            </section>
+            <section class="axiom-doc-form" id="ai-extraction-panel" aria-label="New extraction" hidden>
               <form id="ai-job-form" class="ai-job-form">
                 <label class="ai-file-field">PDF or image (up to 8 MiB)
                   <input id="ai-job-file" type="file" required accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
@@ -254,7 +262,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
                 <button id="ai-start-job" class="ai-primary" type="submit">Start extraction</button>
               </form>
             </section>
-            <div id="ai-job-result" class="ai-job-view" aria-live="polite"></div>
+            <div id="ai-job-result" class="ai-job-view" aria-live="polite" hidden></div>
           </div>
         </section>
         <div id="ai-status" class="ai-muted" role="status" aria-live="polite"></div>
