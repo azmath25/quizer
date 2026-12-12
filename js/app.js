@@ -35,6 +35,9 @@ const pages = {
 const main = document.querySelector("main");
 mountShell();
 main.innerHTML = loading("Opening your workspace…");
+// Download the active route module in parallel with Firebase initialization.
+const initialFile = location.pathname.split("/").at(-1) || "index.html";
+void loadModule(initialFile).catch(() => {});
 await initFirebase();
 let page = "",
   session = getSession(),
