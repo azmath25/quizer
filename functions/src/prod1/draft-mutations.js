@@ -16,7 +16,7 @@ const doc=async(db,path)=>{
 };
 const stamp=()=>new Date();
 export function createProd1DraftMutationGateway({
-  enabled=false,db,resolveActor,resolveOrigin,neonReader,
+  enabled=false,db,resolveActor,resolveOrigin,resolveOrigins,neonReader,
   legacyDispatch,verifyAssets,
 }={}){
   if(enabled!==true)return Object.freeze({enabled:false,
@@ -41,33 +41,51 @@ export function createProd1DraftMutationGateway({
       return (await legacyDispatch(db,auth,r)).data;
     const actor=requireTeacher(await resolveActor(auth));
     const quizId=id(r.quizId);
-    const pins=[];
-    // Bounded read-only preflight matches the three-connection SQL pool.
-    async function preflight(item){
+    const pins=upserts.map(item=>{
       fields(item,slotFields);
       assert(Boolean(item.clientKey)!==Boolean(item.itemId),
         "INVALID_FIELDS","Choose one client key or item ID.");
-      const problemId=id(item.problemId),
-        revisionId=id(item.problemRevisionId);
-      const origin=await resolveOrigin({actor,problemId});
-      assert(["firestore_legacy","neon_revision"].includes(origin),
-        "RESOURCE_UNAVAILABLE","Unknown problem provenance.");
-      if(origin==="neon_revision"){
-        const resolved=await neonReader.getProblemForTeacher({
-          actor,problemId,revisionId});
-        // First release permits only self-owned Neon pins. Third-party
-        // sharing/grants require a separate Firebase transaction fence.
-        assert(resolved?.problemId===problemId&&
-          resolved.revisionId===revisionId&&
-          resolved.problem?.ownerId===actor.uid&&
-          resolved.problem?.lifecycle==="active",
-          "RESOURCE_UNAVAILABLE","Owner's pinned Neon revision unavailable.");
-        await verifyAssets({actor,assetIds:assetIds(resolved.content,resolved.grading)});
-      }
-      return {item,problemId,revisionId,origin};
+      return {item,problemId:id(item.problemId),revisionId:id(item.problemRevisionId)};
+    });
+    const ids=[...new Set(pins.map(p=>p.problemId))];
+    const origins=new Map();
+    const width=typeof resolveOrigins==="function"?50:3;
+    for(let i=0;i<ids.length;i+=width){
+      const group=ids.slice(i,i+width);
+      const result=typeof resolveOrigins==="function"
+        ?await resolveOrigins({actor,problemIds:group})
+        :await Promise.all(group.map(problemId=>resolveOrigin({actor,problemId})));
+      group.forEach((key,j)=>origins.set(key,result[j]));
     }
-    for(let i=0;i<upserts.length;i+=3)
-      pins.push(...await Promise.all(upserts.slice(i,i+3).map(preflight)));
+    for(const pin of pins){
+      pin.origin=origins.get(pin.problemId);
+      assert(["firestore_legacy","neon_revision"].includes(pin.origin),
+        "RESOURCE_UNAVAILABLE","Unknown problem provenance.");
+    }
+    const unique=[...new Map(pins.filter(p=>p.origin==="neon_revision")
+      .map(p=>[JSON.stringify([p.problemId,p.revisionId]),p])).values()];
+    const assets=new Set();
+    const check=(pin,resolved)=>{
+      assert(resolved?.problemId===pin.problemId&&resolved.revisionId===pin.revisionId&&
+        resolved.problem?.ownerId===actor.uid&&resolved.problem?.lifecycle==="active",
+        "RESOURCE_UNAVAILABLE","Owner's pinned Neon revision unavailable.");
+      assetIds(resolved.content,resolved.grading).forEach(a=>assets.add(a));
+    };
+    if(unique.length&&typeof neonReader.getProblemBatchForTeacher==="function"){
+      const loaded=await neonReader.getProblemBatchForTeacher({actor,pins:unique.map(({problemId,revisionId})=>({problemId,revisionId}))});
+      assert(Array.isArray(loaded)&&loaded.length===unique.length,
+        "RESOURCE_UNAVAILABLE","Pinned revisions unavailable.");
+      loaded.forEach((entry,i)=>check(unique[i],entry));
+    }else{
+      for(let i=0;i<unique.length;i+=3){
+        const group=unique.slice(i,i+3);
+        const loaded=await Promise.all(group.map(({problemId,revisionId})=>neonReader.getProblemForTeacher({actor,problemId,revisionId})));
+        loaded.forEach((entry,j)=>check(group[j],entry));
+      }
+    }
+    const allAssets=[...assets];
+    for(let i=0;i<allAssets.length;i+=200)
+      await verifyAssets({actor,assetIds:allAssets.slice(i,i+200)});
     if(!pins.some(pin=>pin.origin==="neon_revision"))
       return (await legacyDispatch(db,auth,r)).data;
     const digest=hash(r);
