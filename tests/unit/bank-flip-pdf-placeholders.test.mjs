@@ -48,7 +48,7 @@ test("teacher card shows disabled Download PDF after Manage and on touch", () =>
   assert.match(flipCss, /@media \(hover: none\), \(pointer: coarse\), \(prefers-reduced-motion: reduce\)\s*\{\s*\.qc-pdf-front\s*\{\s*display:\s*inline-flex;/);
 });
 
-test("management header has a placeholder, not a fake download", () => {
-  assert.match(manager, /linkButton\("View quiz"[\s\S]*?<button type="button" class="button secondary" disabled title="PDF download coming soon"/);
+test("management header does not advertise a nonfunctional PDF download", () => {
+  assert.doesNotMatch(manager, /PDF download coming soon/);
   assert.doesNotMatch(manager, /exportPdf|downloadQuizPdf|downloadPDF|generatePDF/);
 });
