@@ -76,8 +76,10 @@ export async function mount(root, session) {
     message(root, "Account ID copied.", "success");
   });
   if (session.capabilities.teach) {
-    const usage = await api("getUploadUsage");
-    root.querySelector("#usage").textContent =
-      `${points(usage.finalizedBytes / 1048576)} MB used of ${points(usage.limitBytes / 1048576)} MB. Images are stored separately from quizzes.`;
+    const node = root.querySelector("#usage");
+    try {
+      const usage = await api("getUploadUsage");
+      node.textContent = `${points(usage.finalizedBytes / 1048576)} MB used of ${points(usage.limitBytes / 1048576)} MB. Images are stored separately from quizzes.`;
+    } catch { node.textContent = "Storage usage is temporarily unavailable. Your profile remains usable."; }
   }
 }
