@@ -1,3 +1,4 @@
+import {announceJob} from "../services/job-receipts.js";
 import { go } from "../core/router.js";
 import { api, waitForJob } from "../services/api.js";
 import {
@@ -94,12 +95,12 @@ export async function mount(root) {
         message(root, "Already published · no changes. No job was created.", "info");
         return;
       }
-      await progress(job.jobId);
+      announceJob(job.jobId,"Publication");
+      await refresh();
       await showContent();
     });
     action(panel, "#check-job", async () => {
-      await progress(quiz.publishingJobId);
-      await showContent();
+      go("activity.html#jobs");
     });
     action(panel, "#retry-job", async () => {
       await api("retryJob", { jobId: quiz.publishingJobId });
@@ -116,8 +117,7 @@ export async function mount(root) {
         quizId,
         expectedVersion: quiz.version,
       });
-      await progress(job.jobId);
-      go(`upload.html?id=${job.quizId}`);
+      announceJob(job.jobId,"Quiz duplication");
     });
     action(panel, "#unpublish", async () => {
       if (
@@ -152,10 +152,7 @@ export async function mount(root) {
     });
     action(panel, "#backup", async () => {
       const job = await api("exportQuizBackup", { quizId });
-      await progress(job.jobId);
-      const file = await api("getExportLink", { jobId: job.jobId });
-      panel.querySelector("#export-download").innerHTML =
-        `<a class="button primary" href="${e(file.url)}" download="${e(file.filename)}" rel="noreferrer">Download backup ZIP</a>`;
+      announceJob(job.jobId,"Export");
     });
     action(panel, "#revisions-load", async () => {
     const revisions = await api("listQuizRevisions", { quizId, limit: 25 });
@@ -519,10 +516,7 @@ export async function mount(root) {
         quizId,
         ...(revisionId ? { revisionId } : {}),
       });
-      await progress(job.jobId);
-      const file = await api("getExportLink", { jobId: job.jobId });
-      panel.querySelector("#export-download").innerHTML =
-        `<p><a class="button primary" href="${e(file.url)}" download="${e(file.filename)}" rel="noreferrer">Download CSV</a></p>`;
+      announceJob(job.jobId,"Export");
     });
     list.innerHTML = empty("Results not loaded", "Press Load results to see student attempts and statistics.");
     action(panel, "#results-load", async () => {
