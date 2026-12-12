@@ -47,16 +47,64 @@ function inline(parent, input, depth = 0) {
   if (last < input.length) parent.append(document.createTextNode(input.slice(last)));
 }
 
+
+function tableCells(line) {
+  const text=line.trim();
+  const protectedRanges=[...text.matchAll(new RegExp(INLINE.source,"g"))]
+    .filter(m=>/^(?:\\[([]|\$|\x60)/.test(m[0]))
+    .map(m=>[m.index,m.index+m[0].length]);
+  let cells=[], start=0, range=0;
+  for(let i=0;i<text.length;i++){
+    while(range<protectedRanges.length&&protectedRanges[range][1]<=i)range++;
+    if(protectedRanges[range]&&i>=protectedRanges[range][0])continue;
+    if(text[i]==="\\"){i++;continue;}
+    if(text[i]==="|"){cells.push(text.slice(start,i).trim());start=i+1;}
+  }
+  if(!cells.length)return null;
+  cells.push(text.slice(start).trim());
+  if(text.startsWith("|"))cells.shift();
+  if(text.endsWith("|")&&cells.at(-1)==="")cells.pop();
+  return cells.map(x=>x.replace(/\\\|/g,"|"));
+}
+function tableStart(lines,i){
+  const head=tableCells(lines[i]||""), sep=tableCells(lines[i+1]||"");
+  return head&&sep&&head.length>=2&&head.length===sep.length&&sep.every(x=>/^:?-{3,}:?$/.test(x))?{head,sep}:null;
+}
+function makeTable(lines,i,info){
+  const wrap=document.createElement("div");wrap.className="qa-table-scroll";
+  const table=document.createElement("table");table.className="qa-table";
+  const head=document.createElement("thead"), body=document.createElement("tbody");
+  const row=(parent,values,tag)=>{
+    const tr=document.createElement("tr");
+    values.forEach((value,j)=>{
+      const cell=document.createElement(tag);
+      if(info.sep[j].endsWith(":"))cell.className=info.sep[j].startsWith(":")?"qa-align-center":"qa-align-right";
+      inline(cell,value);tr.append(cell);
+    });parent.append(tr);
+  };
+  row(head,info.head,"th");i+=2;
+  while(i<lines.length&&lines[i].trim()){
+    const cells=tableCells(lines[i]);
+    if(!cells||cells.length!==info.head.length||tableStart(lines,i))break;
+    row(body,cells,"td");i++;
+  }
+  table.append(head,body);wrap.append(table);return {wrap,next:i};
+}
+
 const isSpecial = (line) => /^(\s*$|#{1,3} |[-*] |[0-9]+\. |> |\x60{3}|\\\[|\$\$)/.test(line);
 
 export function renderChatMarkdown(target, source) {
   // Model text is untrusted; bound DOM work and keep it entirely text-based.
   const lines = String(source || "").slice(0, 16000).replace(/\r\n?/g, "\n").split("\n");
+  target.className = [target.className || "", "qa-rich-message"].filter(Boolean).join(" ");
   const output = document.createDocumentFragment();
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
+    const table=tableStart(lines,i);
+    if(table){const parsed=makeTable(lines,i,table);output.append(parsed.wrap);i=parsed.next;continue;}
+    if(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)){output.append(document.createElement("hr"));i++;continue;}
     if (line.startsWith("\x60\x60\x60")) {
       const pre = document.createElement("pre");
       const code = document.createElement("code");
@@ -67,7 +115,7 @@ export function renderChatMarkdown(target, source) {
       code.textContent = contents.join("\n");
       pre.append(code); output.append(pre); continue;
     }
-    if (line.startsWith("$$") || line.startsWith("\\[")) {
+    if (line.startsWith("$") || line.startsWith("\\[")) {
       const opener = line.startsWith("$$") ? "$$" : "\\[";
       const closer = opener === "$$" ? "$$" : "\\]";
       const chunks = [line];
@@ -117,7 +165,7 @@ export function renderChatMarkdown(target, source) {
     }
     const paragraph = document.createElement("p");
     const text = [lines[i++]];
-    while (i < lines.length && !isSpecial(lines[i])) text.push(lines[i++]);
+    while (i < lines.length && !isSpecial(lines[i]) && !tableStart(lines,i) && !/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])) text.push(lines[i++]);
     inline(paragraph, text.join("\n")); output.append(paragraph);
   }
   target.replaceChildren(output);
@@ -130,29 +178,25 @@ export function renderChatMarkdown(target, source) {
  * No raw model HTML is added to the DOM.
  */
 export async function typesetChatMarkdown(root, typeset) {
-  const mathNodes = [...root.querySelectorAll(".qa-math")]
-    .filter(node => typeof node.qaOriginalTex === "string")
-    .map(node => ({node, raw:node.qaOriginalTex}));
-  let failed = false;
-  try { await typeset(root); } catch { failed = true; }
-  for (const {node,raw} of mathNodes) {
-    if (!node.isConnected || node.qaSourceAdded) continue;
-    const invalid = failed || !!node.querySelector(
-      "mjx-merror,.mjx-merror,.MathJax_Error,[data-mjx-error]"
-    );
-    const details = document.createElement("details");
-    details.className = "qa-tex-source";
-    details.open = invalid;
-    const label = document.createElement("summary");
-    label.textContent = invalid
-      ? "LaTeX could not render — original source"
-      : "View original LaTeX";
-    const source = document.createElement("pre");
-    const code = document.createElement("code");
-    code.textContent = raw;
-    source.append(code);
-    details.append(label,source);
-    node.qaSourceAdded = true;
-    node.after(details);
+  const nodes=[...root.querySelectorAll(".qa-math")].filter(n=>typeof n.qaOriginalTex==="string"&&!n.qaSourceAdded);
+  let failed=false;
+  try { await typeset(root,{strict:true}); } catch { failed=true; }
+  const groups=new Map();
+  for(const node of nodes){
+    if(!node.isConnected||node.qaSourceAdded)continue;
+    let owner=node;
+    while(owner!==root&&!String(owner.className||"").split(" ").includes("qa-rich-message"))owner=owner.parentElement||owner.parent||root;
+    if(!groups.has(owner))groups.set(owner,[]);
+    const invalid=failed||!!node.querySelector("mjx-merror,.mjx-merror,.MathJax_Error,[data-mjx-error]");
+    groups.get(owner).push({raw:node.qaOriginalTex,invalid});
+    node.qaSourceAdded=true;
+  }
+  for(const [owner,items] of groups){
+    const invalid=items.some(x=>x.invalid);
+    const details=document.createElement("details");details.className="qa-tex-source qa-message-source";details.open=invalid;
+    const label=document.createElement("summary");label.textContent=invalid?"LaTeX rendering issue — source":"LaTeX source";
+    const source=document.createElement("pre"),code=document.createElement("code");
+    code.textContent=items.map(x=>x.raw).join("\n\n");
+    source.append(code);details.append(label,source);owner.append(details);
   }
 }
