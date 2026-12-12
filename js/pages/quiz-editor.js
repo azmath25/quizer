@@ -1,3 +1,4 @@
+import {announceJob} from "../services/job-receipts.js";
 import { installEditorWorkspace } from "../components/workspace-controls.js";
 import { go, onLeave, onLeaveGuard } from "../core/router.js";
 import { bindAccessibleTabs } from "../components/accessibility-tabs.js";
@@ -885,11 +886,8 @@ async function edit(root, quizId) {
       message(root, "This exact draft is already published. No new job was needed.", "info");
       return;
     }
-    await waitForJob(
-      job.jobId,
-      (j) =>
-        (saveState.textContent = `${j.progress.stage} ${j.progress.processed}/${j.progress.total}`),
-    );
+    announceJob(job.jobId,"Publication");
+    saveState.textContent = "Publication job created";
     dirty = false;
     return true;
   }).then(published => { if (published === true && root.isConnected) go(`quiz-manage.html?id=${quizId}`); }));
