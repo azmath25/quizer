@@ -50,7 +50,7 @@ function draw(root, session, data) {
       .map(q => quizCard(q, {management: teacher})).join("")}</div>`
     : `<div class="panel">${empty(
         teacher ? "No quizzes created yet" : "No quizzes yet",
-        teacher ? "Use Create quiz above to start your first one."
+        teacher ? (active.length ? "Create a quiz from your teaching workspace." : "Use Create quiz above to start your first one.")
           : "Published quizzes will appear here.",
         ""
       )}</div>`}
