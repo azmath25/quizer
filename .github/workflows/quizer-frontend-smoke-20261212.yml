@@ -1,0 +1,122 @@
+name: One-time focused Quizer frontend smoke
+on:
+  push:
+    branches: [ai]
+    paths: ['.github/workflows/quizer-frontend-smoke-20261212.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.repository == 'azmath25/quizer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static build and local browser smoke only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          repo="https://github.com/$GITHUB_REPOSITORY.git"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' clone -q --depth 1 --branch main "$repo" "$work/core"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' clone -q --depth 1 --branch ai "$repo" "$work/ai"
+          [[ "$(git -C "$work/core" rev-parse HEAD)" == 4600136e4e176ee6dae126ddcb14194f03c11a9e ]]
+          [[ "$(git -C "$work/ai" rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          for edition in core ai; do
+            cd "$work/$edition"
+            for p in js/components/shell.js js/pages/{home,catalog,quiz,teaching,quiz-editor,problem-edit,problems,results,activity,admin}.js; do node --check "$p"; done
+            if [[ "$edition" == ai ]]; then node --check js/pages/ai-studio.js; fi
+            node scripts/sync-functions-shared.mjs
+            node scripts/verify-static.mjs
+            node scripts/build.mjs
+            echo "PASS $edition static build"
+          done
+          python3 -m pip install --quiet --disable-pip-version-check playwright
+          python3 - "$work" <<'PY'
+          from pathlib import Path
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+          from threading import Thread
+          from functools import partial
+          from shutil import which
+          from playwright.sync_api import sync_playwright
+          import sys
+          root=Path(sys.argv[1])
+          core=root/"core"
+          ai=root/"ai"
+          # Reuse the repository's existing callable mock. Do not run its full suite.
+          fixture=ai/"tests/qa/ai-studio-browser.py"
+          source=fixture.read_text().split('\nserver = ThreadingHTTPServer(',1)[0]
+          ns={"__file__":str(fixture)}
+          exec(compile(source,str(fixture),"exec"),ns)
+          mock_session=ns["mock_session"]
+          class Handler(SimpleHTTPRequestHandler):
+              def log_message(self,*a): pass
+          server=ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(root)))
+          Thread(target=server.serve_forever,daemon=True).start()
+          origin=f"http://127.0.0.1:{server.server_address[1]}"
+          chrome=next((which(x) for x in ("google-chrome","chromium","chromium-browser") if which(x)),None)
+          assert chrome, "Local Chromium unavailable"
+          def guard(page):
+              page.route("**/*",lambda route: route.continue_() if route.request.url.startswith(origin+"/") else route.abort())
+          def ok(condition,label):
+              if not condition: raise AssertionError(label)
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True,executable_path=chrome)
+              for edition,source_dir in [("core",core),("ai",ai)]:
+                  for width,height in [(390,844),(1440,900)]:
+                      ctx=browser.new_context(viewport={"width":width,"height":height},reduced_motion="reduce")
+                      page=ctx.new_page()
+                      guard(page)
+                      mock_session(page,"teacher")
+                      html=(source_dir/"index.html").read_text()
+                      import re
+                      html=re.sub(r'<script type="module" src="js/app\.js[^"]*"></script>',"""<script type="module">
+          import {mountShell} from './js/components/shell.js';
+          import {getSession} from './js/firebase-client.js';
+          import {mount} from './js/pages/home.js';
+          mountShell({showAssistant:false,showBackdrop:false});
+          await mount(document.querySelector('main'),getSession());
+          </script>""",html)
+                      page.route(origin+"/"+edition+"/__smoke.html",lambda route:route.fulfill(content_type="text/html",body=html))
+                      page.route("**/js/services/api.js",lambda route:route.fulfill(content_type="application/javascript",body='export async function apiSWR(a,p,draw){draw({myQuizzes:[],publicQuizzes:[],attempts:[],marking:[]});}'))
+                      page.goto(origin+"/"+edition+"/__smoke.html",wait_until="domcontentloaded",timeout=12000)
+                      page.locator(".home-ordered").wait_for(timeout=10000)
+                      nav=page.locator("#mobile-nav" if width<761 else "#desktop-nav")
+                      ok(nav.locator('a[href="ai.html"]').count()==(1 if edition=="ai" else 0),f"{edition} AI link at {width}")
+                      ok(nav.locator('a[href="teaching.html"]').count()==1,f"{edition} teaching link at {width}")
+                      ok(nav.locator('a[href="activity.html"]').count()==1,f"{edition} activity link at {width}")
+                      ok(page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),f"{edition} home overflows at {width}")
+                      print(f"PASS {edition} homepage and role navigation {width}x{height}",flush=True)
+                      ctx.close()
+              for width,height in [(390,844),(1440,900)]:
+                  ctx=browser.new_context(viewport={"width":width,"height":height},reduced_motion="reduce")
+                  page=ctx.new_page()
+                  guard(page)
+                  mock_session(page,"teacher")
+                  page.goto(origin+"/ai/ai.html",wait_until="domcontentloaded",timeout=12000)
+                  page.locator("#ai-threads .history-row").first.wait_for(timeout=12000)
+                  page.locator("#ai-tab-jobs").click()
+                  page.locator("#ai-document-library").wait_for(state="visible",timeout=8000)
+                  ok(not page.locator("#ai-job-form").is_visible(),"Extraction must not open by default")
+                  page.locator("#ai-library-list").get_by_text("No saved extraction jobs yet.").wait_for(timeout=8000)
+                  page.locator("#ai-new-extraction").click()
+                  ok(page.locator("#ai-job-form").is_visible(),"Explicit extraction did not open")
+                  ok(not page.locator("#ai-document-library").is_visible(),"Library still visible during extraction")
+                  page.locator("#ai-view-jobs").click()
+                  ok(page.locator("#ai-document-library").is_visible(),"Return to documents failed")
+                  ok(not page.locator("#ai-job-form").is_visible(),"Extraction still visible after return")
+                  page.locator("#ai-tab-chat").click()
+                  ok(page.locator("#ai-chat-panel").is_visible(),"Return to chat failed")
+                  print(f"PASS AI Studio library and explicit extraction {width}x{height}",flush=True)
+                  ctx.close()
+              browser.close()
+          server.shutdown()
+          PY
