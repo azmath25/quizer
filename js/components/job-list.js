@@ -28,7 +28,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
       const kind=j.kind||"",exported=kind.startsWith("export")&&j.status==="succeeded";
       return '<div class="list-row"><div class="row-main"><h3>'+e(j.label||labels[kind]||kind.replaceAll("_"," ")||"Processing job")+'</h3><p>'+e(stage)+(progress?" · "+e(progress):"")+" · "+date(j.updatedAt)+'</p></div><div class="actions">'+badge(j.status,j.status==="succeeded"?"green":j.status==="failed"?"amber":"")+
       (exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
-      (j.status==="failed"&&kind!=="import"?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
+      (j.status==="failed"&&(kind!=="import"||j.background===true)?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
       (j.status==="succeeded"&&j.result?.quizId?linkButton("Open quiz","quiz-manage.html?id="+encodeURIComponent(j.result.quizId),"secondary"):"")+
       '</div></div>';
     }).join(""):empty("No processing jobs yet","New publication and export jobs will appear here."));
