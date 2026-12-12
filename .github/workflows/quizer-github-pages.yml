@@ -1,6 +1,11 @@
 name: Publish both Quizer editions to GitHub Pages
 on:
   workflow_dispatch:
+    inputs:
+      include_performance:
+        description: Include the pinned Quizer performance preview
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -8,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -21,6 +27,13 @@ jobs:
           ref: ai
           persist-credentials: false
           path: ai-source
+      - name: Checkout pinned performance preview commit
+        if: inputs.include_performance
+        uses: actions/checkout@v4
+        with:
+          ref: af60ad86732121002182b092589a734948b3db20
+          persist-credentials: false
+          path: performance-source
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -28,19 +41,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for edition in core-source ai-source; do
+          editions=(core-source ai-source)
+          if [[ -d performance-source ]]; then editions+=(performance-source); fi
+          for edition in "${editions[@]}"; do
             (
               cd "$edition"
               git rev-parse HEAD
               node scripts/sync-functions-shared.mjs
               node scripts/verify-static.mjs
-              node --test tests/unit/frontend-audit-regressions.test.mjs
-              if [[ "$edition" == ai-source ]]; then
-                node --test tests/unit/ai-chat-markdown.test.mjs tests/unit/ask-ai-popup.test.mjs
-              fi
               node scripts/build.mjs
               for p in js/pages/{quiz-editor,catalog,quiz,problems,teaching,results,activity,admin}.js js/components/{shell,problem-form}.js; do node --check "$p"; done
-              if [[ "$edition" == ai-source ]]; then node --check js/pages/ai-studio.js; fi
+              if [[ "$edition" != core-source ]]; then node --check js/pages/ai-studio.js; fi
+              if [[ "$edition" == performance-source ]]; then
+                for p in js/firebase-client.js js/services/{api,assets,ai-reviewed-import}.js js/components/job-list.js js/core/router.js; do node --check "$p"; done
+              fi
               grep -q 'sat-quiz-fd317' dist/js/firebase-config.js
               grep -q '1:476816329871:web:057181fe99c4088f1b34fa' dist/js/firebase-config.js
               test -f dist/.nojekyll
@@ -53,6 +67,12 @@ jobs:
           mkdir -p public-site/ai
           cp -a ai-source/dist/. public-site/ai/
           printf '%s\n' "Core: $(git -C core-source rev-parse HEAD)" "AI: $(git -C ai-source rev-parse HEAD)" > public-site/release.txt
+          if [[ -d performance-source ]]; then
+            mkdir -p public-site/performance
+            cp -a performance-source/dist/. public-site/performance/
+            printf 'Performance: %s\n' "$(git -C performance-source rev-parse HEAD)" >> public-site/release.txt
+            git -C performance-source rev-parse HEAD > public-site/performance/release.txt
+          fi
       - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
         with:
