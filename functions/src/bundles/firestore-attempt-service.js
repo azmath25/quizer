@@ -12,7 +12,7 @@ const get = async(db,path) => {
 };
 
 export function createFirestoreSecureBundleService({
-  enabled=false, db, privateStorage, serverNow=()=>new Date(),
+  enabled=false, db, privateStorage, serverNow=()=>new Date(), verifiedCache=null,
 }={}) {
   if(enabled!==true) return createSecureBundleAttemptService();
   assert(db && typeof db.doc==="function" &&
@@ -23,7 +23,7 @@ export function createFirestoreSecureBundleService({
 
   return createSecureBundleAttemptService({
     enabled:true,
-    serverNow,
+    serverNow,verifiedCache,
     async resolveFirebaseActor(verifiedCallableAuth) {
       assert(verifiedCallableAuth?.uid && verifiedCallableAuth.token &&
         typeof verifiedCallableAuth.token==="object",
@@ -51,6 +51,13 @@ export function createFirestoreSecureBundleService({
       "/grading/"+id(itemId)),
     loadAnswer:({attemptId,itemId})=>get(db,
       "attempts/"+id(attemptId)+"/answers/"+id(itemId)),
+    loadAnswers:async({attemptId,itemIds})=>{
+      const paths=itemIds.map(itemId=>"attempts/"+id(attemptId)+"/answers/"+id(itemId));
+      if(typeof db.getAll!=="function")return Promise.all(paths.map(p=>get(db,p)));
+      const docs=await db.getAll(...paths.map(p=>db.doc(p)));
+      const found=new Map(docs.map(d=>[d.ref.path,d.exists?d.data():null]));
+      return paths.map(p=>found.get(p)??null);
+    },
     loadGrade:({attemptId,itemId})=>get(db,
       "attempts/"+id(attemptId)+"/grades/"+id(itemId)),
     async authorizeGradeJob({jobId,attemptId}) {
