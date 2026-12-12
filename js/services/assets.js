@@ -75,7 +75,7 @@ async function sendAsset(file, onProgress, kind) {
     contentType: mime,
     expectedBytes: file.size,
   });
-  const c = await getFirebaseServices();
+  const c = await getFirebaseServices({storage:true});
   const task = c.storageSDK.uploadBytesResumable(
     c.storageSDK.ref(c.storage, reservation.stagingPath),
     file,
