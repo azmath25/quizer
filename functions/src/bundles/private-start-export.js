@@ -1,7 +1,7 @@
 // QN11.5 STAGED: server-only first-attempt planning and private export source.
 // No direct Storage URLs, browser-supplied actor, public URLs, live routing,
 // migrations or cloud calls at module import.
-import {assert,id,number,assetIds,studentItem} from "../../shared/schema.js";
+import {assert,id,number,assetIds,studentItem,byteSize} from "../../shared/schema.js";
 import {readPrivatePublishedBundle} from "./published-bundle.js";
 
 export function createQuizerPrivateStartAndExport({
@@ -83,16 +83,33 @@ export function createQuizerPrivateStartAndExport({
     if(!first || result.status!=="active" ||
       result.currentFrontier!==0 || result.answeredCount!==0)
       return result;
-    return {...result,firstQuestion:{
+    const studentQuestion=item=>({
       ...studentItem({
-        itemId:first.itemId,type:first.content.type,
-        answerMode:first.content.answerMode,
-        statementLatex:first.content.statementLatex,
-        options:first.content.options,points:first.points,
-        questionAssetBindings:first.content.questionAssetBindings,
+        itemId:item.itemId,type:item.content.type,
+        answerMode:item.content.answerMode,
+        statementLatex:item.content.statementLatex,
+        options:item.content.options,points:item.points,
+        questionAssetBindings:item.content.questionAssetBindings,
       }),
       answer:{value:"",revision:0,updatedAt:null},
-    }};
+    });
+    const firstQuestion=studentQuestion(first);
+    // New attempts with unrestricted navigation can receive up to 100
+    // questions from the already verified in-memory publication. Restrict
+    // response bytes and do not duplicate the first question in the batch.
+    // Existing/ resumed attempts and no-back exams retain the old path.
+    const initialQuestions=[];
+    if(result.settings?.allowBack===true && revision.settings?.allowBack===true){
+      let bytes=byteSize(firstQuestion);
+      for(const key of result.order.slice(1,100)){
+        const item=byItem.get(key);
+        if(!item)break;
+        const row=studentQuestion(item),size=byteSize(row);
+        if(bytes+size>1000000)break;
+        initialQuestions.push(row);bytes+=size;
+      }
+    }
+    return {...result,firstQuestion,...(initialQuestions.length?{initialQuestions}:{})};
 
   }
   async function exportSource({jobId}={}){
