@@ -34,6 +34,10 @@ jobs:
               git rev-parse HEAD
               node scripts/sync-functions-shared.mjs
               node scripts/verify-static.mjs
+              node --test tests/unit/frontend-audit-regressions.test.mjs
+              if [[ "$edition" == ai-source ]]; then
+                node --test tests/unit/ai-chat-markdown.test.mjs tests/unit/ask-ai-popup.test.mjs
+              fi
               node scripts/build.mjs
               for p in js/pages/{quiz-editor,catalog,quiz,problems,teaching,results,activity,admin}.js js/components/{shell,problem-form}.js; do node --check "$p"; done
               if [[ "$edition" == ai-source ]]; then node --check js/pages/ai-studio.js; fi
