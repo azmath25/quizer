@@ -2,19 +2,19 @@ import { escapeHTML } from "./common.js";
 import { readGroup } from "./parser.js";
 import { resolveAsset } from "./core.js";
 let mathQueue = Promise.resolve();
-export function typeset(root) {
+export function typeset(root, {strict=false}={}) {
   mathQueue = mathQueue
     .catch(() => {})
     .then(async () => {
       // Initial Home defers its 2 MB MathJax bundle until background CSS is ready.
       // Await that load if the user navigates into a problem immediately.
       if (window.mathQuizMathJaxReady) await window.mathQuizMathJaxReady;
-      if (!window.MathJax?.startup?.promise) return;
+      if (!window.MathJax?.startup?.promise) {if(strict)throw Error("MathJax unavailable");return;}
       await MathJax.startup.promise;
       if (root.isConnected) await MathJax.typesetPromise([root]);
     })
-    .catch(() => {});
-  return mathQueue;
+    ;
+  return strict ? mathQueue : mathQueue.catch(() => {});
 }
 export function clearMath(root) {
   try {
