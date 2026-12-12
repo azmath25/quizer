@@ -33,7 +33,8 @@ test("Waiting indicator appears on send, uses accessible role, clears in all out
   assert.match(ui,/\}catch\(error\)\{\s*pendingReply=false;/);
   assert.match(ui,/\$\("ai-pending-reply"\)\?\.remove\(\)/);
   assert.match(ui,/chatViewEpoch\+\+;\s*threadId=null/);
-  assert.match(ui,/chatViewEpoch\+\+;\s*threadId=id/);
+  assert.match(ui,/const view=\+\+chatViewEpoch;/);
+  assert.match(ui,/if\(view!==chatViewEpoch\)return;/);
   assert.equal((ui.match(/sendTeacherChatMessage\(\{/g)||[]).length,1);
   assert.doesNotMatch(ui,/setInterval\(.*(pending|reply|dots)/);
 });
