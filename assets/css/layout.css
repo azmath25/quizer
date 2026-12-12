@@ -627,3 +627,19 @@ main > div > .tabs.workspace-subnav > a {
   main > div > .page-heading .actions {gap:8px;justify-content:flex-start}
   main > div > .page-heading .actions > .button {min-height:44px;max-width:100%}
 }
+
+/* Consistent page rhythm across the core and AI editions. */
+body:not([data-page="ai"]) .page-heading{align-items:flex-start;gap:16px;margin-bottom:22px}
+body:not([data-page="ai"]) .page-heading h1{letter-spacing:-.035em;line-height:1.2}
+body:not([data-page="ai"]) .section-head{gap:12px;flex-wrap:wrap}
+body:not([data-page="ai"]) .panel{min-width:0}
+body:not([data-page="ai"]) .list-row{gap:12px;padding-block:14px}
+body:not([data-page="ai"]) .list-row .row-main{min-width:0;overflow-wrap:anywhere}
+body:not([data-page="ai"]) .list-row .actions{flex-wrap:wrap;justify-content:flex-end}
+body[data-page="activity"] [data-job-list] .list-row{border:1px solid var(--border);border-radius:12px;margin:9px 0;padding:14px;background:var(--surface)}
+@media(max-width:760px){
+ body:not([data-page="ai"]) .page-heading{gap:12px}
+ body:not([data-page="ai"]) .page-heading .actions{width:100%;gap:8px;flex-wrap:wrap}
+ body:not([data-page="ai"]) .list-row{align-items:flex-start;flex-wrap:wrap}
+ body:not([data-page="ai"]) .list-row .actions{justify-content:flex-start}
+}
