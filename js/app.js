@@ -5,7 +5,7 @@ import {
   watchSession,
   logout,
 } from "./firebase-client.js";
-import { mountShell } from "./components/shell.js?v=15";
+import { mountShell } from "./components/shell.js";
 import {
   loading,
   pageHead,
@@ -44,11 +44,11 @@ function roleSettled() {
   const s = getSession();
   if (!s.user || s.roleResolved || s.status === "error") return Promise.resolve();
   return new Promise((done) => {
-    const stop = watchSession((n) => {
-      if (!n.user || n.roleResolved || n.status === "error") {
-        queueMicrotask(() => stop?.());
-        done();
-      }
+    let stop = () => {};
+    const finish = () => { clearTimeout(timeout); queueMicrotask(() => stop()); done(); };
+    const timeout = setTimeout(finish, 12000);
+    stop = watchSession((n) => {
+      if (!n.user || n.roleResolved || n.status === "error") finish();
     });
   });
 }
@@ -62,6 +62,12 @@ async function renderPage(name, file, token) {
   if (isStale(token)) return;
   session = getSession();
   const permission = pages[page];
+  if (session.user && !session.roleResolved && session.status !== "error") {
+    waitingForPermissions = true;
+    root.innerHTML = pageHead("Checking account permissions") + notice("Account verification is taking longer than expected. Try again when your connection is available.", "warning") + `<button class="button secondary" id="reload">Try again</button>`;
+    root.querySelector("#reload").onclick = () => location.reload();
+    return;
+  }
   if (["unconfigured", "error"].includes(session.status)) {
     root.innerHTML =
       pageHead(page === "home" ? "Home" : "Quiz service unavailable") +
