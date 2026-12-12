@@ -65,5 +65,5 @@ test("no provider or student exam bypass is introduced",()=>{
   assert.match(assistant,/await sendTeacherChatMessage\(payload\)/);
   assert.doesNotMatch(assistant,/await askAssistant\(/);
   assert.match(provider,/export const AI_CONNECTED = false;/);
-  assert.match(shell,/import\("\.\/assistant\.js\?v=17"\)/);
+  assert.match(shell,/import\("\.\/assistant\.js\?v=18"\)/);
 });
