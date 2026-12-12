@@ -2,25 +2,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
-const pages = [
-  "index",
-  "quizzes",
-  "login",
-  "profile",
-  "activity",
-  "teaching",
-  "quiz-manage",
-  "problems",
-  "problem-edit",
-  "upload",
-  "quiz",
-  "results",
-  "access",
-  "admin",
-  "guide",
-  "settings",
-  "documents",
-];
+const pages = (await readdir(root)).filter(n => n.endsWith(".html")).map(n=>n.slice(0,-5)).sort();
 const errors = [];
 for (const page of pages) {
   const html = await readFile(path.join(root, page + ".html"), "utf8");
@@ -53,7 +35,7 @@ for (const file of [
   if (!file.endsWith(".js")) continue;
   const source = await readFile(file, "utf8");
   for (const [, spec] of source.matchAll(
-    /(?:from\s*|import\s*)["'](\.[^"']+)["']/g,
+    /(?:from\s*|import\s*\(?\s*)["'](\.[^"']+)["']/g,
   )) {
     try {
       // ESM cache-busting query strings are valid URLs, not part of the
