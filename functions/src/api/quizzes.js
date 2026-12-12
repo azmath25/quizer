@@ -723,7 +723,7 @@ define("getImportCheckpoint","teacher",["jobId"],async (c,r)=>{
   assert(Array.isArray(keys) && new Set(keys).size===keys.length &&
     keys.length===(job.progress?.processed??0),
     "FAILED_PRECONDITION","Import checkpoint requires reconciliation.");
-  return {jobId:r.jobId,status:job.status,
+  return {jobId:r.jobId,status:job.status,background:job.input?.background===true,
     sourceFingerprint:job.input.sourceFingerprint??null,
     sourceAssetId:job.input.sourceAssetId??null,
     itemCount:job.input.itemCount,
