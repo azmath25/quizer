@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from "node:async_hooks";
 import {createVerifiedCache} from "./verified-cache.js";
 // QN11.5: default-OFF server-side composition of the QN10 bundle pipeline
 // and QN11.5 publication, student, grading, export, and image adapters.
@@ -54,16 +55,23 @@ export function createQuizerStagedPrivateRuntime({
       (typeof preflightStart==="function" &&
         typeof commitStart==="function")),
     "INVALID_FIELDS","Verified QN11.5 integration ports required.");
+  const requestScope=new AsyncLocalStorage();
   const get=async path=>{
     const ref=await db.doc(path).get();
     return ref.exists?ref.data():null;
+  };
+  const scopedGet=path=>{
+    const scope=requestScope.getStore();
+    if(!scope)return get(path);
+    if(!scope.has(path))scope.set(path,get(path));
+    return scope.get(path);
   };
   const resolveFirebaseActor=async verifiedAuth=>{
     assert(verifiedAuth?.uid&&verifiedAuth?.token&&
       typeof verifiedAuth.token==="object",
       "AUTH_REQUIRED","Verified Firebase callable auth required.");
     const uid=id(verifiedAuth.uid);
-    const role=await get("roles/"+uid);
+    const role=await scopedGet("roles/"+uid);
     return {uid,role:role?.role??"student",
       accountStatus:role?.accountStatus??"active",
       emailVerified:verifiedAuth.token.email_verified===true,
@@ -72,7 +80,7 @@ export function createQuizerStagedPrivateRuntime({
   async function loadAttemptWithRights({firebaseAuth,attemptId}){
     const actor=await resolveFirebaseActor(firebaseAuth);
     requireRole(actor,"user");
-    const attempt=await get("attempts/"+id(attemptId));
+    const attempt=await scopedGet("attempts/"+id(attemptId));
     assert(attempt && (attempt.studentId===actor.uid ||
       (actor.emailVerified===true &&
         ["teacher","admin"].includes(actor.role) &&
@@ -81,7 +89,7 @@ export function createQuizerStagedPrivateRuntime({
     return {actor,attempt};
   }
   async function readKind(quizId,revisionId){
-    const revision=await get("quizzes/"+id(quizId)+"/revisions/"+id(revisionId));
+    const revision=await scopedGet("quizzes/"+id(quizId)+"/revisions/"+id(revisionId));
     assert(revision?.state==="ready",
       "RESOURCE_UNAVAILABLE","Pinned revision unavailable.");
     // Source provenance is based on the persisted verified manifest, never
@@ -130,7 +138,7 @@ export function createQuizerStagedPrivateRuntime({
   });
   const verifiedCache=createVerifiedCache();
   const secureAttempts=createFirestoreSecureBundleService({
-    enabled:true,db,privateStorage:storage,verifiedCache});
+    enabled:true,db,privateStorage:storage,verifiedCache,readSnapshot:scopedGet});
   const attemptCommits=createFirestorePrivateAttemptCommits({enabled:true,db});
   const gradeFinalization=createFirestorePrivateGradeFinalization({
     enabled:true,db});
@@ -205,5 +213,10 @@ export function createQuizerStagedPrivateRuntime({
     authorizeAuthorAssets:authorAssets,
     resolveExportOrigin,exportStore,zipWorker,
   });
-  return Object.freeze({...facade,enabled:true,recoveryAudit});
+  const scopedReads=new Set(["getAttemptQuestions","getAttemptResult","getTeacherAttempt","getAdminAttempt"]);
+  return Object.freeze({...facade,enabled:true,recoveryAudit,
+    handle:(action,auth,request)=>scopedReads.has(action)
+      ?requestScope.run(new Map(),()=>facade.handle(action,auth,request))
+      :facade.handle(action,auth,request),
+  });
 }
