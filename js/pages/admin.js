@@ -30,12 +30,16 @@ export async function mount(root) {
       rows = [];
     const list = panel.querySelector("#users-list"),
       setPage = pagination(list, load);
+    let generation = 0;
     async function load(cursor) {
+      const stamp = cursor ? generation : ++generation;
+      if (!cursor) setPage(null);
       const result = await api("listUsers", {
         ...(search ? { search } : {}),
         limit: 25,
         ...(cursor ? { cursor } : {}),
       });
+      if (stamp !== generation || !panel.contains(list)) return;
       if (!cursor) {
         rows = [];
         list.innerHTML = "";
@@ -158,12 +162,16 @@ export async function mount(root) {
     let filter = initial;
     const list = panel.querySelector(".history-feed"),
       setPage = pagination(list, load);
+    let generation = 0;
     async function load(cursor) {
+      const stamp = cursor ? generation : ++generation;
+      if (!cursor) setPage(null);
       const result = await api("listActivity", {
         ...filter,
         limit: 25,
         ...(cursor ? { cursor } : {}),
       });
+      if (stamp !== generation || !panel.contains(list)) return;
       if (!cursor) list.innerHTML = "";
       list.insertAdjacentHTML("beforeend", activityRows(result.items));
       if (!result.items.length && !cursor)
@@ -199,12 +207,16 @@ export async function mount(root) {
     let filter = { kind: "quizzes", lifecycle: "active" };
     const list = panel.querySelector("#content-list"),
       setPage = pagination(list, load);
+    let generation = 0;
     async function load(cursor) {
+      const stamp = cursor ? generation : ++generation;
+      if (!cursor) setPage(null);
       const result = await api("adminListContent", {
         ...filter,
         limit: 25,
         ...(cursor ? { cursor } : {}),
       });
+      if (stamp !== generation || !panel.contains(list)) return;
       if (!cursor) list.innerHTML = "";
       list.insertAdjacentHTML(
         "beforeend",
@@ -241,12 +253,16 @@ export async function mount(root) {
     let status = "failed";
     const list = panel.querySelector("#jobs-list"),
       setPage = pagination(list, load);
+    let generation = 0;
     async function load(cursor) {
+      const stamp = cursor ? generation : ++generation;
+      if (!cursor) setPage(null);
       const result = await api("listJobs", {
         status,
         limit: 25,
         ...(cursor ? { cursor } : {}),
       });
+      if (stamp !== generation || !panel.contains(list)) return;
       if (!cursor) list.innerHTML = "";
       list.insertAdjacentHTML(
         "beforeend",
@@ -292,7 +308,7 @@ export async function mount(root) {
   root
     .querySelectorAll("[data-tab]")
     .forEach(
-      (b) => (b.onclick = () => busy(b, () => switchTab(b.dataset.tab), root)),
+      (b) => (b.onclick = () => b.dataset.tab !== tab && busy(b, () => switchTab(b.dataset.tab), root)),
     );
   await switchTab(tab);
 }
