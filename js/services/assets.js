@@ -47,26 +47,20 @@ document.addEventListener(
   },
   true,
 );
-const uploaded = new Map();
+let uploaded = new WeakMap();
+document.addEventListener("session-cleared", () => { uploaded = new WeakMap(); });
 export function uploadAsset(file, onProgress = () => {}, kind = "image") {
-  const key = [
-    getSession().epoch,
-    kind,
-    file.name,
-    file.size,
-    file.lastModified,
-    file.type,
-  ].join("|");
-  if (!uploaded.has(key))
-    uploaded.set(
-      key,
-      sendAsset(file, onProgress, kind).catch((error) => {
-        uploaded.delete(key);
-        throw error;
-      }),
-    );
-  return uploaded.get(key);
+  // Only reuse the exact same File object in this account/session. Different
+  // bytes can have identical names, timestamps, sizes and media types.
+  const key = getSession().epoch + "|" + kind;
+  let entries = uploaded.get(file);
+  if (!entries) { entries = new Map(); uploaded.set(file, entries); }
+  if (!entries.has(key)) entries.set(key, sendAsset(file, onProgress, kind).catch(error => {
+    entries.delete(key); throw error;
+  }));
+  return entries.get(key);
 }
+
 async function sendAsset(file, onProgress, kind) {
   const epoch = getSession().epoch,
     mime =
