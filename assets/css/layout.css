@@ -621,3 +621,92 @@ main > div > .tabs.workspace-subnav > a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* F1 — a single, role-aware navigation surface (no alternate color scheme). */
+#desktop-nav .global-more{position:relative;align-self:center;flex:none;z-index:45}
+#desktop-nav .global-more summary{
+  display:flex;align-items:center;justify-content:center;
+  padding:8px 12px;min-height:38px;border:1px solid transparent;
+  border-radius:10px;font-size:.83rem;font-weight:700;color:var(--muted);
+  cursor:pointer;list-style:none
+}
+#desktop-nav .global-more summary::-webkit-details-marker{display:none}
+#desktop-nav .global-more summary:hover,
+#desktop-nav .global-more.has-current summary,
+#desktop-nav .global-more[open] summary{
+  background:var(--brand-tint);color:var(--brand)
+}
+#desktop-nav .global-more-options{
+  position:absolute;top:calc(100% + 8px);right:0;min-width:184px;
+  padding:6px;display:grid;gap:3px;border:1px solid var(--border);
+  border-radius:12px;background:var(--surface);box-shadow:var(--shadow-lift)
+}
+#desktop-nav .global-more-options a{
+  display:flex!important;align-items:center;min-height:40px;
+  padding:8px 12px;border-radius:8px;white-space:nowrap;
+  color:var(--text);font-size:.82rem
+}
+#desktop-nav .global-more-options a:hover,
+#desktop-nav .global-more-options a[aria-current="page"]{
+  color:var(--brand);background:var(--brand-tint)
+}
+#desktop-nav .global-more-options a:focus-visible,
+#desktop-nav .global-more summary:focus-visible,
+#mobile-nav .mobile-more summary:focus-visible,
+#mobile-nav .mobile-more-options a:focus-visible{
+  outline:3px solid var(--brand);outline-offset:2px
+}
+#mobile-nav .mobile-more{display:none}
+@media(min-width:761px) and (max-width:1100px){
+  /* All secondary destinations are in More; do not rely on legacy
+     tablet rules that used to display:none on the only route to Activity. */
+  #desktop-nav{overflow:visible}
+}
+@media(max-width:760px){
+  /* The bottom bar owns Profile/Sign in on phone; don't repeat the same
+     account action in the sticky header. Appearance remains in the header. */
+  #site-header #account-link{display:none!important}
+  #mobile-nav .mobile-more{
+    display:flex;min-width:0;position:relative;align-items:stretch
+  }
+  #mobile-nav .mobile-more summary{
+    display:flex;align-items:center;justify-content:center;
+    flex-direction:column;gap:3px;width:100%;min-height:48px;
+    padding:4px;border-radius:10px;cursor:pointer;list-style:none;
+    color:var(--muted);font-size:.65rem;font-weight:700
+  }
+  #mobile-nav .mobile-more summary::-webkit-details-marker{display:none}
+  #mobile-nav .mobile-more summary .icon{width:19px;height:19px}
+  #mobile-nav .mobile-more[open] summary{background:var(--brand-tint);color:var(--brand)}
+  #mobile-nav .mobile-more-options{
+    position:absolute;right:0;bottom:calc(100% + 14px);
+    width:min(240px,75vw);padding:7px;display:grid;gap:4px;
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:13px;box-shadow:var(--shadow-lift);z-index:100
+  }
+  #mobile-nav .mobile-more-options a{
+    display:flex;align-items:center;justify-content:flex-start;
+    min-height:44px;padding:10px 12px;border-radius:9px;
+    color:var(--text);font-size:.82rem;font-weight:700;text-align:left
+  }
+  #mobile-nav .mobile-more-options a[aria-current="page"],
+  #mobile-nav .mobile-more-options a:hover{
+    background:var(--brand-tint);color:var(--brand)
+  }
+  #mobile-nav{grid-template-columns:repeat(var(--mobile-items,4),minmax(0,1fr))}
+}
+
+
+
+@media(min-width:761px) and (max-width:1100px){
+  .header-inner{gap:12px;padding-inline:16px}
+  #desktop-nav{gap:8px;min-width:0;overflow:visible}
+}
+
+/* Keep the active destination visible even inside the compact More menu. */
+@media(max-width:760px){
+  #mobile-nav .mobile-more.has-current summary{
+    background:var(--brand-tint);color:var(--brand)
+  }
+  #mobile-nav .mobile-more-options a{flex-direction:row;justify-content:flex-start}
+}
