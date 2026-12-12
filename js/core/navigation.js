@@ -14,6 +14,7 @@ const allowed = new Set([
   "access.html",
   "admin.html",
   "guide.html",
+  "ai.html",
 ]);
 export function safeReturnURL(value, current = location.href) {
   const base = new URL(".", current),
