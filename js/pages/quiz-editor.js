@@ -360,8 +360,14 @@ async function importPage(root) {
           go(bankOnly?"problems.html":`upload.html?id=${existing.result.quizId}`);
           return;
         }
-        if (existing.status!=="running")
+        if(existing.background && ["queued","running","failed"].includes(existing.status)){
+          clearImportRecovery(sessionStorage,uid,bankOnly);
+          announceJob(importState.jobId,"Quiz import");
+          progress("Import submitted — check Jobs for progress.");return;
+        }
+        if (!["running","staging"].includes(existing.status))
           throw new Error("This import can no longer be resumed.");
+        importState.background=existing.background===true;
         importState.sourceAssetId=existing.sourceAssetId;
         importedKeys=existing.processedKeys;
         progress(`Resuming import: ${importedKeys.length} of ${parsed.questions.length} saved`);
@@ -398,8 +404,9 @@ async function importPage(root) {
         importState.jobId=(await api("createImportJob",{
           name:parsed.title,sourceAssetId:importState.sourceAssetId,
           itemCount:parsed.questions.length,bankOnly,
-          sourceFingerprint:fingerprint,
+          sourceFingerprint:fingerprint,background:true,
         },importState.importNonce)).jobId;
+        importState.background=true;
         persist();
       }
       // Construct each normalized record only once. Backend SQL receipts (and
@@ -417,6 +424,33 @@ async function importPage(root) {
         return {importItemKey:"problem_"+i,originalQuestionId:q.id,
           ...record,points:q.points};
       });
+      const finish={
+        jobId:importState.jobId,title:parsed.title,description:parsed.description,
+        settings:{
+          ...DEFAULT_SETTINGS,
+          ...(backupManifest?backupManifest.revision.settings:{}),
+          durationSeconds:parsed.durationMinutes*60,
+          shuffleQuestions:parsed.settings.shuffleQuestions,
+          shuffleOptions:parsed.settings.shuffleOptions,
+          allowBack:parsed.settings.allowBack,penalty:parsed.settings.penalty,
+        },
+        order:parsed.questions.map((_,i)=>"problem_"+i),
+      };
+      if(importState.background){
+        const batches=planImportBatches(records);
+        for(let i=0;i<batches.length;i++){
+          const records=batches[i],requestId="stage_"+(await sourceDigest(JSON.stringify({jobId:importState.jobId,i,records}))).slice(0,32);
+          await api("stageImportBatch",{jobId:importState.jobId,batchIndex:i,records},requestId);
+          progress(`Input received: batch ${i+1}/${batches.length}`);
+        }
+        const sealId="seal_"+(await sourceDigest(JSON.stringify(finish))).slice(0,32);
+        await api("sealImportJob",finish,sealId);
+        clearImportRecovery(sessionStorage,uid,bankOnly);
+        announceJob(importState.jobId,"Quiz import");
+        progress("Job created. You can continue working.");
+        return;
+      }
+      // Existing browser-controlled imports can still be resumed.
       const remaining=missingImportRecords(records,importedKeys);
       const batches=remaining.length ? planImportBatches(remaining):[];
       let done=importedKeys.length;
@@ -436,18 +470,7 @@ async function importPage(root) {
       if(checkpoint.processed!==parsed.questions.length ||
          missingImportRecords(records,checkpoint.processedKeys).length)
         throw new Error("Some items were not confirmed by the server. Retry import.");
-      const q=await api("finishImportJob",{
-        jobId:importState.jobId,title:parsed.title,description:parsed.description,
-        settings:{
-          ...DEFAULT_SETTINGS,
-          ...(backupManifest?backupManifest.revision.settings:{}),
-          durationSeconds:parsed.durationMinutes*60,
-          shuffleQuestions:parsed.settings.shuffleQuestions,
-          shuffleOptions:parsed.settings.shuffleOptions,
-          allowBack:parsed.settings.allowBack,penalty:parsed.settings.penalty,
-        },
-        order:parsed.questions.map((_,i)=>"problem_"+i),
-      });
+      const q=await api("finishImportJob",finish);
       clearImportRecovery(sessionStorage,uid,bankOnly);
       progress("Saved to Firebase");
       go(bankOnly?"problems.html":`upload.html?id=${q.quizId}`);
