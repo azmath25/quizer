@@ -124,10 +124,10 @@ export function createQuizerPrivateIntegration({
       new Set(scope.itemIds).size===scope.itemIds.length,
       "RESOURCE_UNAVAILABLE","Image scope unavailable.");
     const allowed=new Set();
-    for(let offset=0;offset<scope.itemIds.length;offset+=20){
-      const subset=scope.itemIds.slice(offset,offset+20);
+    const stride=secureAttempts.fullAssetScope===true?scope.itemIds.length:20;
+    for(let offset=0;offset<scope.itemIds.length;offset+=stride){
       const found=await secureAttempts.allowedAssetIds({
-        firebaseAuth,attemptId,itemIds:subset,
+        firebaseAuth,attemptId,itemIds:scope.itemIds.slice(offset,offset+stride),
         result:context.kind==="result",
       });
       for(const imageId of found.assetIds)allowed.add(imageId);
