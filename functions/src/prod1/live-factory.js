@@ -89,6 +89,7 @@ export async function createProd1LiveRuntime({
     const draftReader=createProd1DraftReader({
       enabled:true,db,resolveActor:ports.resolveFirebaseActor,
       resolveProblemOrigin:ports.resolveProblemOrigin,
+      resolveProblemOrigins:ports.resolveProblemOrigins,
       neonReader:bank.read});
     const draftMutations=createProd1DraftMutationGateway({
       enabled:true,db,resolveActor:ports.resolveFirebaseActor,

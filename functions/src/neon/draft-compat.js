@@ -13,7 +13,7 @@ function checkIdentity(source,slot){
     fail("VERSION_CONFLICT","Problem source no longer matches pinned slot.");
 }
 export function createQuizerDraftCompatibility({
-  enabled=false,resolveActor,resolveOrigin,loadOwnedDraft,loadSlots,
+  enabled=false,resolveActor,resolveOrigin,resolveOrigins,loadOwnedDraft,loadSlots,
   neonReader,readLegacySource,readRetainedSource,recheckDraft,
 }={}){
   if(enabled!==true)return Object.freeze({
@@ -37,10 +37,10 @@ export function createQuizerDraftCompatibility({
       fail("RESOURCE_UNAVAILABLE","Quiz draft unavailable.");
     return {actor,...owned,quizId};
   }
-  async function resolveSlot(state,slot){
+  async function resolveSlot(state,slot,knownOrigin){
     for(const key of ["itemId","problemId","problemRevisionId"])
       requireId(slot[key],key);
-    const origin=await resolveOrigin({
+    const origin=knownOrigin??await resolveOrigin({
       actor:state.actor,problemId:slot.problemId});
     if(!SOURCE_KINDS.has(origin))
       fail("RESOURCE_UNAVAILABLE","Problem origin is not verified.");
@@ -89,10 +89,53 @@ export function createQuizerDraftCompatibility({
     if(!Array.isArray(slots)||slots.length!==itemIds.length||
       slots.some((slot,i)=>slot.itemId!==itemIds[i]))
       fail("RESOURCE_UNAVAILABLE","Draft slot unavailable.");
+    // Resolve the origin of each distinct problem in one trusted Firestore
+    // batch. Retain the old port contract for compatibility deployments.
+    const origins=new Map();
+    for(const slot of slots)
+      for(const key of ["itemId","problemId","problemRevisionId"])requireId(slot[key],key);
+    if(typeof resolveOrigins==="function"&&slots.length){
+      const ids=[...new Set(slots.map(s=>s.problemId))];
+      const found=await resolveOrigins({actor:state.actor,problemIds:ids});
+      if(!Array.isArray(found)||found.length!==ids.length||
+        found.some(origin=>!SOURCE_KINDS.has(origin)))
+        fail("RESOURCE_UNAVAILABLE","Problem origin is not verified.");
+      ids.forEach((id,i)=>origins.set(id,found[i]));
+    }
+    // Existing batch repository is deliberately owner-only and active-only.
+    // Sharing/revocation cases use the existing independently authorized
+    // single-slot reader and its pinned retained-snapshot fallback.
+    const sourceKey=s=>JSON.stringify([s.problemId,s.problemRevisionId]);
+    const pinned=[...new Map(slots.filter(s=>origins.get(s.problemId)==="neon_revision")
+      .map(s=>[sourceKey(s),s])).values()];
+    const batched=new Map();
+    if(pinned.length&&typeof neonReader.getProblemBatchForTeacher==="function"){
+      let loaded;
+      try{
+        loaded=await neonReader.getProblemBatchForTeacher({actor:state.actor,
+          pins:pinned.map(s=>({problemId:s.problemId,revisionId:s.problemRevisionId}))});
+      }catch(error){
+        // An outage or malformed response is not authorization to fall back.
+        if(error?.reason!=="RESOURCE_UNAVAILABLE")throw error;
+      }
+      if(loaded!==undefined){
+        if(!Array.isArray(loaded)||loaded.length!==pinned.length)
+          fail("VERSION_CONFLICT","Batch source identity changed.");
+        loaded.forEach((source,i)=>{
+          const slot=pinned[i];checkIdentity(source,slot);
+          if(source.problem?.ownerId!==state.actor.uid||source.problem?.lifecycle!=="active")
+            fail("RESOURCE_UNAVAILABLE","Owner's pinned Neon revision unavailable.");
+          batched.set(sourceKey(slot),source);
+        });
+      }
+    }
     const items=[];
-    // Bounded concurrent reads outside the transactional freshness check.
     for(let i=0;i<slots.length;i+=5)
-      items.push(...await Promise.all(slots.slice(i,i+5).map(slot=>resolveSlot(state,slot))));
+      items.push(...await Promise.all(slots.slice(i,i+5).map(slot=>{
+        const source=origins.get(slot.problemId)==="neon_revision"?batched.get(sourceKey(slot)):null;
+        return source?{...slot,content:source.content,grading:source.grading}:
+          resolveSlot(state,slot,origins.get(slot.problemId));
+      })));
     await verifyFresh(state,slots);
     return {items};
   }

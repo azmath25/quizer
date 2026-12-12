@@ -7,7 +7,7 @@ import {createQuizerDraftCompatibility}
   from "../neon/draft-compat.js";
 
 export function createProd1DraftReader({
-  enabled=false,db,resolveActor,resolveProblemOrigin,neonReader,
+  enabled=false,db,resolveActor,resolveProblemOrigin,resolveProblemOrigins,neonReader,
 }={}){
   if(enabled!==true)return Object.freeze({enabled:false});
   assert(db?.doc&&typeof db.runTransaction==="function"&&
@@ -121,6 +121,7 @@ export function createProd1DraftReader({
   });
   const reader=createQuizerDraftCompatibility({
     enabled:true,resolveActor,resolveOrigin:resolveProblemOrigin,
+    resolveOrigins:resolveProblemOrigins,
     loadOwnedDraft,loadSlots,neonReader,
     readLegacySource,readRetainedSource,recheckDraft,
   });
