@@ -1,0 +1,86 @@
+name: One-time Quizer redundant branch cleanup
+on:
+  push:
+    branches: ['feature/quizer-f1-shell-home-20261108']
+    paths: ['.github/workflows/quizer-one-time-prune-20261212.yml']
+permissions:
+  contents: write
+  pull-requests: read
+concurrency:
+  group: quizer-one-time-prune-20261212
+  cancel-in-progress: false
+jobs:
+  prune:
+    if: github.repository == 'azmath25/quizer'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify ancestry and atomically delete only redundant refs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          [[ "$(gh api "repos/$repo" --jq .default_branch)" == main ]]
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          git -C "$work" init -q
+          git -C "$work" remote add origin "https://github.com/$repo.git"
+          git_cmd=(git -C "$work" -c credential.helper= -c 'credential.helper=!gh auth git-credential')
+          "${git_cmd[@]}" fetch --quiet --filter=blob:none --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          f1=feature/quizer-f1-shell-home-20261108
+          m2=azmath25-miniature-potato
+          for anchor in main "$f1" "$m2"; do
+            git -C "$work" show-ref --verify --quiet "refs/remotes/origin/$anchor"
+          done
+          open_refs=$(gh api --paginate "repos/$repo/pulls?state=open&per_page=100" --jq '.[] | .head.ref, .base.ref')
+          leases=() refs=()
+          while IFS= read -r b; do
+            [[ -n "$b" ]] || continue
+            local_ref="refs/remotes/origin/$b"
+            if ! git -C "$work" show-ref --verify --quiet "$local_ref"; then
+              echo "SKIP absent $b"; continue
+            fi
+            if grep -Fxq -- "$b" <<< "$open_refs"; then
+              echo "KEEP open PR $b"; continue
+            fi
+            anchor="$f1"
+            [[ "$b" != feature/ai-studio-m2-latex-export-20261108 ]] || anchor="$m2"
+            if ! git -C "$work" merge-base --is-ancestor "$local_ref" "refs/remotes/origin/$anchor"; then
+              echo "KEEP unique $b"; continue
+            fi
+            sha=$(git -C "$work" rev-parse "$local_ref")
+            echo "PRUNE $b $sha (ancestor of $anchor)"
+            leases+=("--force-with-lease=refs/heads/$b:$sha")
+            refs+=(":refs/heads/$b")
+          done <<'CANDIDATES'
+          chore/ci-manual-only-20261107
+          design/restore-ai-studio-original-20261107
+          feature/ai-chat-hierarchy-20261108
+          feature/ai-studio-history-jobs-import-20261107
+          feature/ai-studio-m0-baseline-20261108
+          feature/ai-studio-m1-native-layout-20261108
+          feature/ai-studio-m2-latex-export-20261108
+          feature/frontend-atlas-v2-20261108
+          feature/frontend-structure-only-20261108
+          feature/p1-axiom-one-page-20261107
+          feature/quizer-document-image-workbench-20261106
+          feature/quizer-mimo-file-extraction-20261107
+          fix/ai-studio-history-nonblocking-20261107
+          fix/chat-latex-fallback-copy-compose-20261107
+          fix/math-aware-page-snip-20261107
+          fix/pdf-completed-checkpoint-recovery-20261108
+          fix/pdf-queue-fairness-20261108
+          fix/tasks-attention-reconcile-20261107
+          plan/quizer-design-system-f0-20261108
+          restore/ai-studio-original-ui-live-20261107
+          CANDIDATES
+          for anchor in "$f1" "$m2"; do
+            expected=$(git -C "$work" rev-parse "refs/remotes/origin/$anchor")
+            actual=$("${git_cmd[@]}" ls-remote --heads origin "refs/heads/$anchor" | cut -f1)
+            [[ "$expected" == "$actual" ]] || { echo "Anchor changed"; exit 1; }
+          done
+          if (( ${#refs[@]} > 0 )); then
+            "${git_cmd[@]}" push --atomic "${leases[@]}" origin "${refs[@]}"
+          fi
+          echo "Deleted ${#refs[@]} redundant branches."
