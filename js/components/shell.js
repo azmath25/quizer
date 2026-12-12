@@ -104,6 +104,9 @@ function mountBackdrop() {
   }
 }
 export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
+  const existingHeader = document.querySelector("#site-header");
+  if (existingHeader?.dataset.shellMounted === "true") return;
+  if (existingHeader) existingHeader.dataset.shellMounted = "true";
   if (showBackdrop) mountBackdrop();
   const compactNavQuery = window.matchMedia?.("(min-width: 761px) and (max-width: 1100px)");
   const header = document.querySelector("#site-header");
@@ -203,7 +206,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
     if (AI_INTERFACE_ENABLED && showAssistant && s.authResolved)
-      import("./assistant.js?v=18").then((m) => m.mountAssistant(s)).catch(() => {});
+      import("./assistant.js?v=18").then((m) => m.mountAssistant(getSession())).catch(() => {});
   };
   document.querySelector("#site-header").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-theme-choice]");
