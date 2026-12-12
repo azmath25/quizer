@@ -703,6 +703,7 @@ define("getJob", "user", ["jobId"], async (c, r) => {
   return {
     jobId: r.jobId,
     kind: job.kind,
+    background:job.input?.background===true,
     status: job.status,
     progress: job.progress,
     result: job.result,
@@ -1051,7 +1052,7 @@ define("stageImportBatch","teacher",["jobId","batchIndex","records"],async(c,r)=
   const batches=job.stagedBatches??[];
   assert(batches.length<job.input.itemCount&&batches.reduce((n,b)=>n+b.keys.length,0)+keys.length<=job.input.itemCount&&
     keys.every(k=>!batches.some(b=>b.keys.includes(k))),"INVALID_FIELDS","Import intake exceeds expected items.");
-  const payload=JSON.stringify(r.records);bounded({payload,digest},800000);
+  const payload=JSON.stringify(r.records);bounded({payload,digest},700000);
   c.set(p,{payload,digest});
   c.set("jobs/"+jobId,{...job,stagedBatches:[...batches,{index,digest,keys}],updatedAt:c.now});
   return {batchIndex:index};
