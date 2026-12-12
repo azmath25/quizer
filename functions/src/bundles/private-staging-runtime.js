@@ -1,3 +1,4 @@
+import {createVerifiedCache} from "./verified-cache.js";
 // QN11.5: default-OFF server-side composition of the QN10 bundle pipeline
 // and QN11.5 publication, student, grading, export, and image adapters.
 // NOT imported into functions/src/router.js, jobs/worker.js or entrypoint.
@@ -127,8 +128,9 @@ export function createQuizerStagedPrivateRuntime({
     retainPublishedAssets:args=>retention.ensureRetained(args),
     storage,
   });
+  const verifiedCache=createVerifiedCache();
   const secureAttempts=createFirestoreSecureBundleService({
-    enabled:true,db,privateStorage:storage});
+    enabled:true,db,privateStorage:storage,verifiedCache});
   const attemptCommits=createFirestorePrivateAttemptCommits({enabled:true,db});
   const gradeFinalization=createFirestorePrivateGradeFinalization({
     enabled:true,db});
@@ -152,7 +154,7 @@ export function createQuizerStagedPrivateRuntime({
     }),
     loadRevision:({quizId,revisionId})=>get(
       "quizzes/"+id(quizId)+"/revisions/"+id(revisionId)),
-    readPrivateObject:args=>storage.readExact(args),
+    readPrivateObject:args=>storage.readExact(args),verifiedCache,
   });
   const zipWorker=createPrivateQuizZipWorker({
     enabled:true,exportStore,sourceReader:args=>startExport.exportSource(args),
