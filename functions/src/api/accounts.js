@@ -453,3 +453,13 @@ define("listJobs", "admin", ["status", "limit", "cursor"], (c, r) =>
     r,
   ),
 );
+
+// Owner-scoped teacher job history. No worker input, leases, or private paths.
+define("listMyJobs", "teacher", ["limit","cursor"], async (c,r)=>{
+  const page=await c.list("jobs",[["requestedBy","==",c.actor.uid]],r,"updatedAt");
+  return {nextCursor:page.nextCursor,items:page.items.map(j=>({
+    jobId:j.id,kind:j.kind,status:j.status,updatedAt:j.updatedAt,
+    progress:j.progress?{stage:j.progress.stage,processed:j.progress.processed,total:j.progress.total}:null,
+    result:j.status==="succeeded"&&typeof j.result?.quizId==="string"?{quizId:j.result.quizId}:null
+  }))};
+});
