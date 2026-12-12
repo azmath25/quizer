@@ -129,3 +129,13 @@
     flex-wrap: wrap;
   }
 }
+
+/* F3/F5: align the existing lists and keep actions reachable on phones. */
+body:is([data-page="teaching"],[data-page="activity"],[data-page="admin"]) .list-row .row-main{min-width:0;overflow-wrap:anywhere}
+body[data-page="teaching"] #teaching-list.grid > :is(.empty,.loading){grid-column:1 / -1}
+@media(max-width:600px){
+  body[data-page="teaching"] #teaching-list.grid{grid-template-columns:minmax(0,1fr)}
+  body:is([data-page="teaching"],[data-page="activity"],[data-page="admin"]) .list-row{flex-wrap:wrap}
+  body:is([data-page="teaching"],[data-page="activity"],[data-page="admin"]) .list-row .actions{flex-wrap:wrap;justify-content:flex-start}
+  body:is([data-page="teaching"],[data-page="activity"],[data-page="admin"]) .list-row .button{min-height:44px}
+}
