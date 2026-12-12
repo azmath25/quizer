@@ -35,7 +35,8 @@ import {
 import { toLatex } from "../services/ai.js";
 import { quickEdit, history, bulkEdit } from "../components/problem-tools.js";
 import { openAskAIPopup } from "../components/ask-ai-popup.js";
-import { canUseMimoTeacherChat } from "../services/mimo-chat.js";
+// Core edition intentionally does not expose AI controls.
+const canUseMimoTeacherChat = () => false;
 import { getSession } from "../firebase-client.js";
 export async function mount(root, session) {
   const params = new URLSearchParams(location.search),
