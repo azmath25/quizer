@@ -174,6 +174,7 @@ export function createBatchService({
       pages:(job.pages||[]).map(p=>({
         number:p.number,state:p.state,runId:p.runId||null,
         questionCount:p.questionCount||0,figureCount:p.figureCount||0,
+        ...(typeof p.reviewSaved==="boolean"?{reviewSaved:p.reviewSaved,approvedCount:p.approvedCount||0}:{}),
         hasReconstruction:p.hasReconstruction===true,error:p.error||null,
         stage:p.stage||"queued",stageStatus:p.stageStatus||"pending",
         ...(p.diagnosticCode?{diagnosticCode:p.diagnosticCode,
@@ -198,7 +199,23 @@ export function createBatchService({
     const {job}=await owned(auth,data.jobId);
     if(job.state==="accepted"&&now()-Date.parse(job.createdAt)>180000)
       return {...summarize(job),state:"attention",error:"MIMO_OUTCOME_UNKNOWN"};
-    return summarize(job);
+    const summary=summarize(job);
+    // Backward compatible with jobs reviewed before parent summaries existed.
+    if(job.state==="ready_review"){
+      const missing=summary.pages.filter(p=>typeof p.reviewSaved!=="boolean");
+      for(let i=0;i<missing.length;i+=20){
+        const group=missing.slice(i,i+20);
+        const refs=group.map(p=>recordRef(job.jobId,p.number));
+        const snaps=typeof db.getAll==="function"?await db.getAll(...refs):await Promise.all(refs.map(ref=>ref.get()));
+        group.forEach((p,index)=>{
+          const row=snaps[index]?.exists?snaps[index].data():null;
+          const items=row?.uid===job.uid?row.review?.items:null;
+          p.reviewSaved=Array.isArray(items)&&items.length>0&&items.every(item=>["approve","reject"].includes(item.decision));
+          p.approvedCount=p.reviewSaved?items.filter(item=>item.decision==="approve").length:0;
+        });
+      }
+    }
+    return summary;
   }
   async function getPage({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber"].includes(k)))
@@ -278,13 +295,21 @@ export function createBatchService({
       prepareReviewedExtractionImport(review,{title:"Reviewed page "+n});
     }
     await db.runTransaction(async tx=>{
-      const current=await tx.get(ref);
-      if(!current.exists||current.data().uid!==job.uid)
+      const parentDocument=parentRef(job.jobId);
+      const [current,parent]=await Promise.all([tx.get(ref),tx.get(parentDocument)]);
+      if(!current.exists||current.data().uid!==job.uid||
+        !parent.exists||parent.data().uid!==job.uid)
         fail("JOB_NOT_READY");
       if((current.data().reviewVersion||0)!==data.expectedVersion)
         fail("REVIEW_VERSION_CONFLICT");
+      const pages=parent.data().pages||[];
+      const index=pages.findIndex(p=>p.number===n&&p.state==="completed");
+      if(index<0)fail("JOB_NOT_READY");
+      const updated=pages.slice();
+      updated[index]={...pages[index],reviewSaved:true,approvedCount:approved};
       tx.update(ref,{review,reviewVersion:data.expectedVersion+1,
         reviewedAt:time(),approvedCount:approved});
+      tx.update(parentDocument,{pages:updated,updatedAt:time()});
     });
     return {jobId:job.jobId,pageNumber:n,
       approvedCount:approved,reviewVersion:data.expectedVersion+1};
