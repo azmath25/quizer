@@ -4,7 +4,7 @@
 // Never classify "setStar" (or a future mutation) by a name prefix.
 const READ_ACTIONS = new Set([
   "getSessionInfo", "listMyNotifications", "getDashboard",
-  "listUsers", "listActivity", "getAdminUserActivity", "adminListContent", "listJobs",
+  "listUsers", "listActivity", "getAdminUserActivity", "adminListContent", "listJobs", "listMyJobs",
   "listProblems", "getProblem", "listProblemRevisions",
   "listPublicQuizzes", "listMyQuizzes", "getQuizDraft", "getQuizDraftItems",
   "listQuizRevisions", "previewQuizRevision", "getJob", "getImportCheckpoint",
