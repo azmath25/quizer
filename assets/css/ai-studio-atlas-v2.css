@@ -442,3 +442,23 @@ body[data-page="ai"]{overflow:hidden}
     animation:none;opacity:.75;transform:none
   }
 }
+
+/* F6: saved documents own the main canvas. Extraction is explicit. */
+.axiom-studio .ai-doc-header{flex-wrap:wrap}
+.axiom-studio .ai-doc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.axiom-studio .ai-doc-actions button{min-height:40px}
+.axiom-studio #ai-document-library{min-width:0}
+.axiom-studio .ai-library-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.axiom-studio .ai-library-toolbar h2{font-size:1rem;margin:0}
+.axiom-studio .ai-library-toolbar input{width:min(100%,300px);min-height:42px}
+.axiom-studio #ai-library-list{display:grid;gap:8px}
+.axiom-studio #ai-library-list .job-select{width:100%;min-height:58px;text-align:left;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:12px}
+.axiom-studio #ai-library-list .job-select span{min-width:0;overflow-wrap:anywhere}
+.axiom-studio #ai-library-list .job-select:hover{background:var(--surface-alt)}
+.axiom-studio :is(#ai-extraction-panel,#ai-document-library,#ai-job-result,.ai-doc-actions button)[hidden]{display:none!important}
+@media(max-width:760px){
+  .axiom-studio .ai-doc-actions{width:100%}
+  .axiom-studio .ai-doc-actions button{min-height:44px}
+  .axiom-studio .ai-library-toolbar label{width:100%}
+  .axiom-studio .ai-library-toolbar input{width:100%}
+}
