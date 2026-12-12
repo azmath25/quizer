@@ -883,7 +883,7 @@ body[data-page="quiz"] .timer.warn{color:var(--warning);border-color:var(--warni
 body[data-page="quiz"] .timer.urgent{color:var(--danger);border-color:var(--danger)}
 body[data-page="quiz"] .choice .math-content{min-width:0;overflow-wrap:anywhere}
 @media(max-width:900px){
-  body[data-page="quiz"] .runner-question{min-height:0}
+  body[data-page="quiz"] .runner-layout .runner-question{min-height:0}
   body[data-page="quiz"] .runner-mobile-bar .timer{border:0;background:transparent}
   .runner-mobile-position{
     display:flex;align-items:center;text-align:left;min-height:44px;
