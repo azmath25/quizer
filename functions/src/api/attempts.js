@@ -571,8 +571,12 @@ define(
       "ATTEMPT_EXPIRED",
       "Time has ended.",
     );
-    // Flags are last-write-wins and never move the current problem, so they cannot
-    // conflict with navigation that is still being saved.
+    // Unrestricted attempts may save their latest position together with flags.
+    // Strict no-back attempts still use the authorized navigateAttempt flow.
+    if(r.index!==undefined){
+      assert(a.settingsSnapshot.allowBack,"INVALID_FIELDS","Position must use strict navigation.");
+      number(r.index,"Problem number",0,a.order.length-1,true);
+    }
     assert(
       Array.isArray(r.flags) &&
         r.flags.length <= a.order.length &&
@@ -583,9 +587,10 @@ define(
     const uiState = {
       ...a.uiState,
       flaggedItemIds: [...new Set(r.flags)],
+      ...(r.index===undefined?{}:{currentIndex:r.index}),
       version: a.uiState.version + 1,
     };
-    c.set(p, { ...a, uiState });
+    c.set(p, { ...a, uiState, ...(r.index===undefined?{}:{currentFrontier:Math.max(a.currentFrontier,r.index)}) });
     return uiState;
   },
   { mutation: true },

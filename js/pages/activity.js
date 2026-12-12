@@ -1,6 +1,5 @@
 import {onLeave} from "../core/router.js";
 import {getSession} from "../firebase-client.js";
-import {mountJobs} from "../components/job-list.js";
 import { api, apiSWR } from "../services/api.js";
 import {
   pageHead,
@@ -36,7 +35,7 @@ export async function mount(root) {
       list.innerHTML = loading();
     }
     root.querySelector("[data-message]").replaceChildren();
-    if(tab==="jobs"){page(null);const dispose=await mountJobs(list,{valid:()=>stamp===loadId&&tab==="jobs"});if(stamp===loadId&&tab==="jobs")disposeJobs=dispose;else dispose?.();return;}
+    if(tab==="jobs"){page(null);const {mountJobs}=await import("../components/job-list.js");if(stamp!==loadId||tab!=="jobs")return;const dispose=await mountJobs(list,{valid:()=>stamp===loadId&&tab==="jobs"});if(stamp===loadId&&tab==="jobs")disposeJobs=dispose;else dispose?.();return;}
     const actionName = {
       attempts: "listMyAttempts",
       requests: "listMyApplications",

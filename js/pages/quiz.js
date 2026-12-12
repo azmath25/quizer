@@ -121,7 +121,11 @@ async function runner(root, initial, session) {
     conflict = false,
     lastSend = 0;
   const flagged = new Set(a.uiState.flaggedItemIds);
-  let flagChain = Promise.resolve();
+  const cursorKey="mathquiz.recovery.cursor."+uid+"."+attemptId;
+  if(a.settings.allowBack)try{const cursor=JSON.parse(sessionStorage.getItem(cursorKey)||"null");if(cursor?.revision===a.quizRevisionId&&Number.isInteger(cursor.index)&&cursor.index>=0&&cursor.index<a.order.length)index=cursor.index;}catch{}
+  function rememberCursor(){if(a.settings.allowBack)try{sessionStorage.setItem(cursorKey,JSON.stringify({revision:a.quizRevisionId,index}));}catch{}}
+  function clearCursor(){try{sessionStorage.removeItem(cursorKey);}catch{}}
+  let flagChain = Promise.resolve(),uiTimer=null,uiDirty=false;
   let serverBase = Date.parse(a._serverTime),
     basePerf = performance.now(),
     lastWarning = 0;
@@ -212,7 +216,8 @@ async function runner(root, initial, session) {
       index === a.order.length - 1 ? "Review & submit" : "Next problem";
   }
   const local=await quizCache(attemptId,a.quizRevisionId);
-  if(stopped||getSession().epoch!==epoch)return;
+  if(stopped||getSession().epoch!==epoch||!root.isConnected){mobileNavObserver?.disconnect();window.removeEventListener("resize",syncMobileClearance);window.visualViewport?.removeEventListener("resize",syncMobileClearance);return;}
+  local.persistImages=a.settings.allowBack;
   const itemCache = new Map(),
     ready = new Set();
   function seedItem(item) {
@@ -313,20 +318,21 @@ async function runner(root, initial, session) {
   // Prioritize the immediate upcoming problems, then warm the remaining
   // authorized content in bounded batches while the student works.
   let warming=false;
+  const warmed=new Set();
   async function warmNearby(){
     if(warming||!a.settings.allowBack||stopped)return;
     warming=true;
     try{
-      const ordered=[...a.order.slice(index+1),...a.order.slice(0,index+1)].slice(0,100);
+      const ordered=[...a.order.slice(index+1),...a.order.slice(0,index+1)].slice(0,100).filter(id=>!warmed.has(id));
       for(let i=0;i<ordered.length;i+=5){
         if(stopped||getSession().epoch!==epoch)return;
         const ids=ordered.slice(i,i+5);
-        fetchBatch(ids);
+        fetchBatch(ordered.slice(i,i+20));
         const items=await Promise.allSettled(ids.map(fetchItem));
         const bindings={};
         for(const entry of items)if(entry.status==="fulfilled")
           for(const assetId of Object.values(entry.value.questionAssetBindings||{}))bindings[assetId]=assetId;
-        await loadQuizImages(local,bindings,ctx).catch(()=>{});
+        try{await loadQuizImages(local,bindings,ctx);items.forEach((entry,j)=>{if(entry.status==="fulfilled")warmed.add(ids[j]);});}catch{}
       }
     }finally{warming=false;}
   }
@@ -510,16 +516,26 @@ async function runner(root, initial, session) {
   // and the filled icon, never by changing the button's measured width.
   const flagLabel = () => icon("flag") + "Flag";
   const starLabel = () => icon("star") + "Star";
-  function queueFlags() {
-    flagChain = flagChain
-      .catch(() => {})
-      .then(() => api("saveAttemptUiState", { attemptId, flags: [...flagged] }))
-      .then((state) => {
-        a.uiState = { ...a.uiState, version: state.version };
-      })
-      .catch((error) =>
-        saveLabel(error.message || "Could not save the flag. Try again.", true),
-      );
+  function sendUiState(){
+    clearTimeout(uiTimer);uiTimer=null;
+    if(!uiDirty||getSession().epoch!==epoch)return flagChain;
+    uiDirty=false;
+    const payload={attemptId,flags:[...flagged],...(a.settings.allowBack?{index}:{})};
+    const task=flagChain.catch(()=>{}).then(()=>api("saveAttemptUiState",payload)).catch(error=>{
+      if(!stopped&&getSession().epoch===epoch){
+        uiDirty=true;
+        saveLabel(error.message||"Could not save position or flags.",true);
+      }
+      throw error;
+    });
+    flagChain=task.then(state=>{if(state&&!stopped)a.uiState={...a.uiState,version:state.version};});
+    flagChain.catch(()=>{});
+    return flagChain;
+  }
+  function queueFlags(){
+    uiDirty=true;clearTimeout(uiTimer);
+    if(a.settings.allowBack)uiTimer=setTimeout(()=>void sendUiState().catch(()=>{}),750);
+    else void sendUiState().catch(()=>{});
   }
   document.addEventListener("stars-changed", syncStar);
   function syncStar() {
@@ -535,6 +551,7 @@ async function runner(root, initial, session) {
   function syncNavigation(target) {
     const run = async () => {
       // Never permit server navigation to overtake an answer save.
+      await flagChain.catch(()=>{});
       const state = await saveBeforeNavigate(
         flush, () => api("navigateAttempt", { attemptId, targetIndex: target }),
       );
@@ -547,7 +564,13 @@ async function runner(root, initial, session) {
     return result;
   }
   async function navigate(target) {
-    if (target === index || navigating) return;
+    if(target===index||navigating||target<0||target>=a.order.length||stopped)return;
+    if(a.settings.allowBack){
+      index=target;rememberCursor();queueFlags();
+      void showQuestion().catch(error=>{if(!stopped&&index===target){question.innerHTML=notice(error.message||"Could not load problem.","warning")+'<button class="button secondary" id="retry-local-question">Retry</button>';question.querySelector("#retry-local-question").onclick=()=>void showQuestion().catch(err=>saveLabel(err.message,true));}});
+      question.scrollIntoView({block:"start",behavior:scrollBehavior()});
+      return;
+    }
     navigating = true;
     try {
       const sync = syncNavigation(target);
@@ -573,7 +596,7 @@ async function runner(root, initial, session) {
     }
   }
   async function submit() {
-    await syncChain;
+    await syncChain.catch(()=>{});
     await flush();
     const remaining = a.order.length - a.answeredCount;
     const yes = await dialog({
@@ -582,9 +605,11 @@ async function runner(root, initial, session) {
       confirm: "Submit quiz",
     });
     if (!yes) return;
-    await syncChain;
+    await syncChain.catch(()=>{});
     await flush();
+    await sendUiState().catch(()=>{});
     const result = await api("submitAttempt", { attemptId });
+    clearCursor();
     stopped = true;
     clearInterval(timer);
     clearRecovery(uid, attemptId);
@@ -603,7 +628,7 @@ async function runner(root, initial, session) {
         clearInterval(timer);
         pending.clear();
         inflight = null;
-        clearRecovery(uid, attemptId);
+        clearRecovery(uid, attemptId);clearCursor();
         window.removeEventListener("beforeunload", unload);
         go(`results.html?id=${attemptId}`, { replace: true });
       }
@@ -653,14 +678,14 @@ async function runner(root, initial, session) {
     }
   };
   const visibility = () => {
-    if (document.hidden) flush().catch(() => {});
+    if (document.hidden) {flush().catch(()=>{});void sendUiState().catch(()=>{});}
     else checkExpiry().catch(() => {});
   };
   const sessionCleared = () => {
     stopped = true;
     clearInterval(timer);
     clearTimeout(debounce);
-    pending.clear();
+    clearTimeout(uiTimer);pending.clear();
   };
   window.addEventListener("beforeunload", unload);
   document.addEventListener("visibilitychange", visibility);
@@ -711,6 +736,8 @@ async function runner(root, initial, session) {
   panel.addEventListener("touchstart", swipeStart, { passive: true });
   panel.addEventListener("touchend", swipeEnd, { passive: true });
   onLeave(() => {
+    if(!stopped)void sendUiState().catch(()=>{});
+    clearTimeout(uiTimer);
     document.removeEventListener("keydown", keys);
     stopped = true;
     clearInterval(timer);
@@ -784,6 +811,7 @@ async function runner(root, initial, session) {
       return;
     await flush();
     await api("abandonAttempt", { attemptId });
+    clearCursor();
     stopped = true;
     clearInterval(timer);
     pending.clear();

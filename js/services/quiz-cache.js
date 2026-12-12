@@ -4,10 +4,12 @@ import {getSession} from "../firebase-client.js";
 import {resolveImages} from "./assets.js";
 const TTL=7*24*3600*1000, MAX_IMAGES=64*1024*1024;
 let opening, generation=0, active=0;
-const queue=[], urls=new Map(), flights=new Map(), scopeFlights=new Map();
+const queue=[], urls=new Map(), flights=new Map(), scopeFlights=new Map(), scopes=new Map();
+let imageWrites=0;
 function db(){
   if(!opening)opening=new Promise((done,fail)=>{
     const request=indexedDB.open("quizer-authorized-content-v1",1);
+    const timeout=setTimeout(()=>fail(Error("Local storage unavailable.")),1000);
     request.onupgradeneeded=()=>{
       const d=request.result;
       for(const name of ["questions","images"]){
@@ -16,8 +18,9 @@ function db(){
         store.createIndex("time","at");
       }
     };
-    request.onsuccess=()=>done(request.result);
-    request.onerror=()=>fail(request.error);
+    request.onsuccess=()=>{clearTimeout(timeout);done(request.result);};
+    request.onerror=()=>{clearTimeout(timeout);fail(request.error);};
+    request.onblocked=()=>{clearTimeout(timeout);fail(Error("Local storage blocked."));};
   }).catch(()=>null);
   return opening;
 }
@@ -29,7 +32,7 @@ function revoke(entry){if(entry?.url?.startsWith("blob:"))URL.revokeObjectURL(en
 document.addEventListener("session-cleared",()=>{
   ++generation;
   for(const entry of urls.values())revoke(entry);
-  urls.clear();flights.clear();scopeFlights.clear();
+  urls.clear();flights.clear();scopeFlights.clear();scopes.clear();
   void db().then(d=>{
     if(!d)return;
     const t=d.transaction(["questions","images"],"readwrite");
@@ -41,6 +44,8 @@ export async function quizCache(attemptId,revision=null){
   const {user,epoch}=getSession();
   const scope={uid:user?.uid,epoch,generation,key:JSON.stringify([user?.uid,attemptId]),revision,items:new Map()};
   if(!scope.uid)return scope;
+  const prior=scopes.get(scope.key);
+  if(prior&&valid(prior)&&(!revision||prior.revision===revision))return prior;
   const flightKey=JSON.stringify([scope.key,revision,epoch,generation]);
   if(scopeFlights.has(flightKey))return scopeFlights.get(flightKey);
   const task=(async()=>{
@@ -55,7 +60,7 @@ export async function quizCache(attemptId,revision=null){
     return scope;
   })();
   scopeFlights.set(flightKey,task);
-  task.finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
+  task.then(value=>{if(valid(value)){scopes.delete(value.key);scopes.set(value.key,value);while(scopes.size>12)scopes.delete(scopes.keys().next().value);}}).finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
   return task;
 }
 export function pinCache(scope,revision){
@@ -123,9 +128,9 @@ async function localImage(scope,id){
   }catch{}
   return null;
 }
-async function image(scope,id,signed){
+async function image(scope,id,local,signed){
   if(!valid(scope))throw Error("Account changed.");
-  let blob=await localImage(scope,id),url;
+  let blob=await local,url;
   if(!blob){
     try{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -136,13 +141,13 @@ async function image(scope,id,signed){
         if(!blob.type.startsWith("image/")||blob.size>8*1024*1024)blob=null;
       }finally{clearTimeout(timer);}
     }catch{}
-    if(blob){
+    if(blob&&scope.persistImages!==false){
       void db().then(d=>{
         if(!d||!valid(scope))return;
         const t=d.transaction("images","readwrite");
         t.objectStore("images").put({key:key(scope,id),scope:scope.key,revision:scope.revision,at:Date.now(),bytes:blob.size,blob});
         return txDone(t);
-      }).then(()=>prune()).catch(()=>{});
+      }).then(()=>{if(++imageWrites%8===1)void prune();}).catch(()=>{});
     }
   }
   if(!valid(scope))throw Error("Account changed.");
@@ -151,9 +156,9 @@ async function image(scope,id,signed){
     // Buckets without CORS may still allow normal image loading. Do not
     // pretend the bytes were persisted; use the authorized signed URL.
     url=await signed();
-    await new Promise(done=>{
-      const img=new Image(),timer=setTimeout(done,10000);
-      img.onload=img.onerror=()=>{clearTimeout(timer);done();};img.src=url;
+    await new Promise((done,fail)=>{
+      const img=new Image(),timer=setTimeout(()=>fail(Error("Diagram timed out.")),10000);
+      img.onload=()=>{clearTimeout(timer);done();};img.onerror=()=>{clearTimeout(timer);fail(Error("Diagram unavailable."));};img.src=url;
     });
   }
   if(!valid(scope)){if(blob)URL.revokeObjectURL(url);throw Error("Account changed.");}
@@ -164,17 +169,25 @@ async function image(scope,id,signed){
   return url;
 }
 export async function loadQuizImages(scope,bindings,context){
-  if(!valid(scope)||!scope.revision)return resolveImages(bindings,context);
+  if(!valid(scope))throw Error("Account changed.");
+  if(!scope.revision)return resolveImages(bindings,context);
   const ids=[...new Set(Object.values(bindings||{}))],out={};
   const missing=ids.filter(id=>!peekQuizImages(scope,{[id]:id})[id]&&!flights.has(key(scope,id)));
+  // Read persisted bytes before requesting any signed links. Only real
+  // storage misses enter the authorization/signing batch.
+  const local=new Map(missing.map(id=>[id,scope.persistImages===false?Promise.resolve(null):localImage(scope,id)]));
   let signing;
   const signed=id=>async()=>{
-    if(!signing)signing=resolveImages(Object.fromEntries(missing.map(x=>[x,x])),context);
+    if(!signing)signing=(async()=>{
+      const absent=(await Promise.all(missing.map(async x=>[x,await local.get(x)]))).filter(([,blob])=>!blob).map(([x])=>x);
+      if(!valid(scope))throw Error("Account changed.");
+      return resolveImages(Object.fromEntries(absent.map(x=>[x,x])),context);
+    })();
     const links=await signing;if(!links[id])throw Error("Diagram unavailable.");return links[id];
   };
   for(const id of missing){
     const k=key(scope,id);
-    const task=slot(()=>image(scope,id,signed(id))).finally(()=>{if(flights.get(k)===task)flights.delete(k);});
+    const task=slot(()=>image(scope,id,local.get(id),signed(id))).finally(()=>{if(flights.get(k)===task)flights.delete(k);});
     flights.set(k,task);
   }
   await Promise.all(Object.entries(bindings||{}).map(async ([alias,id])=>{
