@@ -1,10 +1,15 @@
+import {getSession} from "../firebase-client.js";
+// Unsaved work is scoped to the signed-in account. Capture the current
+// snapshot synchronously so a late debounce cannot read a different editor.
 // Local autosave for unsaved editor state; cleared once the server save succeeds.
 const prefix = "mathquiz.draft.";
 export function drafts(key, { delay = 800 } = {}) {
-  const name = prefix + key;
+  const uid = getSession().user?.uid;
+  const name = uid ? prefix + encodeURIComponent(uid) + "." + key : null;
   let timer;
   const read = () => {
     try {
+      if (!name) return null;
       const raw = JSON.parse(localStorage.getItem(name));
       return raw && raw.value ? raw : null;
     } catch {
@@ -14,19 +19,22 @@ export function drafts(key, { delay = 800 } = {}) {
   return {
     read,
     save(getValue) {
+      if (!name) return;
       clearTimeout(timer);
+      let value;
+      try { value = structuredClone(getValue()); } catch { return; }
       timer = setTimeout(() => {
         try {
           localStorage.setItem(
             name,
-            JSON.stringify({ at: Date.now(), value: getValue() }),
+            JSON.stringify({ at: Date.now(), value }),
           );
         } catch {}
       }, delay);
     },
     clear() {
       clearTimeout(timer);
-      localStorage.removeItem(name);
+      try { if (name) localStorage.removeItem(name); } catch {}
     },
   };
 }
