@@ -679,3 +679,16 @@ body[data-page="problems"] .bank-main{min-width:0}
   body:is([data-page="quiz-editor"],[data-page="problem-edit"]) .editor-actions .save-state{flex:1 1 100%;overflow-wrap:anywhere}
   body[data-page="problems"] .pager .button{min-height:44px}
 }
+
+/* Guide export is available after either a direct visit or SPA navigation. */
+@media print {
+  body[data-page="guide"] #site-header,body[data-page="guide"] #site-footer,
+  body[data-page="guide"] #mobile-nav,body[data-page="guide"] #math-bg,
+  body[data-page="guide"] #ai-assistant,body[data-page="guide"] .skip-link,
+  body[data-page="guide"] .page-heading .actions,body[data-page="guide"] #print-guide { display:none!important; }
+  body[data-page="guide"],body[data-page="guide"] main,body[data-page="guide"] .panel { background:#fff!important;color:#111!important;box-shadow:none!important; }
+  body[data-page="guide"] main { width:100%!important;max-width:none!important;padding:0!important;margin:0!important; }
+  body[data-page="guide"] .workspace-grid { display:block!important; }
+  body[data-page="guide"] pre { white-space:pre-wrap!important;overflow-wrap:anywhere!important;max-height:none!important;color:#111!important;background:#fff!important; }
+  body[data-page="guide"] h2 { break-after:avoid; }
+}
