@@ -75,12 +75,13 @@ function leave() {
     } catch {}
 }
 const styleLoads = new WeakMap();
+const stylePath = href => new URL(href, base).pathname;
 async function ensureCSS(hrefs, t) {
   const wanted = new Set(hrefs.map((h) => new URL(h, base).href)),
-    links = [...document.querySelectorAll("link[data-route-css]")],
-    have = new Set(links.map((l) => l.href));
+    links = [...document.querySelectorAll("link[data-route-css]")];
+  const wantedPaths = new Set([...wanted].map(stylePath));
   await Promise.all([...wanted].map(href => {
-    const existing = links.find(l => l.href === href);
+    const existing = links.find(l => stylePath(l.href) === stylePath(href));
     if (existing) return styleLoads.get(existing) || Promise.resolve();
     const l = document.createElement("link");
     l.rel = "stylesheet"; l.href = href; l.dataset.routeCss = "";
@@ -94,7 +95,7 @@ async function ensureCSS(hrefs, t) {
   }));
   if (isStale(t)) return;
   for (const l of document.querySelectorAll("link[data-route-css]"))
-    if (!wanted.has(l.href)) l.remove();
+    if (!wantedPaths.has(stylePath(l.href))) l.remove();
 }
 async function show(file, t) {
   const [page, title, styles] = routes[file];
