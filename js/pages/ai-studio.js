@@ -48,6 +48,7 @@ const MODES={
     prompts:[["Find ambiguity","Flag ambiguity and missing assumptions"],["Improve grammar","Polish wording without changing the math"],["Check consistency","Check numbering, formulas and notation"],["Proof referee","Identify unproved steps and possible counterexamples"]]},
 };
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
+let documentView="library", jobsLoading=null, jobsLoaded=false;
 const PIN_STORAGE="quizer.ai.studio.local-pins.v1";
 let pins=new Set();
 try{pins=new Set(JSON.parse(localStorage.getItem(PIN_STORAGE)||"[]"));}catch{}
@@ -167,8 +168,31 @@ function activeTab(tab){
       button.classList.toggle("active",selected);}
   }
   if(chat)studioHead();
-  else {const route=$("ai-route-name");if(route)route.textContent="Document lab";}
+  else {const route=$("ai-route-name");if(route)route.textContent="Documents";}
 
+}
+// Documents are a library first, not an automatic extraction form.
+// The existing server-owned jobs remain the source of truth.
+function setDocumentView(view){
+  documentView=view;
+  $("ai-document-library").hidden=view!=="library";
+  $("ai-extraction-panel").hidden=view!=="new";
+  $("ai-job-result").hidden=view!=="detail";
+  $("ai-view-jobs").hidden=view==="library";
+  $("ai-library-refresh").hidden=view!=="library";
+  $("ai-new-extraction").hidden=view==="new";
+  $("ai-doc-title").textContent=view==="new"?"New extraction":view==="detail"?"Document details":"Documents";
+  $("ai-doc-description").textContent=view==="new"?"Inspect the source and confirm the limits before starting.":view==="detail"?"Saved extraction progress and results.":"Open a saved document or start a new extraction.";
+  inspectorVisible=false;applyStudioLayout();
+}
+function openDocuments(){
+  activeTab("jobs");setDocumentView("library");
+  if(!jobsLoaded&&canUseMimoTeacherChat(getSession()))
+    void loadJobs().catch(e=>status(safeError(e),true));
+}
+function openNewExtraction(){
+  activeTab("jobs");setDocumentView("new");
+  $("ai-job-file").focus();
 }
 function drawThreads(){
   const target=$("ai-threads"),needle=$("ai-chat-search").value.toLowerCase();
@@ -368,6 +392,7 @@ async function chatSubmit(event){
     if(!["image/png","image/jpeg"].includes(file.type)){status("Select a PNG or JPEG image.",true);return;}
     if(!confirm("Send this photo to Mimo for private mathematics extraction?"))return;
     pendingImageQuestion=prompt||"Explain the mathematics in this photo.";
+    busyChat=true;$("ai-send").disabled=true;
     try {
       status("Saving the attached photo privately…");
       const imageAssetId=await uploadAsset(file,()=>{},"image");
@@ -380,6 +405,7 @@ async function chatSubmit(event){
       await loadJobs();await selectJob(result.jobId);
       activeTab("jobs");
     }catch(error){status(extractionError(error),true);}
+    finally{busyChat=false;$("ai-send").disabled=false;}
     return;
   }
   const modeContext=studioMode==="chat"?"":("Workspace: "+MODES[studioMode].name+". "+MODES[studioMode].desc);
@@ -387,30 +413,40 @@ async function chatSubmit(event){
   if(confirmed)imageContext="";
 }
 function drawJobs(){
-  const target=$("ai-job-list");target.replaceChildren();
   $("job-count").textContent=String(jobs.filter(j=>
     ["running","submitted","accepted","queued"].includes(j.state)).length);
-  for(const job of jobs){
-    const b=node("button","","job-select");
-    b.type="button";b.setAttribute("aria-current",String(job.jobId===selectedJob));
-    b.append(icon(job.kind==="batch"?"doc":"clock"));
-    const text=node("span");
-    text.append(node("strong",job.fileName||job.jobId),
-      node("small",(job.kind==="batch"?"Document · ":"Page · ")+
-        (job.state==="attention"?"Needs action"+(job.attention?" ("+job.attention+" pages)":""):job.state||"queued")+" · "+humanTime(job.createdAt)));
-    b.append(text,icon("chevron",true));
-    b.onclick=()=>void selectJob(job.jobId);
-    target.append(b);
+  const search=$("ai-document-search").value.trim().toLowerCase();
+  for(const target of [$("ai-job-list"),$("ai-library-list")]){
+    target.replaceChildren();
+    const visible=target.id==="ai-library-list"&&search
+      ?jobs.filter(j=>String(j.fileName||j.jobId).toLowerCase().includes(search))
+      :jobs;
+    for(const job of visible){
+      const b=node("button","","job-select");b.type="button";
+      b.setAttribute("aria-current",String(job.jobId===selectedJob));
+      b.append(icon(job.kind==="batch"?"doc":"clock"));
+      const text=node("span");
+      text.append(node("strong",job.fileName||job.jobId),
+        node("small",(job.kind==="batch"?"Document · ":"Page · ")+
+          (job.state==="attention"?"Needs action"+(job.attention?" ("+job.attention+" pages)":""):job.state||"queued")+" · "+humanTime(job.createdAt)));
+      b.append(text,icon("chevron",true));
+      b.onclick=()=>void selectJob(job.jobId);target.append(b);
+    }
+    if(!visible.length)target.append(node("p",search?"No matching documents.":jobsLoaded?"No saved extraction jobs yet.":jobsLoading?"Loading saved documents…":"Open Documents to load saved jobs.","ai-muted"));
   }
-  if(!jobs.length)target.append(node("p","No saved extraction jobs yet.","ai-muted"));
 }
 async function loadJobs(){
-  const [single,batches]=await Promise.all([listMimoExtractions(),listMimoBatches()]);
-  jobs=[
-    ...(Array.isArray(single?.jobs)?single.jobs.map(x=>({...x,kind:"single"})):[]),
-    ...(Array.isArray(batches?.jobs)?batches.jobs.map(x=>({...x,kind:"batch"})):[]),
-  ].sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+  if(jobsLoading)return jobsLoading;
+  jobsLoading=(async()=>{
+    const [single,batches]=await Promise.all([listMimoExtractions(),listMimoBatches()]);
+    jobs=[
+      ...(Array.isArray(single?.jobs)?single.jobs.map(x=>({...x,kind:"single"})):[]),
+      ...(Array.isArray(batches?.jobs)?batches.jobs.map(x=>({...x,kind:"batch"})):[]),
+    ].sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    jobsLoaded=true;drawJobs();
+  })();
   drawJobs();
+  try{return await jobsLoading;}finally{jobsLoading=null;}
 }
 function addStage(container,title,complete){
   const li=node("li",title);if(complete)li.prepend(node("span","✓ "));
@@ -580,7 +616,7 @@ function makeBatchPngViewer(jobId,pageNumber){
 }
 
 async function openBatchPage(jobId,pageNumber){
-  selectedJob=jobId;activeTab("jobs");drawJobs();
+  selectedJob=jobId;activeTab("jobs");setDocumentView("detail");drawJobs();
   const target=$("ai-job-result");
   target.replaceChildren(node("p","Loading validated page and saved review…","ai-muted"));
   try{
@@ -753,7 +789,7 @@ async function selectBatch(id){
   }catch(e){status(safeError(e),true);}
 }
 async function selectJob(id){
-  selectedJob=id;drawJobs();activeTab("jobs");
+  selectedJob=id;drawJobs();activeTab("jobs");setDocumentView("detail");
   if(jobs.find(x=>x.jobId===id)?.kind==="batch"){
     await selectBatch(id);return;
   }
@@ -863,8 +899,8 @@ const STUDIO_COMMANDS=[
   {name:"Ask the assistant",hint:"Return to this conversation",icon:"chat",run:()=>{activeTab("chat");$("ai-prompt").focus();}},
   {name:"Solve mathematics",hint:"Step-by-step mathematics",icon:"math",run:()=>{studioMode="solver";newThread();$("ai-prompt").focus();}},
   {name:"Review and audit",hint:"Check mathematics and wording",icon:"review",run:()=>{studioMode="review";newThread();$("ai-prompt").focus();}},
-  {name:"Extract PDF or image",hint:"Start a private background job",icon:"doc",run:()=>{activeTab("jobs");$("ai-job-file").focus();}},
-  {name:"Saved Mimo jobs",hint:"Open the live workbench",icon:"clock",run:()=>{inspectorVisible=true;applyStudioLayout();void loadJobs().catch(e=>status(safeError(e),true));}},
+  {name:"Extract PDF or image",hint:"Start a private background job",icon:"doc",run:openNewExtraction},
+  {name:"Saved Mimo jobs",hint:"Open the live workbench",icon:"clock",run:openDocuments},
   {name:"Refresh saved chats",hint:"Read your Neon history",icon:"retry",run:()=>void loadThreads()},
   {name:"Import TXT / TeX",hint:"Add a local source to your draft without sending",icon:"doc",run:()=> $("ai-chat-text-file").click()},
   {name:"Snip visible math",hint:"Extract text and original MathJax source",icon:"snip",run:()=>{activeTab("chat");$("ai-snip-math").click();}},
@@ -902,7 +938,7 @@ function wireOriginalChrome(){
     button.append(symbol,label);
     button.onclick=()=>{
       $("type-dialog").close();
-      if(key==="document"){activeTab("jobs");return;}
+      if(key==="document"){openNewExtraction();return;}
       studioMode=key;pinnedOnly=false;newThread();
     };
     modes.append(button);
@@ -918,7 +954,7 @@ function wireOriginalChrome(){
     inspectorVisible=true;applyStudioLayout();
     void loadJobs().catch(e=>status(safeError(e),true));
   });
-  listen("ai-workbench-extract","click",()=>activeTab("jobs"));
+  listen("ai-workbench-extract","click",openNewExtraction);
   document.addEventListener("keydown",event=>{
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){
       event.preventDefault();openCommands();
@@ -985,7 +1021,9 @@ function wireOriginalChrome(){
     else if(act==="close-drawers"){app.classList.remove("show-sidebar","show-inspector");
       if(innerWidth<=1180){inspectorVisible=false;applyStudioLayout();}}
     else if(act==="inspector"){
+      if(app.classList.contains("documents-mode")){openDocuments();return;}
       inspectorVisible=!inspectorVisible;applyStudioLayout();
+      if(inspectorVisible&&!jobsLoaded)void loadJobs().catch(e=>status(safeError(e),true));
       if(inspectorVisible&&innerWidth<=760)app.classList.remove("show-sidebar");
     }else if(act==="settings")$("settings-dialog").showModal();
     else if(act==="commands")openCommands();
@@ -1014,7 +1052,11 @@ async function boot(){
     listen("ai-load-older","click",()=>void loadOlder());
     listen("ai-chat-search","input",drawThreads);
     listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();});
-    listen("ai-tab-jobs","click",()=>activeTab("jobs"));
+    listen("ai-tab-jobs","click",openDocuments);
+    listen("ai-new-extraction","click",openNewExtraction);
+    listen("ai-view-jobs","click",openDocuments);
+    listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));
+    listen("ai-document-search","input",drawJobs);
     listen("ai-chat-form","submit",e=>void chatSubmit(e));
     listen("ai-snip-math","click",async()=>{
       try{
@@ -1087,13 +1129,15 @@ async function boot(){
     if(params.get("target")==="bank")$("ai-job-target").value="bank";
     const initialThread=params.get("thread");
     // Failure of history must never block the assistant or the job UI.
-    const initialLoads=await Promise.allSettled([loadThreads(),loadJobs()]);
-    if(initialLoads[1].status==="rejected")
-      status("Saved jobs are temporarily unavailable. Refresh the job inspector.",true);
+    // Avoid two document-list calls on every chat entry.
+    await loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
     if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
       try{await openThread(initialThread);}catch(e){status("Saved chat is unavailable for this account.",true);newThread();}
     }else{newThread();}
-    if(params.get("mode")==="job")activeTab("jobs");
+    if(params.get("mode")==="job"){
+      if(["bank","quiz"].includes(params.get("target")))openNewExtraction();
+      else openDocuments();
+    }
     drawJobs();
   }catch(error){
     app.hidden=false;gate.hidden=true;
