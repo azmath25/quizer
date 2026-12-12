@@ -318,6 +318,12 @@ export async function problemForm(
     const data = collect();
     validateMetadata(data.metadata);
     validateProblem(data.content, data.grading);
+    if (persisted && savedBaseline && JSON.stringify(data) === JSON.stringify(savedBaseline)) {
+      dirty = false;
+      store.clear();
+      root.querySelector("#save-state").textContent = "Already saved · no changes";
+      return;
+    }
     root.querySelector("#save-state").textContent = "Saving…";
     try {
       await onSave(problemSavePayload(data, savedBaseline, persisted));
