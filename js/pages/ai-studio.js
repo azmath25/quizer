@@ -619,6 +619,9 @@ function showQuizDraftArtifact(container,prepared,{title,sourceJobId}){
   const source=node("details");
   source.append(node("summary","View LaTeX source"),node("pre",prepared.latex));
   card.append(source);
+  const share=node("button","Copy draft review link","ai-secondary");share.type="button";
+  share.onclick=async()=>{try{const url=new URL("ai.html",location.href);url.searchParams.set("artifact",sourceJobId);await navigator.clipboard.writeText(url.href);share.textContent="Link copied";}catch{share.textContent="Copy unavailable";}};
+  card.append(share);
   const save=node("button","Save private draft","ai-primary");save.type="button";
   const progress=node("p","Ready to save","ai-muted");progress.setAttribute("role","status");
   save.onclick=async()=>{
@@ -1162,13 +1165,18 @@ async function boot(){
     const params=new URLSearchParams(location.search);
     if(params.get("target")==="bank")$("ai-job-target").value="bank";
     const initialThread=params.get("thread");
+    const artifactJob=params.get("artifact");
     // Failure of history must never block the assistant or the job UI.
     // Avoid two document-list calls on every chat entry.
     await loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
     if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
       try{await openThread(initialThread);}catch(e){status("Saved chat is unavailable for this account.",true);newThread();}
     }else{newThread();}
-    if(params.get("mode")==="job"){
+    if(artifactJob&&/^[a-f0-9]{64}$/.test(artifactJob)&&canUseMimoTeacherChat(session)){
+      await loadJobs();
+      if(jobs.some(job=>job.jobId===artifactJob))await selectJob(artifactJob);
+      else {openDocuments();status("That saved extraction is not available to this account.",true);}
+    }else if(params.get("mode")==="job"){
       if(["bank","quiz"].includes(params.get("target")))openNewExtraction();
       else openDocuments();
     }
