@@ -13,7 +13,7 @@ let state = {
   epoch: 0,
   error: "",
 };
-let services, initialized, unsubscribeRole;
+let services, initialized, unsubscribeRole, storageReady;
 const listeners = new Set();
 export const getSession = () => ({ ...state });
 export function watchSession(fn) {
@@ -123,9 +123,9 @@ export function initFirebase() {
       )
         throw new Error("Emulators require an isolated demo project.");
       const prefix = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/`;
-      const [appSDK, authSDK, firestoreSDK, functionsSDK, storageSDK] =
+      const [appSDK, authSDK, firestoreSDK, functionsSDK] =
         await Promise.all(
-          ["app", "auth", "firestore", "functions", "storage"].map(
+          ["app", "auth", "firestore", "functions"].map(
             (name) => import(prefix + `firebase-${name}.js`),
           ),
         );
@@ -143,18 +143,15 @@ export function initFirebase() {
           : appSDK.initializeApp(config),
         auth = authSDK.getAuth(app),
         db = firestoreSDK.getFirestore(app),
-        functions = functionsSDK.getFunctions(app, appConfig.functionsRegion),
-        storage = storageSDK.getStorage(app);
+        functions = functionsSDK.getFunctions(app, appConfig.functionsRegion);
       services = {
         app,
         auth,
         db,
         functions,
-        storage,
         authSDK,
         firestoreSDK,
         functionsSDK,
-        storageSDK,
       };
       if (appConfig.emulators.enabled) {
         const e = appConfig.emulators;
@@ -163,7 +160,6 @@ export function initFirebase() {
         });
         firestoreSDK.connectFirestoreEmulator(db, e.host, e.firestore);
         functionsSDK.connectFunctionsEmulator(functions, e.host, e.functions);
-        storageSDK.connectStorageEmulator(storage, e.host, e.storage);
       } else if (appConfig.appCheckSiteKey) {
         const ac = await import(prefix + "firebase-app-check.js");
         ac.initializeAppCheck(app, {
@@ -271,10 +267,23 @@ export function initFirebase() {
   })();
   return initialized;
 }
-export async function getFirebaseServices() {
+export async function getFirebaseServices({storage: needsStorage = false} = {}) {
   if (!services) await initFirebase();
   if (!services)
     throw new Error(state.error || "The quiz service is unavailable.");
+  if (needsStorage && !services.storage) {
+    storageReady ??= (async () => {
+      const sdk = await import(`https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/firebase-storage.js`);
+      const storage = sdk.getStorage(services.app);
+      if (appConfig.emulators.enabled) {
+        const e = appConfig.emulators;
+        sdk.connectStorageEmulator(storage, e.host, e.storage);
+      }
+      services.storageSDK = sdk;
+      services.storage = storage;
+    })().catch(error => { storageReady = null; throw error; });
+    await storageReady;
+  }
   return services;
 }
 export async function loginWithEmail(email, password) {
