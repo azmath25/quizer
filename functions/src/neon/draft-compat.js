@@ -90,7 +90,9 @@ export function createQuizerDraftCompatibility({
       slots.some((slot,i)=>slot.itemId!==itemIds[i]))
       fail("RESOURCE_UNAVAILABLE","Draft slot unavailable.");
     const items=[];
-    for(const slot of slots)items.push(await resolveSlot(state,slot));
+    // Bounded concurrent reads outside the transactional freshness check.
+    for(let i=0;i<slots.length;i+=5)
+      items.push(...await Promise.all(slots.slice(i,i+5).map(slot=>resolveSlot(state,slot))));
     await verifyFresh(state,slots);
     return {items};
   }
