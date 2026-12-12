@@ -374,32 +374,43 @@ async function importPage(root) {
       }
       const pendingImages=[...files].filter(([alias])=>!importState.assets[alias]);
       let completedImages=0;
-      for(let i=0;i<pendingImages.length;i+=3){
-        // Wait for every started upload and persist each successful receipt,
-        // including when one sibling fails. No overlapping import retries.
-        const settled=await Promise.allSettled(pendingImages.slice(i,i+3).map(async ([alias,file])=>{
+      // Source and image transfers have no dependency on one another.
+      // Use one bounded queue (three total transfers), preserving every
+      // successful receipt before starting the durable intake.
+      const uploads=[];
+      if (!importState.sourceAssetId) {
+        const sourceText=input.value;
+        const original = sourceFile && /\.tex$/i.test(sourceFile.name) &&
+          (await sourceFile.text())===sourceText;
+        const json=sourceText.trimStart().startsWith("{");
+        const source=original ? sourceFile : new File(
+          [sourceText],json?"quiz.json":"quiz.tex",
+          {type:json?"application/json":"text/plain"});
+        uploads.push(async()=>{
+          importState.sourceAssetId=await uploadAsset(source,
+            (p)=>progress(`Source: ${p.stage}`),"source");
+          persist();
+        });
+      }
+      for(const [alias,file] of pendingImages)
+        uploads.push(async()=>{
           importState.assets[alias]=await uploadAsset(file,(p)=>
             progress(`Images ${completedImages}/${pendingImages.length} · ${alias}: ${p.stage} ${p.percent}%`));
           completedImages++;
           persist();
-        }));
-        const failure=settled.find(x=>x.status==="rejected");
-        if(failure)throw failure.reason;
-      }
-      if (!importState.sourceAssetId) {
-        // Preserve the real uploaded .tex bytes if the editor has not changed
-        // them. Edited/JSON source is explicitly uploaded as generated text,
-        // never misrepresented as unchanged original input.
-        const original = sourceFile && /\.tex$/i.test(sourceFile.name) &&
-          (await sourceFile.text())===input.value;
-        const json=input.value.trimStart().startsWith("{");
-        const source=original ? sourceFile : new File(
-          [input.value],json?"quiz.json":"quiz.tex",
-          {type:json?"application/json":"text/plain"});
-        importState.sourceAssetId=await uploadAsset(source,
-          (p)=>progress(`Source: ${p.stage}`),"source");
-        persist();
-      }
+        });
+      // Refill each worker as it completes rather than waiting for the
+      // slowest file in each group of three. Stop taking new tasks on error,
+      // but settle all active transfers before permitting a retry.
+      let cursor=0,failure=null;
+      const runUpload=async()=>{
+        while(!failure&&cursor<uploads.length){
+          const upload=uploads[cursor++];
+          try{await upload();}catch(error){failure??=error;}
+        }
+      };
+      await Promise.all(Array.from({length:Math.min(3,uploads.length)},runUpload));
+      if(failure)throw failure;
       if (!importState.jobId) {
         importState.jobId=(await api("createImportJob",{
           name:parsed.title,sourceAssetId:importState.sourceAssetId,
