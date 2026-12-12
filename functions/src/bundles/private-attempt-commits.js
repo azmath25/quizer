@@ -84,7 +84,10 @@ export function createFirestorePrivateAttemptCommits({enabled=false,db}={}){
       version(attempt.answerVersion,expectedAnswerVersion);
       const seen=new Set(),confirmed=[],answered=new Set(attempt.answeredItemIds??[]);
       let count=attempt.answeredCount??0,changed=false;
-      for(const input of changes){
+      const answerPaths=changes.map(input=>path+"/answers/"+id(input.itemId));
+      const oldAnswers=await c.getMany(answerPaths,false);
+      for(let i=0;i<changes.length;i++){
+        const input=changes[i];
         fields(input,["itemId","value","expectedRevision"],"answer");
         const itemId=id(input.itemId),index=attempt.order.indexOf(itemId);
         assert(index>=0 && (attempt.settingsSnapshot.allowBack ||
@@ -95,7 +98,7 @@ export function createFirestorePrivateAttemptCommits({enabled=false,db}={}){
         number(input.expectedRevision,"Expected answer revision",
           0,Number.MAX_SAFE_INTEGER,true);
         const answerPath=path+"/answers/"+itemId;
-        const prior=await c.get(answerPath,false);
+        const prior=oldAnswers[i];
         version(prior?.revision??0,input.expectedRevision);
         if((prior?.value??"")===input.value){
           confirmed.push({itemId,revision:prior?.revision??0,
