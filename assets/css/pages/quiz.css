@@ -877,3 +877,19 @@ fieldset.choices {
 
 .score-ring--failed{animation:none;background:#f4f6f5;border-color:#b3bdb8}
 .score-ring--failed .score-number{color:#53635a}
+
+/* F2: keep the original exam controls; fix mobile navigation and timer contrast. */
+body[data-page="quiz"] .timer.warn{color:var(--warning);border-color:var(--warning)}
+body[data-page="quiz"] .timer.urgent{color:var(--danger);border-color:var(--danger)}
+body[data-page="quiz"] .choice .math-content{min-width:0;overflow-wrap:anywhere}
+@media(max-width:900px){
+  body[data-page="quiz"] .runner-question{min-height:0}
+  body[data-page="quiz"] .runner-mobile-bar .timer{border:0;background:transparent}
+  .runner-mobile-position{
+    display:flex;align-items:center;text-align:left;min-height:44px;
+    padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius);
+    background:var(--surface);color:var(--brand);
+  }
+  .runner-mobile-position:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+  body[data-page="quiz"] .runner-sidebar .question-grid{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}
+}
