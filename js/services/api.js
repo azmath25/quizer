@@ -18,8 +18,16 @@ document.addEventListener("session-cleared", () => {
   inflightReads.clear();
   invalidate();
 });
+// Canonical object keys make logically equal read payloads share a flight;
+// arrays keep their original order (ordered question requests matter).
+function canonical(value){
+  if(Array.isArray(value))return value.map(canonical);
+  if(value&&Object.getPrototypeOf(value)===Object.prototype)
+    return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));
+  return value;
+}
 const requestKey = (action, data) =>
-  JSON.stringify([getSession().epoch, action, data]);
+  JSON.stringify([getSession().epoch, action, canonical(data)]);
 
 export function warm(action, data = {}) {
   if (!mayCacheAction(action)) return;
@@ -64,7 +72,7 @@ export function api(action, data = {}, requestId) {
   // Two identical writes are independent intents; server idempotency is keyed
   // to the explicit request ID, never to action/payload coincidence.
   if (!read || requestId) return call(action, data, requestId);
-  const key = JSON.stringify([getSession().epoch, cacheGeneration, action, data]);
+  const key = JSON.stringify([cacheGeneration, requestKey(action,data)]);
   if (inflightReads.has(key)) return inflightReads.get(key);
   const p = call(action, data).finally(() => {
     if (inflightReads.get(key) === p) inflightReads.delete(key);
@@ -73,9 +81,14 @@ export function api(action, data = {}, requestId) {
   return p;
 }
 async function call(action, data = {}, requestId) {
-  const c = await getFirebaseServices(),
-    epoch = getSession().epoch,
-    key = JSON.stringify([epoch, action, data]),
+  const before=getSession();
+  const c = await getFirebaseServices();
+  const epoch = getSession().epoch;
+  // Never dispatch a queued request for the previous account if SDK startup
+  // or a sign-in transition changed the established identity.
+  if(before.authResolved && before.epoch!==epoch)
+    throw Object.assign(new Error("Your account changed. Reload to continue."),{reason:"SESSION_CHANGED"});
+  const key = JSON.stringify([epoch, action, data]),
     explicitRequestId = Boolean(requestId);
   // Consume a retry receipt before starting the call: a concurrent identical
   // mutation obtains a *different* ID instead of reusing this active receipt.

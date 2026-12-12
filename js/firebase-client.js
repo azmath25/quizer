@@ -14,6 +14,7 @@ let state = {
   error: "",
 };
 let services, initialized, unsubscribeRole, storageReady;
+let sessionFlight=null;
 const listeners = new Set();
 export const getSession = () => ({ ...state });
 export function watchSession(fn) {
@@ -63,16 +64,25 @@ export function errorMessage(error) {
     "Something went wrong. Please retry."
   );
 }
-export async function refreshSession() {
-  if (!services?.auth.currentUser) return;
-  const uid = services.auth.currentUser.uid,
-    epoch = state.epoch;
+export function refreshSession({force=false}={}) {
+  if (!services?.auth.currentUser) return Promise.resolve();
+  const uid=services.auth.currentUser.uid, epoch=state.epoch;
+  if(!force&&sessionFlight?.uid===uid&&sessionFlight.epoch===epoch)
+    return sessionFlight.promise;
+  const flight={uid,epoch,promise:null};
+  sessionFlight=flight;
+  flight.promise=readSession(uid,epoch,flight).finally(()=>{
+    if(sessionFlight===flight)sessionFlight=null;
+  });
+  return flight.promise;
+}
+async function readSession(uid,epoch,flight){
   try {
     const reply = await services.functionsSDK.httpsCallable(
       services.functions,
       "api",
     )({ apiVersion: 2, action: "getSessionInfo" });
-    if (epoch !== state.epoch || services.auth.currentUser?.uid !== uid) return;
+    if (sessionFlight!==flight || epoch !== state.epoch || services.auth.currentUser?.uid !== uid) return;
     const data = reply.data.data;
     try {
       sessionStorage.setItem(
@@ -96,7 +106,7 @@ export async function refreshSession() {
       error: "",
     });
   } catch (error) {
-    if (epoch === state.epoch)
+    if (sessionFlight===flight && epoch === state.epoch)
       update({
         status: "error",
         roleResolved: false,
@@ -303,7 +313,7 @@ export async function createAccount(name, email, password) {
     displayName: name.trim().slice(0, 100),
   });
   await c.authSDK.sendEmailVerification(result.user);
-  await refreshSession();
+  await refreshSession({force:true});
   if (state.profile && name.trim())
     await c.functionsSDK.httpsCallable(
       c.functions,
@@ -337,7 +347,7 @@ export async function reloadAccount() {
   if (!c.auth.currentUser) return;
   await c.authSDK.reload(c.auth.currentUser);
   await c.auth.currentUser.getIdToken(true);
-  await refreshSession();
+  await refreshSession({force:true});
 }
 export async function logout() {
   clearPrivate();
