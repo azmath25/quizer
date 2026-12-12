@@ -54,3 +54,12 @@
     align-self: end;
   }
 }
+
+/* F2: retain full mathematical cards, with a stable collection status. */
+body[data-page="catalog"] #quiz-list > :is(.empty,.loading){grid-column:1 / -1}
+body[data-page="catalog"] .catalog-count{margin:0 0 12px;min-height:1.2em}
+body[data-page="catalog"] .tabs button{min-height:44px}
+body[data-page="catalog"] #quiz-list > *{min-width:0}
+@media(max-width:600px){
+  body[data-page="catalog"] #quiz-list{grid-template-columns:minmax(0,1fr)}
+}
