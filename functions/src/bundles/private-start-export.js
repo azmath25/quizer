@@ -6,7 +6,7 @@ import {readPrivatePublishedBundle} from "./published-bundle.js";
 
 export function createQuizerPrivateStartAndExport({
   enabled=false,preflightStart,commitStart,authorizeExport,
-  loadRevision,readPrivateObject,verifyExportAssets,
+  loadRevision,readPrivateObject,verifyExportAssets,verifiedCache=null,
 }={}){
   if(enabled!==true)return Object.freeze({enabled:false,
     start:async()=>({disabled:true}),exportSource:async()=>({disabled:true})});
@@ -50,7 +50,7 @@ export function createQuizerPrivateStartAndExport({
       manifest:revision.bundle,quizId,revisionId,
       authorizePinnedRead:async()=>({
         authorized:true,pinnedRevisionId:revisionId}),
-      readObject:readPrivateObject,
+      readObject:readPrivateObject,verifiedCache,
     });
     assert(bundle.itemCount===revision.itemOrder.length &&
       bundle.itemOrder.every((key,i)=>key===revision.itemOrder[i]),
@@ -113,7 +113,7 @@ export function createQuizerPrivateStartAndExport({
       manifest:revision.bundle,quizId,revisionId,
       authorizePinnedRead:async()=>({
         authorized:true,pinnedRevisionId:revisionId}),
-      readObject:readPrivateObject,
+      readObject:readPrivateObject,verifiedCache,
     });
     const ids=[...new Set(bundle.items.flatMap(x=>
       assetIds(x.content,x.grading)))];
