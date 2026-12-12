@@ -1,3 +1,5 @@
+import {assertImportWorker} from "../domain/import-worker-guard.js";
+import {validateProblem,validateMetadata,bounded} from "../../shared/schema.js";
 import { isCurrentPublishedDraft } from "../bundles/publication-noop.js";
 import {
   define,
@@ -746,13 +748,14 @@ define(
       "Only failed jobs can be retried.",
     );
     assert(
-      !["import"].includes(job.kind),
+      job.kind!=="import" || (job.input?.background===true&&job.manifest),
       "INVALID_FIELDS",
       "Resume this import from the editor.",
     );
     c.set(`jobs/${r.jobId}`, {
       ...job,
       status: "queued",
+      ...(job.input?.background===true?{retryCount:0}:{}),
       error: null,
       leaseOwner: null,
       leaseExpiresAt: null,
@@ -775,7 +778,7 @@ define(
 define(
   "createImportJob",
   "teacher",
-  ["name", "sourceAssetId", "itemCount", "bankOnly", "sourceFingerprint"],
+  ["name", "sourceAssetId", "itemCount", "bankOnly", "sourceFingerprint", "background"],
   async (c, r) => {
     const count = number(r.itemCount, "Problem count", 1, 500, true);
     if (r.sourceAssetId) {
@@ -799,13 +802,15 @@ define(
       })(),
       itemCount: count,
       bankOnly: r.bankOnly === true,
+      ...(r.background===true?{background:true}:{}),
     });
     const j = await c.get(`jobs/${jobId}`);
     c.set(`jobs/${jobId}`, {
       ...j,
-      status: "running",
+      status: r.background===true?"staging":"running",
+      ...(r.background===true?{backgroundJobId:jobId,stagedBatches:[]}:{}),
       importedKeys: [],
-      progress: { processed: 0, total: count, stage: "Importing" },
+      progress: { processed: 0, total: count, stage: r.background===true?"Receiving files":"Importing" },
     });
     return { jobId };
   },
@@ -831,6 +836,7 @@ define(
       "INVALID_FIELDS",
       "Import 1–20 problems at once.",
     );
+    assertImportWorker(job,c.auth,millis(c.now));
     const importKeys=r.records.map(v=>id(v.importItemKey));
     assert(new Set(importKeys).size===importKeys.length,
       "INVALID_FIELDS","Duplicate item keys in an import batch.");
@@ -931,6 +937,8 @@ define(
       "Import is unavailable.",
     );
     if (job.status === "succeeded") return job.result;
+    assertImportWorker(job,c.auth,millis(c.now));
+    if(job.input.background===true)assert(hash({title:r.title,description:r.description,settings:r.settings,order:r.order})===job.manifest.finishHash,"VERSION_CONFLICT","Sealed import settings changed.");
     assert(
       job.progress.processed === job.input.itemCount,
       "FAILED_PRECONDITION",
@@ -1019,3 +1027,49 @@ define(
   },
   { mutation: true },
 );
+
+define("stageImportBatch","teacher",["jobId","batchIndex","records"],async(c,r)=>{
+  const jobId=id(r.jobId),job=await c.get("jobs/"+jobId);
+  assert(job.kind==="import"&&job.input?.background===true&&job.requestedBy===c.actor.uid&&job.status==="staging","RESOURCE_UNAVAILABLE","Import intake unavailable.");
+  const index=number(r.batchIndex,"Batch index",0,499,true);
+  assert(Array.isArray(r.records)&&r.records.length>0&&r.records.length<=20,"INVALID_FIELDS","Stage 1–20 problems.");
+  bounded(r.records,650000);
+  const keys=[],assets=new Set();
+  for(const row of r.records){
+    fields(row,["importItemKey","originalQuestionId","metadata","content","grading","points"]);
+    const key=id(row.importItemKey);assert(/^problem_\d+$/.test(key),"INVALID_FIELDS","Invalid import item key.");
+    keys.push(key);validateMetadata(row.metadata);validateProblem(row.content,row.grading);
+    number(row.points??row.content.defaultPoints,"Points",0.00000001,1000);
+    for(const asset of assetIds(row.content,row.grading))assets.add(asset);
+  }
+  assert(new Set(keys).size===keys.length,"INVALID_FIELDS","Duplicate staged item.");
+  const refs=await c.getMany([...assets].map(a=>"assets/"+id(a)));
+  assert(refs.every(a=>a.ownerId===c.actor.uid&&a.kind==="image"&&a.status==="ready"),"RESOURCE_UNAVAILABLE","An import image is unavailable.");
+  const digest=hash(r.records),p="jobs/"+jobId+"/intake/"+String(index);
+  const prior=await c.get(p,false);
+  if(prior){assert(prior.digest===digest,"VERSION_CONFLICT","Staged batch changed.");return {batchIndex:index};}
+  const batches=job.stagedBatches??[];
+  assert(batches.length<job.input.itemCount&&batches.reduce((n,b)=>n+b.keys.length,0)+keys.length<=job.input.itemCount&&
+    keys.every(k=>!batches.some(b=>b.keys.includes(k))),"INVALID_FIELDS","Import intake exceeds expected items.");
+  const payload=JSON.stringify(r.records);bounded({payload,digest},800000);
+  c.set(p,{payload,digest});
+  c.set("jobs/"+jobId,{...job,stagedBatches:[...batches,{index,digest,keys}],updatedAt:c.now});
+  return {batchIndex:index};
+},{mutation:true});
+
+define("sealImportJob","teacher",["jobId","title","description","settings","order"],async(c,r)=>{
+  const jobId=id(r.jobId),job=await c.get("jobs/"+jobId);
+  assert(job.kind==="import"&&job.input?.background===true&&job.requestedBy===c.actor.uid,"RESOURCE_UNAVAILABLE","Import intake unavailable.");
+  const finish={title:text(r.title,"Title",200,true),description:text(r.description??"","Description",2000),settings:validateSettings(r.settings),order:r.order};
+  assert(Array.isArray(finish.order)&&finish.order.length===job.input.itemCount&&new Set(finish.order).size===finish.order.length&&finish.order.every((k,i)=>k==="problem_"+i),"INVALID_FIELDS","Invalid sealed import order.");
+  const finishHash=hash(finish);
+  if(job.manifest){assert(job.manifest.finishHash===finishHash,"VERSION_CONFLICT","Import was sealed with different settings.");return {jobId,status:job.status};}
+  assert(job.status==="staging","FAILED_PRECONDITION","Import is not receiving input.");
+  const batches=[...(job.stagedBatches??[])].sort((a,b)=>a.index-b.index);
+  assert(batches.length&&batches.every((b,i)=>b.index===i)&&batches.flatMap(b=>b.keys).join(",")===finish.order.join(","),"FAILED_PRECONDITION","Complete all input batches before submitting.");
+  const source=await c.get("assets/"+id(job.input.sourceAssetId));
+  assert(source.ownerId===c.actor.uid&&source.kind==="source"&&source.status==="ready","RESOURCE_UNAVAILABLE","Import source is not ready.");
+  const manifest={batches,finish,finishHash};
+  c.set("jobs/"+jobId,{...job,manifest,stagedBatches:[],status:"queued",progress:{processed:0,total:job.input.itemCount,stage:"Queued"},updatedAt:c.now});
+  return {jobId,status:"queued"};
+},{mutation:true});
