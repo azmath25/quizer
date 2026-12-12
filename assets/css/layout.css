@@ -556,7 +556,7 @@ body:is([data-page="teaching"],[data-page="quiz-manage"],[data-page="quiz-editor
 body:is([data-page="teaching"],[data-page="activity"],[data-page="problems"],
   [data-page="quiz-manage"],[data-page="quiz-editor"],[data-page="admin"])
   main > div > .page-heading {
-  min-height: 112px;
+  min-height: 0;
   margin-bottom: 16px;
   align-items: flex-start;
 }
@@ -588,7 +588,7 @@ main > div > .tabs.workspace-subnav > a {
   body:is([data-page="teaching"],[data-page="activity"],[data-page="problems"],
     [data-page="quiz-manage"],[data-page="quiz-editor"],[data-page="admin"])
     main > div > .page-heading {
-    min-height: clamp(170px, calc(316px - 30vw), 220px);
+    min-height: 0;
     margin-bottom: 14px;
   }
   body:is([data-page="teaching"],[data-page="activity"],[data-page="problems"],
@@ -709,4 +709,10 @@ main > div > .tabs.workspace-subnav > a {
     background:var(--brand-tint);color:var(--brand)
   }
   #mobile-nav .mobile-more-options a{flex-direction:row;justify-content:flex-start}
+}
+
+/* F3–F5: use content height, not a decorative fixed heading spacer. */
+@media(max-width:760px){
+  main > div > .page-heading .actions {gap:8px;justify-content:flex-start}
+  main > div > .page-heading .actions > .button {min-height:44px;max-width:100%}
 }
