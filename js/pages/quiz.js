@@ -373,6 +373,7 @@ async function runner(root, initial, session) {
     void warmNearby().catch(()=>{});
     function change(value) {
       const base = answers.get(itemId) ?? { revision: 0, value: "" };
+      const wasAnswered=Boolean((pending.get(itemId)?.value ?? base.value).trim());
       if (
         value === base.value &&
         !inflight?.payload.changes.some((c) => c.itemId === itemId)
@@ -381,7 +382,8 @@ async function runner(root, initial, session) {
       else pending.set(itemId, { value, expectedRevision: base.revision });
       remember();
       saveLabel(pending.size ? "Unsaved changes…" : "All changes saved");
-      grid();
+      // Rebuild the navigator only when the answered/unanswered state changes.
+      if (Boolean(value.trim()) !== wasAnswered) grid();
       clearTimeout(debounce);
       debounce = setTimeout(
         () => flush().catch(() => {}),
