@@ -20,7 +20,8 @@ import {
 } from "../components/ui.js";
 import { latexHTML, typeset } from "../components/math-content.js";
 import { openAskAIPopup } from "../components/ask-ai-popup.js";
-import { canUseMimoTeacherChat } from "../services/mimo-chat.js";
+// Core edition intentionally does not expose AI controls.
+const canUseMimoTeacherChat = () => false;
 export async function mount(root, session) {
   const attemptId = new URLSearchParams(location.search).get("id");
   if (!attemptId) throw new Error("A result ID is required.");
