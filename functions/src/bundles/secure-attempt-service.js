@@ -93,6 +93,7 @@ export function createSecureBundleAttemptService({
   enabled=false,
   resolveFirebaseActor, loadAttempt, loadRevision, readPrivateObject,
   loadLegacyItem, loadLegacyGrading, loadAnswer, loadGrade,
+  loadAnswers=null, verifiedCache=null,
   authorizeGradeJob, serverNow=()=>new Date(),
 }={}) {
   if(enabled!==true) return Object.freeze({
@@ -111,8 +112,8 @@ export function createSecureBundleAttemptService({
     "INVALID_FIELDS","Trusted Firebase/Storage authorization ports required.");
 
   async function caller(auth,attemptId,{staffOnly=false}={}) {
-    const actor=await resolveFirebaseActor(auth);
-    const a=await loadAttempt(id(attemptId,"attempt ID"));
+    assert(auth?.uid && auth.token,"AUTH_REQUIRED","Verified caller required.");
+    const [actor,a]=await Promise.all([resolveFirebaseActor(auth),loadAttempt(id(attemptId,"attempt ID"))]);
     const staff=assertActor(actor,a,staffOnly);
     const now=serverNow();
     checkAttempt(a,now);
@@ -157,7 +158,7 @@ export function createSecureBundleAttemptService({
       authorizePinnedRead:async()=>({
         authorized:true,pinnedRevisionId:revisionId,
       }),
-      readObject:readPrivateObject,
+      readObject:readPrivateObject,verifiedCache,
     });
     assert(bundle.itemCount===revision.itemOrder.length &&
       bundle.itemOrder.every((i,index)=>i===revision.itemOrder[index]),
@@ -181,12 +182,14 @@ export function createSecureBundleAttemptService({
     const c=await caller(firebaseAuth,attemptId);
     live(c.a,c.now);
     const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:true});
-    const s=await source(c.a,true);
+    const [s,answers]=await Promise.all([source(c.a,true),
+      loadAnswers?loadAnswers({attemptId:c.attemptId,itemIds:ids}):Promise.all(ids.map(itemId=>loadAnswer({attemptId:c.attemptId,itemId})))]);
+    assert(Array.isArray(answers)&&answers.length===ids.length,"RESOURCE_UNAVAILABLE","Answer snapshot unavailable.");
+    const contents=await Promise.all(ids.map(itemId=>s.getItem(itemId)));
     let bytes=0;
     const items=[];
-    for(const itemId of ids){
-      const item=await s.getItem(itemId);
-      const answer=await loadAnswer({attemptId:c.attemptId,itemId});
+    for(let i=0;i<ids.length;i++){
+      const item=contents[i],answer=answers[i];
       const row={...studentItem(item),answer:sanitizedAnswer(answer)};
       const n=byteSize(row);
       assert(n<=MAX_RESPONSE_BYTES,"RESOURCE_UNAVAILABLE",
