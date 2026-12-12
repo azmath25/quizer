@@ -32,9 +32,12 @@ export function createProd1DraftReader({
   };
   const loadSlots=async({actor,quizId,itemIds})=>{
     await loadOwnedDraft({actor,quizId});
-    return Promise.all(itemIds.map(async itemId=>{
-      const slot=await doc("quizzes/"+id(quizId)+
-        "/draftItems/"+id(itemId));
+    const paths=itemIds.map(itemId=>"quizzes/"+id(quizId)+"/draftItems/"+id(itemId));
+    if(!paths.length)return [];
+    const snapshots=typeof db.getAll==="function"?await db.getAll(...paths.map(p=>db.doc(p))):null;
+    const byPath=snapshots?new Map(snapshots.map(s=>[s.ref.path,s.exists?s.data():null])):null;
+    return Promise.all(itemIds.map(async (itemId,i)=>{
+      const slot=byPath?byPath.get(paths[i]):await doc(paths[i]);
       assert(slot?.itemId===itemId,"RESOURCE_UNAVAILABLE",
         "Draft item missing.");
       return slot;
