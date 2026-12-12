@@ -31,7 +31,7 @@ jobs:
         if: inputs.include_performance
         uses: actions/checkout@v4
         with:
-          ref: af60ad86732121002182b092589a734948b3db20
+          ref: a0b74d8bbd6c413d27dfa7aa48ac8c4ebd560014
           persist-credentials: false
           path: performance-source
       - uses: actions/setup-node@v4
@@ -53,7 +53,7 @@ jobs:
               for p in js/pages/{quiz-editor,catalog,quiz,problems,teaching,results,activity,admin}.js js/components/{shell,problem-form}.js; do node --check "$p"; done
               if [[ "$edition" != core-source ]]; then node --check js/pages/ai-studio.js; fi
               if [[ "$edition" == performance-source ]]; then
-                for p in js/firebase-client.js js/services/{api,assets,ai-reviewed-import}.js js/components/job-list.js js/core/router.js; do node --check "$p"; done
+                for p in js/firebase-client.js js/services/{api,assets,ai-reviewed-import,quiz-cache}.js js/components/job-list.js js/core/router.js; do node --check "$p"; done
               fi
               grep -q 'sat-quiz-fd317' dist/js/firebase-config.js
               grep -q '1:476816329871:web:057181fe99c4088f1b34fa' dist/js/firebase-config.js
