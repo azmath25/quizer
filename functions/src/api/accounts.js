@@ -458,7 +458,7 @@ define("listJobs", "admin", ["status", "limit", "cursor"], (c, r) =>
 define("listMyJobs", "teacher", ["limit","cursor"], async (c,r)=>{
   const page=await c.list("jobs",[["requestedBy","==",c.actor.uid]],r,"updatedAt");
   return {nextCursor:page.nextCursor,items:page.items.map(j=>({
-    jobId:j.id,kind:j.kind,status:j.status,updatedAt:j.updatedAt,
+    jobId:j.id,kind:j.kind,status:j.status,updatedAt:j.updatedAt,background:j.input?.background===true,
     progress:j.progress?{stage:j.progress.stage,processed:j.progress.processed,total:j.progress.total}:null,
     result:j.status==="succeeded"&&typeof j.result?.quizId==="string"?{quizId:j.result.quizId}:null
   }))};
