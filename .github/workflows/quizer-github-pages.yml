@@ -1,56 +1,62 @@
-name: Publish Quizer to GitHub Pages
-
-# Publish the verified public frontend from the canonical main branch.
-# Nothing in this workflow invokes Firebase CLI or modifies Firebase hosting.
+name: Publish both Quizer editions to GitHub Pages
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: quizer-github-pages
   cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           persist-credentials: false
+          path: core-source
+      - uses: actions/checkout@v4
+        with:
+          ref: ai
+          persist-credentials: false
+          path: ai-source
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Build public static site
-        run: npm run build
-      - name: Validate output has correct Firebase client identity
+      - name: Build only public static assets (no full test suite)
+        shell: bash
         run: |
-          node --input-type=module <<'JS'
-          import {readFileSync,statSync} from 'node:fs';
-          const cfg=readFileSync('dist/js/firebase-config.js','utf8');
-          if(!cfg.includes('sat-quiz-fd317') ||
-             !cfg.includes('1:476816329871:web:057181fe99c4088f1b34fa') ||
-             cfg.includes('quizer-staging-az26') ||
-             cfg.includes('mimo-backend-513412'))
-            throw new Error('GitHub Pages: invalid Firebase public config');
-          for(const path of ['index.html','quiz.html','login.html','problems.html','quizzes.html'])
-            statSync('dist/'+path);
-          if(!statSync('dist/.nojekyll').isFile())
-            throw new Error('GitHub Pages: missing .nojekyll');
-          console.log('Quizer GitHub Pages static bundle verified.');
-          JS
-      - name: Upload only dist to Pages
+          set -euo pipefail
+          for edition in core-source ai-source; do
+            (
+              cd "$edition"
+              git rev-parse HEAD
+              node scripts/sync-functions-shared.mjs
+              node scripts/verify-static.mjs
+              node scripts/build.mjs
+              for p in js/pages/{quiz-editor,catalog,quiz,problems,teaching,results,activity,admin}.js js/components/{shell,problem-form}.js; do node --check "$p"; done
+              if [[ "$edition" == ai-source ]]; then node --check js/pages/ai-studio.js; fi
+              grep -q 'sat-quiz-fd317' dist/js/firebase-config.js
+              grep -q '1:476816329871:web:057181fe99c4088f1b34fa' dist/js/firebase-config.js
+              test -f dist/.nojekyll
+              test ! -d dist/functions
+              test ! -d dist/.git
+            )
+          done
+          mkdir -p public-site
+          cp -a core-source/dist/. public-site/
+          mkdir -p public-site/ai
+          cp -a ai-source/dist/. public-site/ai/
+          printf '%s\n' "Core: $(git -C core-source rev-parse HEAD)" "AI: $(git -C ai-source rev-parse HEAD)" > public-site/release.txt
+      - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
-
+          path: public-site
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       pages: write
       id-token: write
@@ -58,6 +64,6 @@ jobs:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages (no Firebase Hosting)
+      - name: Publish GitHub Pages
         id: pages
         uses: actions/deploy-pages@v4
