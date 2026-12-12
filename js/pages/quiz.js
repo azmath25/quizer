@@ -1,3 +1,4 @@
+import {mountHandwriting,handwritingHTML} from "../components/handwriting.js";
 import {quizCache,cacheHints,storeQuestion,restoreQuestion,peekQuizImages,loadQuizImages} from "../services/quiz-cache.js";
 import { scrollBehavior } from "../core/device.js";
 import { go, onLeave, onLeaveGuard } from "../core/router.js";
@@ -403,6 +404,7 @@ async function runner(root, initial, session) {
     if (input) {
       input.oninput=()=>change(input.value);
       input.onblur=()=>flush().catch(()=>{});
+      mountHandwriting(input,{value:current,manual:item.answerMode==="manual",onChange:change,attemptId,itemId,uid});
     }
     const flagBtn = question.querySelector("#flag");
     flagBtn.onclick = () => {
@@ -782,7 +784,7 @@ async function runner(root, initial, session) {
         changes
           .map(
             ([id, mine]) =>
-              `<h3>Problem ${a.order.indexOf(id) + 1}</h3><p class="muted small">Server response</p><pre>${e(savedAnswers.get(id)?.value || "(empty)")}</pre><p class="muted small">Your unsaved response</p><pre>${e(mine.value || "(empty)")}</pre>`,
+              `<h3>Problem ${a.order.indexOf(id) + 1}</h3><p class="muted small">Server response</p><pre>${handwritingHTML(savedAnswers.get(id)?.value)??e(savedAnswers.get(id)?.value || "(empty)")}</pre><p class="muted small">Your unsaved response</p><pre>${handwritingHTML(mine.value)??e(mine.value || "(empty)")}</pre>`,
           )
           .join("") +
         `<p>Keep my responses replaces these saved responses with your text. Cancel leaves both unchanged.</p>`,
