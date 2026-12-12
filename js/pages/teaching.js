@@ -35,7 +35,12 @@ export async function mount(root) {
     setPage = pagination(list, load);
   let loadId = 0;
   async function load(cursor) {
-    if (!cursor) list.innerHTML = loading();
+    const stamp = cursor ? loadId : ++loadId;
+    if (!cursor) {
+      setPage(null);
+      list.innerHTML = loading();
+    }
+    root.querySelector("[data-message]").replaceChildren();
     const action =
       tab === "quizzes"
         ? "listMyQuizzes"
@@ -52,12 +57,14 @@ export async function mount(root) {
       ...(cursor ? { cursor } : {}),
     };
     if (!cursor) {
-      const stamp = ++loadId;
       await apiSWR(action, params, (r) => stamp === loadId && render(r, null));
       return;
     }
-    render(await api(action, params), cursor);
-    function render(result, cursor) {    if (!cursor) {
+    const result = await api(action, params);
+    if (stamp === loadId) render(result, cursor);
+    function render(result, cursor) {
+      if (stamp !== loadId) return;
+      if (!cursor) {
       list.innerHTML = tab === "results" ? attemptTable() : "";
       list.className = tab === "quizzes" ? "grid" : "panel";
     }
@@ -132,6 +139,7 @@ export async function mount(root) {
               pendingOnly ? "pending" : "all",
             )
           : "";
+    filters.hidden = !filters.innerHTML;
     filters
       .querySelector("select")
       ?.addEventListener("change", async (event) => {
@@ -146,7 +154,7 @@ export async function mount(root) {
     .forEach(
       (b) =>
         (b.onclick = () =>
-          switchTab(b.dataset.tab).catch((err) => message(root, err.message))),
+          b.dataset.tab !== tab && switchTab(b.dataset.tab).catch((err) => message(root, err.message))),
     );
   await switchTab(tab);
 }
