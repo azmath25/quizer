@@ -489,9 +489,9 @@ export async function mount(root, session) {
           "Problem: " + row.title,
           "Statement: " + (content.statementLatex || ""),
           content.type === "choice" ?
-            "Choices:\\n" + (content.options || []).map((o, i) =>
-              String.fromCharCode(65 + i) + ": " + o.textLatex).join("\\n") : "",
-        ].filter(Boolean).join("\\n");
+            "Choices:\n" + (content.options || []).map((o, i) =>
+              String.fromCharCode(65 + i) + ": " + o.textLatex).join("\n") : "",
+        ].filter(Boolean).join("\n");
         openAskAIPopup({ title: "Ask AI · " + row.title, context });
       }, root);
     else if (t.hasAttribute("data-solve")) {
