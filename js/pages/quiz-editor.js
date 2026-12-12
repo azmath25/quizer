@@ -431,6 +431,7 @@ async function edit(root, quizId) {
     slots = data.items.map((i) => ({ ...i })),
     order = [...draft.itemOrder],
     dirty = false,
+    savingDraft = false,
     removed = new Set();
   root.innerHTML =
     pageHead(
@@ -504,13 +505,13 @@ async function edit(root, quizId) {
   form.addEventListener("input", markDirty);
   form.addEventListener("change", markDirty);
   const unload = (event) => {
-    if (dirty) {
+    if (dirty || savingDraft) {
       event.preventDefault();
       event.returnValue = "";
     }
   };
   window.addEventListener("beforeunload", unload);
-  onLeaveGuard(() => dirty);
+  onLeaveGuard(() => dirty || savingDraft);
   onLeave(() => window.removeEventListener("beforeunload", unload));
   function rows() {
     root.querySelector("#slots").innerHTML = order.length
@@ -821,11 +822,19 @@ async function edit(root, quizId) {
     root.querySelector("#more-preview").hidden =
       previewOffset >= draft.itemOrder.length;
   }
-  bindForm(form, async () => {
+  async function exclusiveSave(work) {
+    if (savingDraft) return;
+    savingDraft = true;
+    const wasInert = root.inert;
+    root.inert = true;
+    try { return await work(); }
+    finally { root.inert = wasInert; savingDraft = false; }
+  }
+  bindForm(form, async () => exclusiveSave(async () => {
     await save();
     message(root, "Draft saved.", "success");
-  });
-  action(root, "#publish", async () => {
+  }));
+  action(root, "#publish", async () => exclusiveSave(async () => {
     await save();
     if (
       !(await dialog({
@@ -852,8 +861,8 @@ async function edit(root, quizId) {
         (saveState.textContent = `${j.progress.stage} ${j.progress.processed}/${j.progress.total}`),
     );
     dirty = false;
-    go(`quiz-manage.html?id=${quizId}`);
-  });
+    return true;
+  }).then(published => { if (published === true && root.isConnected) go(`quiz-manage.html?id=${quizId}`); }));
   action(root, "#refresh-preview", () => previewPage());
   action(root, "#more-preview", () => previewPage(false));
   bindAccessibleTabs(root,"[data-editor-tab]",b=>{
