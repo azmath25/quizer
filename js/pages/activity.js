@@ -123,6 +123,7 @@ export async function mount(root) {
   async function switchTab(value) {
     tab = value;
     history.replaceState(null,"",location.pathname+location.search+"#"+value);
+    document.dispatchEvent(new Event("route-changed"));
     root
       .querySelectorAll("[data-tab]")
       .forEach((b) =>

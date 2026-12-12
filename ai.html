@@ -110,9 +110,9 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 <link rel="stylesheet" href="assets/css/ai-studio-production.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-axiom-p1.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-native-m1.css?v=m1-20261108">
-<script type="module" src="js/pages/ai-studio.js?v=m1-native-20261108"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261212-critical"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
-<link rel="stylesheet" href="assets/css/ai-studio-atlas-v2.css?v=20261212-ui2">
+<link rel="stylesheet" href="assets/css/ai-studio-atlas-v2.css?v=20261212-critical">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -224,7 +224,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
             </header>
             <section id="ai-document-library" aria-label="Saved documents">
               <div class="ai-library-toolbar"><h2>All documents</h2><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
-              <div id="ai-library-list" aria-live="polite"></div>
+              <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs review or action</button><a class="mini-btn" href="activity.html#jobs">All Quizer jobs</a></div><div id="ai-library-list" aria-live="polite"></div>
             </section>
             <section class="axiom-doc-form" id="ai-extraction-panel" aria-label="New extraction" hidden>
               <form id="ai-job-form" class="ai-job-form">

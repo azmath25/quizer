@@ -500,3 +500,6 @@ body[data-page="ai"]{overflow:hidden}
  .axiom-studio #ai-library-list .document-card>.ico:last-child{display:none}
  .axiom-studio #ai-start-job{width:100%}
 }
+
+/* Compact document library: use the existing tokens, not a new palette. */
+.ai-document-filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.ai-document-filters [aria-pressed="true"]{font-weight:750;border-color:currentColor}.ai-document-filters a{margin-inline-start:auto}#ai-library-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:8px;align-content:start}#ai-library-list .document-card{margin:0;min-width:0;max-width:100%;text-align:left}#ai-library-list>p{grid-column:1/-1}@media(max-width:600px){#ai-library-list{grid-template-columns:1fr}.ai-document-filters a{margin-inline-start:0}}

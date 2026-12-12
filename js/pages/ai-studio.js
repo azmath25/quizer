@@ -50,7 +50,7 @@ const MODES={
     prompts:[["Find ambiguity","Flag ambiguity and missing assumptions"],["Improve grammar","Polish wording without changing the math"],["Check consistency","Check numbering, formulas and notation"],["Proof referee","Identify unproved steps and possible counterexamples"]]},
 };
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
-let documentView="library", jobsLoading=null, jobsLoaded=false;
+let documentView="library", jobsLoading=null, jobsLoaded=false, documentFilter="all", jobsLoadedAt=0;
 let PIN_STORAGE=null, ALIAS_STORAGE=null;
 let pins=new Set(),aliases={};
 function loadLocalThreadPrefs(uid){
@@ -191,7 +191,7 @@ function setDocumentView(view){
 }
 function openDocuments(){
   activeTab("jobs");setDocumentView("library");
-  if(!jobsLoaded&&canUseMimoTeacherChat(getSession()))
+  if((!jobsLoaded||Date.now()-jobsLoadedAt>30000)&&canUseMimoTeacherChat(getSession()))
     void loadJobs().catch(e=>status(safeError(e),true));
 }
 function openNewExtraction(){
@@ -423,9 +423,13 @@ function drawJobs(){
   const search=$("ai-document-search").value.trim().toLowerCase();
   for(const target of [$("ai-job-list"),$("ai-library-list")]){
     target.replaceChildren();
-    const visible=target.id==="ai-library-list"&&search
-      ?jobs.filter(j=>String(j.fileName||j.jobId).toLowerCase().includes(search))
-      :jobs;
+    const active=new Set(["queued","running","submitted","accepted","pending","processing"]);
+    const attention=new Set(["attention","ready_review","failed","budget_exhausted"]);
+    const visible=target.id==="ai-library-list"?jobs.filter(j=>
+      (!search||String(j.fileName||j.jobId).toLowerCase().includes(search))&&
+      (documentFilter==="all"||(documentFilter==="active"?active.has(j.state):attention.has(j.state)))):jobs;
+    for(const b of document.querySelectorAll("[data-document-filter]"))
+      b.setAttribute("aria-pressed",String(b.dataset.documentFilter===documentFilter));
     for(const job of visible){
       const b=node("button","","job-select document-card");b.type="button";
       b.dataset.state=job.state||"queued";
@@ -451,7 +455,7 @@ async function loadJobs(){
       ...(Array.isArray(single?.jobs)?single.jobs.map(x=>({...x,kind:"single"})):[]),
       ...(Array.isArray(batches?.jobs)?batches.jobs.map(x=>({...x,kind:"batch"})):[]),
     ].sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
-    jobsLoaded=true;drawJobs();
+    jobsLoaded=true;jobsLoadedAt=Date.now();drawJobs();
   })();
   drawJobs();
   try{return await jobsLoading;}finally{jobsLoading=null;}
@@ -1121,6 +1125,7 @@ async function boot(){
     listen("ai-view-jobs","click",openDocuments);
     listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));
     listen("ai-document-search","input",drawJobs);
+    for(const b of document.querySelectorAll("[data-document-filter]"))b.onclick=()=>{documentFilter=b.dataset.documentFilter;drawJobs();};
     listen("ai-chat-form","submit",e=>void chatSubmit(e));
     listen("ai-snip-math","click",async()=>{
       try{
@@ -1203,8 +1208,9 @@ async function boot(){
     const artifactJob=params.get("artifact");
     // Failure of history must never block the assistant or the job UI.
     // Avoid two document-list calls on every chat entry.
-    await loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
+    const historyLoad=loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
     if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
+      await historyLoad;
       try{await openThread(initialThread);}catch(e){status("Saved chat is unavailable for this account.",true);newThread();}
     }else{newThread();}
     if(artifactJob&&/^[a-f0-9]{64}$/.test(artifactJob)&&canUseMimoTeacherChat(session)){

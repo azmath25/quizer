@@ -41,7 +41,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
       (mimo?linkButton("Open document","ai.html?artifact="+encodeURIComponent(id),"secondary"):"")+
       (!mimo&&exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
       (!mimo&&j.status==="failed"&&(kind!=="import"||j.background===true)?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
-      (!mimo&&j.status==="succeeded"&&j.result?.quizId?linkButton("Open quiz","quiz-manage.html?id="+encodeURIComponent(j.result.quizId),"secondary"):"")+
+      (!mimo&&j.status==="succeeded"&&j.result?.quizId?linkButton(kind==="import"?"Open draft":"Open quiz",(kind==="import"?"upload.html?id=":"quiz-manage.html?id=")+encodeURIComponent(j.result.quizId),"secondary"):"")+
       '</div></div>';
     }).join(""):empty("No matching jobs",loaded?"New jobs will appear here after submission.":"");
     more.innerHTML=cursor?'<button type="button" class="button secondary small" data-more-jobs>Load older Quizer jobs</button>':"";
