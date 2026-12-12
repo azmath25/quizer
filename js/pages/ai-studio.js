@@ -426,14 +426,17 @@ function drawJobs(){
       ?jobs.filter(j=>String(j.fileName||j.jobId).toLowerCase().includes(search))
       :jobs;
     for(const job of visible){
-      const b=node("button","","job-select");b.type="button";
+      const b=node("button","","job-select document-card");b.type="button";
+      b.dataset.state=job.state||"queued";
       b.setAttribute("aria-current",String(job.jobId===selectedJob));
       b.append(icon(job.kind==="batch"?"doc":"clock"));
       const text=node("span");
       text.append(node("strong",job.fileName||job.jobId),
         node("small",(job.kind==="batch"?"Document · ":"Page · ")+
-          (job.state==="attention"?"Needs action"+(job.attention?" ("+job.attention+" pages)":""):job.state||"queued")+" · "+humanTime(job.createdAt)));
-      b.append(text,icon("chevron",true));
+          humanTime(job.createdAt)));
+      const label=({attention:"Needs action",ready_review:"Ready for review",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Accepted",budget_exhausted:"Paused",failed:"Failed",completed:"Completed",succeeded:"Completed"})[job.state]||String(job.state||"Queued");
+      const state=node("span",label,"document-state");
+      b.append(text,state,icon("chevron",true));
       b.onclick=()=>void selectJob(job.jobId);target.append(b);
     }
     if(!visible.length)target.append(node("p",search?"No matching documents.":jobsLoaded?"No saved extraction jobs yet.":jobsLoading?"Loading saved documents…":"Open Documents to load saved jobs.","ai-muted"));
@@ -938,8 +941,10 @@ async function newJob(event){
       target:$("ai-job-target").value,pageStart:page,pageEnd:lastPage,
     });
     originalSources.set(job.jobId,file);
-    status("Background extraction submitted. It will continue without this tab open.");
-    await loadJobs();await selectJob(job.jobId);
+    status("Job created. You can continue working or open Documents to check progress.");
+    // Do not pull the user into a blocking progress view after submission.
+    openDocuments();
+    void loadJobs().catch(e=>status(safeError(e),true));
   }catch(e){status(extractionError(e),true);}
   finally{busyJob=false;$("ai-start-job").disabled=false;}
 }
