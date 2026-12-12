@@ -15,52 +15,59 @@ export async function mount(root, session) {
       "Quizzes",
       "Choose a quiz, check its details and start when you’re ready.",
     ) +
-    `<div class="tabs" role="tablist" aria-label="Quiz collections"><button role="tab" aria-selected="true" data-view="public">Public quizzes</button>${session.user ? '<button role="tab" aria-selected="false" data-view="available">Available to me</button>' : ""}</div><form class="toolbar"><label class="field catalog-search"><span>Title starts with</span><input name="search" type="search" placeholder="Search quiz titles…" maxlength="200"></label><label class="field"><span>Subject</span><input name="subject" placeholder="Any subject" maxlength="80"></label><button class="button primary">Search</button></form><div data-message></div><div class="grid" id="quiz-list"></div>`;
+    `<div class="tabs" role="tablist" aria-label="Quiz collections"><button role="tab" aria-selected="true" data-view="public">Public quizzes</button>${session.user ? '<button role="tab" aria-selected="false" data-view="available">Available to me</button>' : ""}</div><form class="toolbar"><label class="field catalog-search"><span>Title starts with</span><input name="search" type="search" placeholder="Search quiz titles…" maxlength="200"></label><label class="field"><span>Subject</span><input name="subject" placeholder="Any subject" maxlength="80"></label><button class="button primary">Search</button></form><div data-message></div><p class="catalog-count" id="catalog-status" role="status" aria-live="polite"></p><div class="grid" id="quiz-list"></div>`;
   const list = root.querySelector("#quiz-list"),
-    form = root.querySelector("form");
+    form = root.querySelector("form"),
+    status = root.querySelector("#catalog-status");
   let filter = {},
-    loadId = 0;
+    loadId = 0,
+    loaded = 0;
   const setPage = pagination(list, load);
   async function load(cursor = null) {
-    if (!cursor) list.innerHTML = loading();
+    // Every collection/filter change invalidates earlier requests, including
+    // pagination and errors. Keep successful cards if loading more fails.
+    const stamp = cursor ? loadId : ++loadId;
+    const current = () => stamp === loadId;
+    if (!cursor) {
+      setPage(null);
+      loaded = 0;
+      list.innerHTML = loading();
+      status.textContent = "Loading quizzes…";
+    } else {
+      status.textContent = "Loading more quizzes…";
+    }
+    root.querySelector("[data-message]").replaceChildren();
     try {
-      const action =
-          view === "public" ? "listPublicQuizzes" : "listAvailableQuizzes",
-        params = {
-          ...(view === "public" ? filter : {}),
-          limit: 12,
-          ...(cursor ? { cursor } : {}),
-        },
-        paint = (result) => {
+      const action = view === "public" ? "listPublicQuizzes" : "listAvailableQuizzes";
+      const params = {
+        ...(view === "public" ? filter : {}),
+        limit: 12,
+        ...(cursor ? { cursor } : {}),
+      };
+      const paint = (result) => {
+        if (!current()) return;
+        const items = result.items ?? [];
+        if (!cursor) {
           list.innerHTML = "";
-          list.insertAdjacentHTML(
-            "beforeend",
-            result.items.map((q) => quizCard(q)).join(""),
+          loaded = 0;
+        }
+        list.insertAdjacentHTML("beforeend", items.map(q => quizCard(q)).join(""));
+        loaded += items.length;
+        if (!loaded) {
+          list.innerHTML = empty(
+            view === "public" ? "No matching quizzes" : "No approved quizzes yet",
+            view === "public" ? "Try another title or subject." : "Quizzes you are approved for will appear here.",
           );
-          if (!list.children.length)
-            list.innerHTML = empty(
-              view === "public"
-                ? "No matching quizzes"
-                : "No approved quizzes yet",
-              view === "public"
-                ? "Try another title or subject."
-                : "Quizzes you are approved for will appear here.",
-            );
-          setPage(result.nextCursor);
-        };
-      if (!cursor) {
-        const stamp = ++loadId;
-        await apiSWR(action, params, (r) => stamp === loadId && paint(r));
-        return;
-      }
-      const result = await api(action, params);
-      list.insertAdjacentHTML(
-        "beforeend",
-        result.items.map((q) => quizCard(q)).join(""),
-      );
-      setPage(result.nextCursor);
+        }
+        status.textContent = loaded ? `${loaded} quiz${loaded === 1 ? "" : "zes"} shown` : "";
+        setPage(result.nextCursor);
+      };
+      if (!cursor) await apiSWR(action, params, paint);
+      else paint(await api(action, params));
     } catch (error) {
-      list.innerHTML = "";
+      if (!current() || error.reason === "SESSION_CHANGED") return;
+      if (!loaded) list.innerHTML = "";
+      status.textContent = loaded ? `${loaded} quizzes shown` : "Could not load quizzes.";
       message(root, error.message);
     }
   }
@@ -73,6 +80,7 @@ export async function mount(root, session) {
   root.querySelectorAll("[data-view]").forEach(
     (button) =>
       (button.onclick = async () => {
+        if (view === button.dataset.view) return;
         view = button.dataset.view;
         root
           .querySelectorAll("[data-view]")
