@@ -1,4 +1,5 @@
 import {initFirebase,getSession,watchSession} from "../firebase-client.js";
+import {loginURL} from "../core/navigation.js";
 import {mountShell} from "../components/shell.js";
 import {renderChatMarkdown,typesetChatMarkdown} from "../components/ai-chat-markdown.js";
 import {typeset} from "../components/math-content.js";
@@ -49,15 +50,17 @@ const MODES={
 };
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
 let documentView="library", jobsLoading=null, jobsLoaded=false;
-const PIN_STORAGE="quizer.ai.studio.local-pins.v1";
-let pins=new Set();
-try{pins=new Set(JSON.parse(localStorage.getItem(PIN_STORAGE)||"[]"));}catch{}
-const persistPins=()=>{try{localStorage.setItem(PIN_STORAGE,JSON.stringify([...pins]));}catch{}};
-const ALIAS_STORAGE="quizer.ai.studio.local-aliases.v1";
-let aliases={};
-try{aliases=JSON.parse(localStorage.getItem(ALIAS_STORAGE)||"{}")||{};}catch{}
+let PIN_STORAGE=null, ALIAS_STORAGE=null;
+let pins=new Set(),aliases={};
+function loadLocalThreadPrefs(uid){
+  PIN_STORAGE="quizer.ai.studio.local-pins.v2."+encodeURIComponent(uid);
+  ALIAS_STORAGE="quizer.ai.studio.local-aliases.v2."+encodeURIComponent(uid);
+  try{pins=new Set(JSON.parse(localStorage.getItem(PIN_STORAGE)||"[]"));}catch{pins=new Set();}
+  try{aliases=JSON.parse(localStorage.getItem(ALIAS_STORAGE)||"{}")||{};}catch{aliases={};}
+}
+const persistPins=()=>{try{if(PIN_STORAGE)localStorage.setItem(PIN_STORAGE,JSON.stringify([...pins]));}catch{}};
 const displayTitle=t=>t?(String(aliases[t.id]||t.title||"New conversation").slice(0,100)):"New conversation";
-const persistAliases=()=>{try{localStorage.setItem(ALIAS_STORAGE,JSON.stringify(aliases));}catch{}};
+const persistAliases=()=>{try{if(ALIAS_STORAGE)localStorage.setItem(ALIAS_STORAGE,JSON.stringify(aliases));}catch{}};
 
 function studioHead(){
   const current=threads.find(t=>t.id===threadId),mode=MODES[studioMode]||MODES.chat;
@@ -305,8 +308,9 @@ async function loadThreads(){
   }
 }
 async function openThread(id){
+  const view=++chatViewEpoch;
   const data=await teacherChatHistory("chat.get",{threadId:id});
-  chatViewEpoch++;
+  if(view!==chatViewEpoch)return;
   threadId=id;selectedImage=null;messages=Array.isArray(data?.messages)?data.messages:[];
   hasOlder=data?.hasMore===true;
   history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
@@ -315,10 +319,10 @@ async function openThread(id){
 async function loadOlder(){
   if(!threadId||!hasOlder||!messages[0]?.id)return;
   $("ai-load-older").disabled=true;
-  const selected=threadId,earliest=messages[0].id;
+  const selected=threadId,earliest=messages[0].id,view=chatViewEpoch;
   try{
     const result=await teacherChatHistory("chat.get",{threadId:selected,before:earliest});
-    if(threadId!==selected)return;
+    if(threadId!==selected||view!==chatViewEpoch)return;
     const older=Array.isArray(result?.messages)?result.messages:[];
     const seen=new Set(messages.map(m=>m.id));
     messages=[...older.filter(m=>!seen.has(m.id)),...messages];
@@ -340,7 +344,7 @@ async function sendText(message,context=""){
   busyChat=true;$("ai-send").disabled=true;
   pendingReply=true;pendingViewEpoch=chatViewEpoch;
   const snapshot=messages.slice();
-  const sentThreadId=threadId, sentImage=selectedImage;
+  const sentThreadId=threadId, sentImage=selectedImage, sentView=chatViewEpoch;
   const input=$("ai-prompt"),submittedDraft=input.value;
   input.value="";
   messages.push({role:"user",content:message,
@@ -353,7 +357,7 @@ async function sendText(message,context=""){
       history:snapshot.filter(m=>["user","assistant"].includes(m.role))
         .slice(-8).map(m=>({role:m.role,content:String(m.content||"").slice(0,1200)})),
     });
-    if(threadId!==sentThreadId){
+    if(chatViewEpoch!==sentView||threadId!==sentThreadId){
       await loadThreads();
       status("Your answer is saved in the conversation where you sent it.");
       return true;
@@ -371,7 +375,7 @@ async function sendText(message,context=""){
     return true;
   }catch(error){
     pendingReply=false;
-    if(threadId===sentThreadId){
+    if(chatViewEpoch===sentView&&threadId===sentThreadId){
       messages=snapshot;drawMessages();
       if(!input.value)input.value=submittedDraft;
     }
@@ -1155,19 +1159,27 @@ async function boot(){
       status("Account services are still loading. Your workspace remains available; retry after connection is restored.",true);
       return;
     }
-    if(!session?.user){location.replace("login.html?next=ai.html");return;}
+    if(!session?.user){location.replace(loginURL());return;}
     if(session.user.emailVerified!==true){
       status("Verify your email to use the AI Studio services.",true);
       return;
     }
+    if(!canUseMimoTeacherChat(session)){
+      status("Verified teacher or administrator access is required for AI Studio.",true);
+      return;
+    }
+    const owner=session.user.uid;
+    loadLocalThreadPrefs(owner);
     watchSession(value=>{
       // A role refresh should not remove the workspace. Only sign-out clears
       // the user-specific view. Server-side callables reject students.
-      if(value.authResolved&&!value.user){
+      if(value.authResolved&&value.user?.uid!==owner){
         messages=[];threads=[];jobs=[];
         for(const url of transientUrls)URL.revokeObjectURL(url);
         transientUrls=[];
-        location.replace("login.html?next=ai.html");
+        if(value.user)location.reload();else location.replace(loginURL());
+      }else if(value.roleResolved&&!canUseMimoTeacherChat(value)){
+        location.replace("profile.html");
       }
     });
     const params=new URLSearchParams(location.search);
