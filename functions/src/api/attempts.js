@@ -1,3 +1,4 @@
+import {cachedItems} from "../domain/attempt-cache-hint.js";
 import { randomInt } from "node:crypto";
 import {
   define,
@@ -327,7 +328,7 @@ function makeAttemptItemRow(item, answer) {
 define(
   "getAttemptQuestions",
   "user",
-  ["attemptId", "itemIds"],
+  ["attemptId", "itemIds", "cachedRevisionId", "cachedItemIds"],
   async (c, r) => {
     let a = await c.get(path("attempts", r.attemptId));
     authorizeAttempt(c, a);
@@ -357,16 +358,22 @@ define(
         "This problem is unavailable.",
       );
     }
-    const itemPaths = r.itemIds.map(itemId =>
+    const known=cachedItems(a,r.cachedRevisionId,r.cachedItemIds,r.itemIds);
+    const missing=r.itemIds.filter(id=>!known.has(id));
+    const itemPaths = missing.map(itemId =>
       `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`);
     const answerPaths = r.itemIds.map(itemId =>
       `attempts/${r.attemptId}/answers/${itemId}`);
     const docs = await c.getMany([...itemPaths, ...answerPaths], false);
+    const contents=new Map(missing.map((id,j)=>[id,docs[j]]));
     const items = [];
     let bytes = 0;
     for (let i = 0; i < r.itemIds.length; i++) {
-      assert(docs[i], "RESOURCE_UNAVAILABLE", "This problem is unavailable.");
-      const row = makeAttemptItemRow(docs[i], docs[i + r.itemIds.length]);
+      const itemId=r.itemIds[i],answer=docs[missing.length+i];
+      if(!known.has(itemId))assert(contents.get(itemId), "RESOURCE_UNAVAILABLE", "This problem is unavailable.");
+      const row=known.has(itemId)?{itemId,contentCached:true,answer:answer?{
+        value:answer.value,revision:answer.revision,updatedAt:answer.updatedAt
+      }:{value:"",revision:0,updatedAt:null}}:makeAttemptItemRow(contents.get(itemId),answer);
       const size = byteSize(row);
       if (bytes + size > 1000000 && items.length) break;
       bytes += size;

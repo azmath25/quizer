@@ -1,3 +1,4 @@
+import {cachedItems} from "../domain/attempt-cache-hint.js";
 // QN10.3 — private, server-only, DISABLED-BY-DEFAULT bundle attempt service.
 // NOT wired into active Firebase handlers. Browser data never provides actor,
 // pinned revision, quiz-owner status, grading keys, or a Storage object path.
@@ -179,19 +180,20 @@ export function createSecureBundleAttemptService({
       },
     };
   }
-  async function questions({firebaseAuth,attemptId,itemIds}={}) {
+  async function questions({firebaseAuth,attemptId,itemIds,cachedRevisionId,cachedItemIds}={}) {
     const c=await caller(firebaseAuth,attemptId);
     live(c.a,c.now);
     const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:true});
-    const [s,answers]=await Promise.all([source(c.a,true),
+    const known=cachedItems(c.a,cachedRevisionId,cachedItemIds,ids);
+    const [s,answers]=await Promise.all([known.size===ids.length?null:source(c.a,true),
       loadAnswers?loadAnswers({attemptId:c.attemptId,itemIds:ids}):Promise.all(ids.map(itemId=>loadAnswer({attemptId:c.attemptId,itemId})))]);
     assert(Array.isArray(answers)&&answers.length===ids.length,"RESOURCE_UNAVAILABLE","Answer snapshot unavailable.");
-    const contents=await Promise.all(ids.map(itemId=>s.getItem(itemId)));
+    const contents=await Promise.all(ids.map(itemId=>known.has(itemId)?null:s.getItem(itemId)));
     let bytes=0;
     const items=[];
     for(let i=0;i<ids.length;i++){
       const item=contents[i],answer=answers[i];
-      const row={...studentItem(item),answer:sanitizedAnswer(answer)};
+      const row={...(known.has(ids[i])?{itemId:ids[i],contentCached:true}:studentItem(item)),answer:sanitizedAnswer(answer)};
       const n=byteSize(row);
       assert(n<=MAX_RESPONSE_BYTES,"RESOURCE_UNAVAILABLE",
         "Single question exceeds the response size limit.");
@@ -251,7 +253,7 @@ export function createSecureBundleAttemptService({
       expectedUiVersion:c.a.uiState?.version??0,item:student};
   }
   async function resultPage({firebaseAuth,attemptId,offset=0,limit=10,
-    staffOnly=false}={}) {
+    staffOnly=false,cachedRevisionId,cachedItemIds}={}) {
     const c=await caller(firebaseAuth,attemptId,{staffOnly});
     assert(c.a.status!=="active" || c.staff,
       "ATTEMPT_FROZEN","Submit before viewing a result.");
@@ -260,22 +262,24 @@ export function createSecureBundleAttemptService({
     const from=number(offset,"Offset",0,c.a.order.length,true),
       max=number(limit,"Page size",1,MAX_SLICE,true);
     const ids=c.a.order.slice(from,from+max);
-    const s=await source(c.a,true);
-    const items=[];
-    for(const itemId of ids){
+    const known=cachedItems(c.a,cachedRevisionId,cachedItemIds,ids);
+    const s=known.size===ids.length&&!solutions?null:await source(c.a,true);
+    const answers=loadAnswers?await loadAnswers({attemptId:c.attemptId,itemIds:ids}):null;
+    if(answers)assert(Array.isArray(answers)&&answers.length===ids.length,"RESOURCE_UNAVAILABLE","Answer snapshot unavailable.");
+    const items=await Promise.all(ids.map(async (itemId,index)=>{
       const [item,answer,grade,key]=await Promise.all([
-        s.getItem(itemId),loadAnswer({attemptId:c.attemptId,itemId}),
+        known.has(itemId)?null:s.getItem(itemId),answers?answers[index]:loadAnswer({attemptId:c.attemptId,itemId}),
         score?loadGrade({attemptId:c.attemptId,itemId}):null,
         solutions?s.getKey(itemId):null,
       ]);
-      items.push({...studentItem(item),answer:sanitizedAnswer(answer),
+      return {...(known.has(itemId)?{itemId,contentCached:true}:studentItem(item)),answer:sanitizedAnswer(answer),
         grade:grade?{
           status:grade.status,awarded:grade.awarded,possible:grade.possible,
           feedbackLatex:grade.feedbackLatex,version:grade.version,
           manualPoints:grade.manualPoints,
         }:null,
-        solution:key?solutionFor(key,c.staff):null});
-    }
+        solution:key?solutionFor(key,c.staff):null};
+    }));
     return {
       attempt:attemptDTO({actor:c.actor,now:c.now},c.a,c.attemptId),
       items,nextOffset:from+ids.length<c.a.order.length?from+ids.length:null,

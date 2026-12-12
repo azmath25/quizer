@@ -1,3 +1,4 @@
+import {cachedItems} from "../domain/attempt-cache-hint.js";
 import {
   define,
   path,
@@ -39,24 +40,23 @@ export async function resultPage(c, r, staffOnly = false) {
     "ATTEMPT_FROZEN",
     "Submit the quiz before viewing its result.",
   );
+  const known=cachedItems(a,r.cachedRevisionId,r.cachedItemIds,chosen);
+  const paths=chosen.flatMap(itemId=>[
+    ...(!known.has(itemId)?[`quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`]:[]),
+    `attempts/${r.attemptId}/answers/${itemId}`,
+    ...(score?[`attempts/${r.attemptId}/grades/${itemId}`]:[]),
+    ...(solutions?[`quizzes/${a.quizId}/revisions/${a.quizRevisionId}/grading/${itemId}`]:[])
+  ]);
+  const docs=await c.getMany(paths,false),byPath=new Map(paths.map((p,i)=>[p,docs[i]]));
   for (const itemId of chosen) {
-    const item = await c.get(
-      `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`,
-    );
-    const answer = await c.get(
-      `attempts/${r.attemptId}/answers/${itemId}`,
-      false,
-    );
-    const grade = score
-      ? await c.get(`attempts/${r.attemptId}/grades/${itemId}`, false)
-      : null;
-    const key = solutions
-      ? await c.get(
-          `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/grading/${itemId}`,
-        )
-      : null;
+    const item=byPath.get(`quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`);
+    const answer=byPath.get(`attempts/${r.attemptId}/answers/${itemId}`);
+    const grade=score?byPath.get(`attempts/${r.attemptId}/grades/${itemId}`):null;
+    const key=solutions?byPath.get(`quizzes/${a.quizId}/revisions/${a.quizRevisionId}/grading/${itemId}`):null;
+    if(!known.has(itemId))assert(item,"RESOURCE_UNAVAILABLE","This problem is unavailable.");
+    if(solutions)assert(key,"RESOURCE_UNAVAILABLE","Solution unavailable.");
     items.push({
-      ...studentItem(item),
+      ...(known.has(itemId)?{itemId,contentCached:true}:studentItem(item)),
       answer: answer
         ? {
             value: answer.value,
@@ -95,19 +95,19 @@ export async function resultPage(c, r, staffOnly = false) {
     totalItems: a.order.length,
   };
 }
-define("getAttemptResult", "user", ["attemptId", "offset", "limit"], (c, r) =>
+define("getAttemptResult", "user", ["attemptId", "offset", "limit", "cachedRevisionId", "cachedItemIds"], (c, r) =>
   resultPage(c, r),
 );
 define(
   "getTeacherAttempt",
   "teacher",
-  ["attemptId", "offset", "limit"],
+  ["attemptId", "offset", "limit", "cachedRevisionId", "cachedItemIds"],
   (c, r) => resultPage(c, r, true),
 );
 define(
   "getAdminAttempt",
   "admin",
-  ["attemptId", "offset", "limit"],
+  ["attemptId", "offset", "limit", "cachedRevisionId", "cachedItemIds"],
   async (c, r) => {
     const result = await resultPage(c, r, true);
     c.audit("admin.attempt_viewed", "attempt", r.attemptId, {
