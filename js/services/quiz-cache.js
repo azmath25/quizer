@@ -1,0 +1,186 @@
+// Local copy of immutable, already authorized question content only.
+// Fresh authorization, answers and grading always come from the server.
+import {getSession} from "../firebase-client.js";
+import {resolveImages} from "./assets.js";
+const TTL=7*24*3600*1000, MAX_IMAGES=64*1024*1024;
+let opening, generation=0, active=0;
+const queue=[], urls=new Map(), flights=new Map(), scopeFlights=new Map();
+function db(){
+  if(!opening)opening=new Promise((done,fail)=>{
+    const request=indexedDB.open("quizer-authorized-content-v1",1);
+    request.onupgradeneeded=()=>{
+      const d=request.result;
+      for(const name of ["questions","images"]){
+        const store=d.createObjectStore(name,{keyPath:"key"});
+        store.createIndex("scope","scope");
+        store.createIndex("time","at");
+      }
+    };
+    request.onsuccess=()=>done(request.result);
+    request.onerror=()=>fail(request.error);
+  }).catch(()=>null);
+  return opening;
+}
+function read(req){return new Promise((done,fail)=>{req.onsuccess=()=>done(req.result);req.onerror=()=>fail(req.error);});}
+function txDone(tx){return new Promise((done,fail)=>{tx.oncomplete=done;tx.onabort=tx.onerror=()=>fail(tx.error);});}
+const valid=(scope)=>scope.epoch===getSession().epoch&&scope.uid===getSession().user?.uid&&scope.generation===generation;
+const key=(scope,id)=>JSON.stringify([scope.key,scope.revision,id]);
+function revoke(entry){if(entry?.url?.startsWith("blob:"))URL.revokeObjectURL(entry.url);}
+document.addEventListener("session-cleared",()=>{
+  ++generation;
+  for(const entry of urls.values())revoke(entry);
+  urls.clear();flights.clear();scopeFlights.clear();
+  void db().then(d=>{
+    if(!d)return;
+    const t=d.transaction(["questions","images"],"readwrite");
+    t.objectStore("questions").clear();t.objectStore("images").clear();
+    return txDone(t);
+  }).catch(()=>{});
+});
+export async function quizCache(attemptId,revision=null){
+  const {user,epoch}=getSession();
+  const scope={uid:user?.uid,epoch,generation,key:JSON.stringify([user?.uid,attemptId]),revision,items:new Map()};
+  if(!scope.uid)return scope;
+  const flightKey=JSON.stringify([scope.key,revision,epoch,generation]);
+  if(scopeFlights.has(flightKey))return scopeFlights.get(flightKey);
+  const task=(async()=>{
+    try{
+      const d=await db();if(!d||!valid(scope))return scope;
+      const rows=await read(d.transaction("questions").objectStore("questions").index("scope").getAll(scope.key));
+      if(!valid(scope))return scope;
+      const recent=rows.filter(row=>Date.now()-row.at<TTL).sort((a,b)=>b.at-a.at);
+      scope.revision=revision||recent[0]?.revision||null;
+      for(const row of recent)if(row.revision===scope.revision)scope.items.set(row.item.itemId,row.item);
+    }catch{}
+    return scope;
+  })();
+  scopeFlights.set(flightKey,task);
+  task.finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
+  return task;
+}
+export function pinCache(scope,revision){
+  if(scope.revision!==revision){scope.items.clear();scope.revision=revision;}
+}
+export function cacheHints(scope,ids=null){
+  const cachedItemIds=(ids||[...scope.items.keys()]).filter(id=>scope.items.has(id)).slice(0,100);
+  return valid(scope)&&scope.revision&&cachedItemIds.length?{cachedRevisionId:scope.revision,cachedItemIds}:{};
+}
+export function restoreQuestion(scope,row){
+  if(row.contentCached){
+    const content=valid(scope)&&scope.items.get(row.itemId);
+    if(!content)throw Error("Cached question unavailable. Reload the question.");
+    const {contentCached,...fresh}=row;
+    return {...content,...fresh};
+  }
+  return row;
+}
+const STATIC=["itemId","problemId","problemRevisionId","points","type","answerMode","statementLatex","options","questionAssetBindings"];
+let writes=0;
+export function storeQuestion(scope,row){
+  if(!valid(scope)||!scope.revision||!row?.itemId||typeof row.statementLatex!=="string"||!Array.isArray(row.options))return;
+  const item=Object.fromEntries(STATIC.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
+  scope.items.set(item.itemId,item);
+  void db().then(d=>{
+    if(!d||!valid(scope))return;
+    const t=d.transaction("questions","readwrite");
+    t.objectStore("questions").put({key:key(scope,item.itemId),scope:scope.key,revision:scope.revision,at:Date.now(),item});
+    return txDone(t);
+  }).catch(()=>{});
+  if(++writes%50===1)void prune();
+}
+async function prune(){
+  try{
+    const d=await db();if(!d)return;
+    for(const [name,cap] of [["questions",1500],["images",MAX_IMAGES]]){
+      const t=d.transaction(name,"readwrite"),store=t.objectStore(name);
+      let size=0;
+      const req=store.index("time").openCursor(null,"prev");
+      req.onsuccess=()=>{const c=req.result;if(!c)return;size+=name==="images"?(c.value.bytes||0):1;
+        if(size>cap||Date.now()-c.value.at>TTL)c.delete();c.continue();};
+      await txDone(t);
+    }
+  }catch{}
+}
+function slot(fn){
+  return new Promise((resolve,reject)=>{
+    queue.push(()=>{active++;Promise.resolve().then(fn).then(resolve,reject).finally(()=>{active--;pump();});});
+    pump();
+  });
+}
+function pump(){while(active<4&&queue.length)queue.shift()();}
+export function peekQuizImages(scope,bindings={}){
+  if(!valid(scope))return {};
+  return Object.fromEntries(Object.entries(bindings).flatMap(([alias,id])=>{
+    const entry=urls.get(key(scope,id));
+    return entry&&entry.expires>Date.now()?[[alias,entry.url]]:[];
+  }));
+}
+async function localImage(scope,id){
+  const d=await db();if(!d||!valid(scope))return null;
+  try{
+    const row=await read(d.transaction("images").objectStore("images").get(key(scope,id)));
+    if(valid(scope)&&row?.blob instanceof Blob&&Date.now()-row.at<TTL)return row.blob;
+  }catch{}
+  return null;
+}
+async function image(scope,id,signed){
+  if(!valid(scope))throw Error("Account changed.");
+  let blob=await localImage(scope,id),url;
+  if(!blob){
+    try{
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+      try{
+        const response=await fetch(await signed(),{signal:controller.signal,referrerPolicy:"no-referrer"});
+        if(!response.ok)throw Error("Image unavailable.");
+        blob=await response.blob();
+        if(!blob.type.startsWith("image/")||blob.size>8*1024*1024)blob=null;
+      }finally{clearTimeout(timer);}
+    }catch{}
+    if(blob){
+      void db().then(d=>{
+        if(!d||!valid(scope))return;
+        const t=d.transaction("images","readwrite");
+        t.objectStore("images").put({key:key(scope,id),scope:scope.key,revision:scope.revision,at:Date.now(),bytes:blob.size,blob});
+        return txDone(t);
+      }).then(()=>prune()).catch(()=>{});
+    }
+  }
+  if(!valid(scope))throw Error("Account changed.");
+  if(blob){url=URL.createObjectURL(blob);}
+  else{
+    // Buckets without CORS may still allow normal image loading. Do not
+    // pretend the bytes were persisted; use the authorized signed URL.
+    url=await signed();
+    await new Promise(done=>{
+      const img=new Image(),timer=setTimeout(done,10000);
+      img.onload=img.onerror=()=>{clearTimeout(timer);done();};img.src=url;
+    });
+  }
+  if(!valid(scope)){if(blob)URL.revokeObjectURL(url);throw Error("Account changed.");}
+  const k=key(scope,id);
+  urls.set(k,{url,expires:blob?Infinity:Date.now()+60000});
+  // Bound live object URLs. IndexedDB remains the durable cache.
+  while(urls.size>256){const first=urls.keys().next().value;revoke(urls.get(first));urls.delete(first);}
+  return url;
+}
+export async function loadQuizImages(scope,bindings,context){
+  if(!valid(scope)||!scope.revision)return resolveImages(bindings,context);
+  const ids=[...new Set(Object.values(bindings||{}))],out={};
+  const missing=ids.filter(id=>!peekQuizImages(scope,{[id]:id})[id]&&!flights.has(key(scope,id)));
+  let signing;
+  const signed=id=>async()=>{
+    if(!signing)signing=resolveImages(Object.fromEntries(missing.map(x=>[x,x])),context);
+    const links=await signing;if(!links[id])throw Error("Diagram unavailable.");return links[id];
+  };
+  for(const id of missing){
+    const k=key(scope,id);
+    const task=slot(()=>image(scope,id,signed(id))).finally(()=>{if(flights.get(k)===task)flights.delete(k);});
+    flights.set(k,task);
+  }
+  await Promise.all(Object.entries(bindings||{}).map(async ([alias,id])=>{
+    const existing=peekQuizImages(scope,{[id]:id})[id];
+    out[alias]=existing||await flights.get(key(scope,id));
+  }));
+  if(!valid(scope))throw Error("Account changed.");
+  return out;
+}

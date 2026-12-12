@@ -1,8 +1,8 @@
-import { mountMathAnswerEditor } from "../components/math-answer-editor.js";
+import {quizCache,cacheHints,storeQuestion,restoreQuestion,peekQuizImages,loadQuizImages} from "../services/quiz-cache.js";
 import { scrollBehavior } from "../core/device.js";
 import { go, onLeave, onLeaveGuard } from "../core/router.js";
 import { api } from "../services/api.js";
-import {prefetchQuestionBatches,saveBeforeNavigate}
+import {saveBeforeNavigate}
   from "../services/runner-scheduling.js";
 import {
   loadStars,
@@ -10,7 +10,7 @@ import {
   toggleStar,
   itemRef,
 } from "../services/stars.js";
-import { resolveImages } from "../services/assets.js";
+
 import { resolveAsset } from "../core.js";
 import {
   saveRecovery,
@@ -211,9 +211,12 @@ async function runner(root, initial, session) {
     root.querySelector("#next").textContent =
       index === a.order.length - 1 ? "Review & submit" : "Next problem";
   }
+  const local=await quizCache(attemptId,a.quizRevisionId);
+  if(stopped||getSession().epoch!==epoch)return;
   const itemCache = new Map(),
     ready = new Set();
   function seedItem(item) {
+    if(a.settings.allowBack)storeQuestion(local,item);
     itemCache.set(item.itemId, Promise.resolve(item));
     ready.add(item.itemId);
   }
@@ -246,7 +249,7 @@ async function runner(root, initial, session) {
   function fillQuestionImages(bindings, version) {
     if (!Object.keys(bindings).length) return;
     const apply = async () => {
-      const urls = await resolveImages(bindings, ctx);
+      const urls = await loadQuizImages(local,bindings,ctx);
       if (stopped || version !== viewSequence || getSession().epoch !== epoch)
         return;
       const imgs = question.querySelectorAll("img[data-quiz-image-pending]");
@@ -284,7 +287,11 @@ async function runner(root, initial, session) {
   function fetchBatch(ids) {
     ids = [...new Set(ids)].filter(id => !itemCache.has(id));
     if (!ids.length) return;
-    const batch = api("getAttemptQuestions", { attemptId, itemIds: ids });
+    const hints=a.settings.allowBack?cacheHints(local,ids):{};
+    const batch=api("getAttemptQuestions",{attemptId,itemIds:ids,...hints}).catch(error=>{
+      if(!hints.cachedRevisionId||!/invalid.argument/i.test(error.code||""))throw error;
+      return api("getAttemptQuestions",{attemptId,itemIds:ids});
+    });
     batch.catch(() => {});
     for (const id of ids) {
       const p = batch.then((r) => {
@@ -292,8 +299,10 @@ async function runner(root, initial, session) {
         if (!item) throw new Error("Problem not returned.");
         if (stopped || getSession().epoch !== epoch)
           throw new Error("Quiz session changed.");
+        const full=restoreQuestion(local,item);
+        if(a.settings.allowBack)storeQuestion(local,full);
         ready.add(id);
-        return item;
+        return full;
       });
       p.catch(() => {
         if (itemCache.get(id) === p) itemCache.delete(id);
@@ -301,59 +310,25 @@ async function runner(root, initial, session) {
       itemCache.set(id, p);
     }
   }
-  // Prefetch only the immediate neighborhood, not an entire 500-item quiz.
-  // This protects the foreground request and avoids repeated storage/bundle
-  // reads for questions the student may never visit. Each request is ≤20 items
-  // (server limit is 20) and only one batch can warm at any given time.
-  let warming = false;
-  async function warmNearby() {
-    if (warming || !a.settings.allowBack || stopped) return;
-    // Chunk-aligned lookahead: avoid making one new request every time the
-    // student advances by a single problem. Begin the next 20-item batch
-    // four positions before the boundary, so navigation is usually instant.
-    const start = Math.floor((index + 4) / 20) * 20;
-    const missing = a.order.slice(start, start + 20)
-      .filter((id) => !itemCache.has(id));
-    if (!missing.length) return;
-    warming = true;
-    try {
-      await prefetchQuestionBatches(missing, async (ids) => {
+  // Prioritize the immediate upcoming problems, then warm the remaining
+  // authorized content in bounded batches while the student works.
+  let warming=false;
+  async function warmNearby(){
+    if(warming||!a.settings.allowBack||stopped)return;
+    warming=true;
+    try{
+      const ordered=[...a.order.slice(index+1),...a.order.slice(0,index+1)].slice(0,100);
+      for(let i=0;i<ordered.length;i+=5){
+        if(stopped||getSession().epoch!==epoch)return;
+        const ids=ordered.slice(i,i+5);
         fetchBatch(ids);
-        await Promise.allSettled(ids.map((id) => fetchItem(id)));
-      }, {
-        batchSize: 20,
-        concurrency: 1,
-        shouldStop: () => stopped || getSession().epoch !== epoch,
-      });
-    } finally {
-      warming = false;
-    }
-  }
-  // Only look ahead when the server permits revisiting future questions.
-  // Fetch the next problem's authorized signed links AND warm the actual
-  // image bytes while the current problem is being answered.
-  let diagramWarm = null;
-  function warmNextDiagrams() {
-    if (!a.settings.allowBack || stopped || getSession().epoch !== epoch) return;
-    const nextId = a.order[index + 1];
-    if (!nextId || diagramWarm?.id === nextId) return;
-    const ticket = {id:nextId};
-    diagramWarm = ticket;
-    void (async () => {
-      const next = await fetchItem(nextId);
-      if (stopped || diagramWarm !== ticket || getSession().epoch !== epoch) return;
-      const urls = await resolveImages(next.questionAssetBindings || {}, ctx);
-      if (stopped || diagramWarm !== ticket || getSession().epoch !== epoch) return;
-      // Retain the decoded images until the next lookahead. No additional
-      // permission bypass, no answer keys, no unbounded whole-quiz downloads.
-      ticket.images = Object.values(urls).filter(Boolean).map(url => {
-        const image = new Image();
-        image.referrerPolicy = "no-referrer";
-        image.src = url;
-        return image;
-      });
-      await Promise.allSettled(ticket.images.map(img => img.decode?.()));
-    })().catch(() => { if(diagramWarm === ticket) diagramWarm = null; });
+        const items=await Promise.allSettled(ids.map(fetchItem));
+        const bindings={};
+        for(const entry of items)if(entry.status==="fulfilled")
+          for(const assetId of Object.values(entry.value.questionAssetBindings||{}))bindings[assetId]=assetId;
+        await loadQuizImages(local,bindings,ctx).catch(()=>{});
+      }
+    }finally{warming=false;}
   }
   async function showQuestion() {
     if (stopped) return;
@@ -362,7 +337,6 @@ async function runner(root, initial, session) {
     if (!ready.has(itemId)) question.innerHTML = loading("Loading problem…");
     const item = await fetchItem(itemId);
     if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
-    warmNearby().catch(() => {});
     if (!pending.has(itemId) && !answers.has(itemId))
       answers.set(itemId, item.answer);
     const current =
@@ -370,9 +344,7 @@ async function runner(root, initial, session) {
     // Render text and interactive answers immediately. Placeholder images are
     // replaced in place once signed URLs arrive, without rebuilding inputs.
     const bindings = item.questionAssetBindings || {};
-    const images = Object.fromEntries(
-      Object.keys(bindings).map((alias) => [alias, pendingImageURL])
-    );
+    const images = {...Object.fromEntries(Object.keys(bindings).map(alias=>[alias,pendingImageURL])),...peekQuizImages(local,bindings)};
     // On unshuffled attempts the server can omit 499 redundant option-order
     // arrays and avoid loading every question during start. Preserve exactly
     // the original pinned option order; shuffled attempts still honor their
@@ -384,13 +356,15 @@ async function runner(root, initial, session) {
     );
     if (view !== viewSequence || stopped) return;
     clearMath(question);
-    question.innerHTML = `<div class="question-meta"><strong>PROBLEM ${index + 1} OF ${a.order.length}</strong><div class="actions"><span>${points(item.points)} points</span><button class="button ghost small" id="star" type="button" aria-pressed="${isStarred(itemRef(a.quizId, itemId))}" aria-label="${isStarred(itemRef(a.quizId, itemId)) ? "Remove star from problem" : "Star problem"}">${starLabel(isStarred(itemRef(a.quizId, itemId)))}</button><button class="button ghost small" id="flag" type="button" aria-pressed="${flagged.has(itemId)}" aria-label="${flagged.has(itemId) ? "Remove flag from problem" : "Flag problem"}">${flagLabel(flagged.has(itemId))}</button></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<fieldset class="choices"><legend class="sr-only">Choose one answer</legend>${options.map((o, i) => `<label class="choice"><input name="answer" type="radio" value="${e(o.id)}" ${current === o.id ? "checked" : ""}><span class="choice-letter">${String.fromCharCode(65 + i)}</span><div class="math-content">${latexHTML(o.textLatex, images)}</div></label>`).join("")}<button class="button ghost small" type="button" id="clear-answer">Clear selection</button></fieldset>` : `<div class="answer-area"><label class="field"><span>${item.answerMode === "manual" ? "Your written response" : "Your answer"}</span>${item.answerMode === "manual" ? `<textarea id="answer-text" maxlength="10000" rows="6" placeholder="Write your reasoning. LaTeX is supported.">${e(current)}</textarea>` : `<input id="answer-text" value="${e(current)}" maxlength="500" autocomplete="off" placeholder="Enter a number, expression or short answer">`}</label><div class="answer-preview math-content" id="answer-preview"></div><p class="muted small">${item.answerMode === "manual" ? "This response is marked by your teacher." : "Fractions and arithmetic expressions are accepted."}</p></div>`}`;
+    question.innerHTML = `<div class="question-meta"><strong>PROBLEM ${index + 1} OF ${a.order.length}</strong><div class="actions"><span>${points(item.points)} points</span><button class="button ghost small" id="star" type="button" aria-pressed="${isStarred(itemRef(a.quizId, itemId))}" aria-label="${isStarred(itemRef(a.quizId, itemId)) ? "Remove star from problem" : "Star problem"}">${starLabel(isStarred(itemRef(a.quizId, itemId)))}</button><button class="button ghost small" id="flag" type="button" aria-pressed="${flagged.has(itemId)}" aria-label="${flagged.has(itemId) ? "Remove flag from problem" : "Flag problem"}">${flagLabel(flagged.has(itemId))}</button></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<fieldset class="choices"><legend class="sr-only">Choose one answer</legend>${options.map((o, i) => `<label class="choice"><input name="answer" type="radio" value="${e(o.id)}" ${current === o.id ? "checked" : ""}><span class="choice-letter">${String.fromCharCode(65 + i)}</span><div class="math-content">${latexHTML(o.textLatex, images)}</div></label>`).join("")}<button class="button ghost small" type="button" id="clear-answer">Clear selection</button></fieldset>` : `<div class="answer-area"><label class="field"><span>${item.answerMode === "manual" ? "Your written response" : "Your answer"}</span>${item.answerMode === "manual" ? `<textarea id="answer-text" maxlength="10000" rows="6" placeholder="Write your answer">${e(current)}</textarea>` : `<input id="answer-text" value="${e(current)}" maxlength="500" autocomplete="off" placeholder="Enter a number, expression or short answer">`}</label><p class="muted small">${item.answerMode === "manual" ? "This response is marked by your teacher." : "Fractions and arithmetic expressions are accepted."}</p></div>`}`;
     for (const img of question.querySelectorAll("img")) {
+      img.loading="eager";
       if (img.getAttribute("src") === pendingImageURL)
         img.dataset.quizImagePending = "true";
     }
     fillQuestionImages(bindings, view);
-    warmNextDiagrams();
+    // Start foreground images before background prefetch so they get priority.
+    void warmNearby().catch(()=>{});
     function change(value) {
       const base = answers.get(itemId) ?? { revision: 0, value: "" };
       if (
@@ -419,19 +393,8 @@ async function runner(root, initial, session) {
     });
     const input = question.querySelector("#answer-text");
     if (input) {
-      const preview = () => {
-        const node = question.querySelector("#answer-preview");
-        clearMath(node);
-        node.innerHTML = latexHTML(item.answerMode === "manual" ? input.value : (input.value ? "$" + input.value.replace(/^\$|\$/g, "") + "$" : ""));
-        typeset(node);
-      };
-      input.oninput = () => {
-        change(input.value);
-        preview();
-      };
-      input.onblur = () => flush().catch(() => {});
-      mountMathAnswerEditor(input, { attemptId, itemId });
-      preview();
+      input.oninput=()=>change(input.value);
+      input.onblur=()=>flush().catch(()=>{});
     }
     const flagBtn = question.querySelector("#flag");
     flagBtn.onclick = () => {
@@ -610,6 +573,7 @@ async function runner(root, initial, session) {
     }
   }
   async function submit() {
+    await syncChain;
     await flush();
     const remaining = a.order.length - a.answeredCount;
     const yes = await dialog({
@@ -618,6 +582,8 @@ async function runner(root, initial, session) {
       confirm: "Submit quiz",
     });
     if (!yes) return;
+    await syncChain;
+    await flush();
     const result = await api("submitAttempt", { attemptId });
     stopped = true;
     clearInterval(timer);

@@ -3,6 +3,7 @@ import { go, onLeave } from "../core/router.js";
 import {minutesBetweenDates} from "../core/date-time.js";
 import { api } from "../services/api.js";
 import { resolveImages } from "../services/assets.js";
+import {quizCache,pinCache,cacheHints,restoreQuestion,storeQuestion,loadQuizImages} from "../services/quiz-cache.js";
 import {
   pageHead,
   linkButton,
@@ -19,11 +20,12 @@ import {
   dialog,
 } from "../components/ui.js";
 import { latexHTML, typeset } from "../components/math-content.js";
-import { openAskAIPopup } from "../components/ask-ai-popup.js";
-import { canUseMimoTeacherChat } from "../services/mimo-chat.js";
+const canUseMimoTeacherChat=s=>Boolean(s?.user?.emailVerified&&s.accountStatus==="active"&&(s.capabilities?.teach||s.capabilities?.admin));
+const openAskAIPopup=options=>import("../components/ask-ai-popup.js").then(m=>m.openAskAIPopup(options));
 export async function mount(root, session) {
   const attemptId = new URLSearchParams(location.search).get("id");
   if (!attemptId) throw new Error("A result ID is required.");
+  const local=await quizCache(attemptId);
   let offset = 0,
     current,
     nextOffset = null,
@@ -31,6 +33,18 @@ export async function mount(root, session) {
   const stopPoll = () => { disposed = true; ++loadSequence; clearTimeout(poll); };
   document.addEventListener("session-cleared", stopPoll, { once: true });
   onLeave(() => { stopPoll(); document.removeEventListener("session-cleared", stopPoll); });
+  async function checkGrade(){
+    if(disposed)return;
+    try{
+      const fresh=await api("getAttempt",{attemptId});
+      if(disposed)return;
+      if(fresh.gradeState!==current.gradeState||fresh.gradeVersion!==current.gradeVersion||
+         fresh.scoreVisible!==current.scoreVisible||fresh.solutionsVisible!==current.solutionsVisible){
+        if(!["queued","running","not_started"].includes(fresh.gradeState)){await load();return;}
+      }
+    }catch{}
+    if(!disposed)poll=setTimeout(checkGrade,5000);
+  }
   async function load(reset = true) {
     if (disposed) return;
     const stamp = ++loadSequence;
@@ -40,9 +54,15 @@ export async function mount(root, session) {
     const actionName = session.capabilities.admin
       ? "getAdminAttempt"
       : "getAttemptResult";
-    const result = await api(actionName, { attemptId, offset, limit: 10 });
+    const hints=cacheHints(local);
+    const result=await api(actionName,{attemptId,offset,limit:10,...hints}).catch(error=>{
+      if(!hints.cachedRevisionId||!/invalid.argument/i.test(error.code||""))throw error;
+      return api(actionName,{attemptId,offset,limit:10});
+    });
     if (!valid()) return;
     current = result.attempt;
+    pinCache(local,current.quizRevisionId);
+    result.items=result.items.map(row=>{const item=restoreQuestion(local,row);storeQuestion(local,item);return item;});
     nextOffset = result.nextOffset;
     if (reset) {
       const a = current,
@@ -146,7 +166,7 @@ export async function mount(root, session) {
       });
       if (grading && a.gradeState !== "failed") {
         clearTimeout(poll);
-        poll = setTimeout(() => load().catch(() => {}), 2500);
+        poll = setTimeout(checkGrade, 4000);
       } else clearTimeout(poll);
     }
     const list = root.querySelector("#review-list");
@@ -171,14 +191,21 @@ export async function mount(root, session) {
           .join(""),
       );
     }
+    const context={kind:"result",id:attemptId},bindings={},solutionBindings={};
+    for(const item of result.items){
+      for(const id of Object.values(item.questionAssetBindings||{}))bindings[id]=id;
+      for(const id of Object.values(item.solution?.solutionAssetBindings||{}))solutionBindings[id]=id;
+    }
+    const [questionImages,solutionImages]=await Promise.all([
+      loadQuizImages(local,bindings,context).catch(()=>({})),
+      resolveImages(solutionBindings,context).catch(()=>({})),
+    ]);
+    if(!valid())return;
     for (const [i, item] of result.items.entries()) {
-      const images = await resolveImages(
-        {
-          ...item.questionAssetBindings,
-          ...item.solution?.solutionAssetBindings,
-        },
-        { kind: "result", id: attemptId },
-      );
+      const images=Object.fromEntries([
+        ...Object.entries(item.questionAssetBindings||{}).map(([alias,id])=>[alias,questionImages[id]]),
+        ...Object.entries(item.solution?.solutionAssetBindings||{}).map(([alias,id])=>[alias,solutionImages[id]]),
+      ]);
       if (!valid()) return;
       const row = document.createElement("article");
       row.className = "panel review-question";
@@ -186,9 +213,8 @@ export async function mount(root, session) {
         item.type === "choice"
           ? item.options.find((o) => o.id === item.answer.value)?.textLatex
           : null;
-      row.innerHTML = `<div class="question-meta"><strong>PROBLEM ${offset + i + 1}</strong><div class="actions">${item.grade ? badge(item.grade.status, item.grade.status === "correct" ? "green" : item.grade.status === "incorrect" ? "red" : "amber") : ""}<span>${item.grade ? points(item.grade.awarded) + " / " : ""}${points(item.points)} points</span></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<ol class="preview-options">${item.options.map((o, i) => `<li class="math-content">${String.fromCharCode(65 + i)}. ${latexHTML(o.textLatex, images)}</li>`).join("")}</ol>` : ""}<div class="review-answer"><div class="label">${current.status === "active" ? "Last saved response" : "Submitted response"}</div><div class="math-content">${latexHTML(choiceAnswer ?? item.answer.value, images) || '<span class="muted">Unanswered</span>'}</div></div><div class="actions"><span class="muted small">${item.answer.updatedAt ? "Saved " + date(item.answer.updatedAt) : "No saved response"}</span>${current.status !== "active" && canUseMimoTeacherChat(session) ? '<button type="button" class="button secondary small" data-ask-ai-result>Ask AI</button>' : ""}<button class="button ghost small" data-history>Change history</button></div>${item.grade?.feedbackLatex ? `<div class="notice"><strong>Teacher feedback</strong><div class="math-content">${latexHTML(item.grade.feedbackLatex)}</div></div>` : ""}${item.solution ? `<details class="answer-key"><summary>Answer and solution</summary>${item.type === "choice" ? `<p class="math-content">${latexHTML(item.options.find((o) => o.id === item.solution.correctOptionId)?.textLatex || "", images)}</p>` : `<p>${e(item.solution.acceptedAnswers.join(" or "))}</p>`}<div class="math-content">${latexHTML(item.solution.explanationLatex, images)}</div>${item.solution.rubricLatex ? `<h3>Marking rubric</h3><div class="math-content">${latexHTML(item.solution.rubricLatex, images)}</div>` : ""}</details>` : ""}${current.canGrade && current.status !== "active" && ["pending_manual", "final"].includes(current.gradeState) && item.answerMode === "manual" && item.answer.value.trim() ? `<form class="manual-grade stack"><h3>${item.grade?.manualPoints !== null ? "Correct this mark" : "Mark written response"}</h3><div class="form-grid">${field("Points", "points", "number", item.grade?.manualPoints ?? "", 'required min="0" max="' + item.points + '" step="any"')}${field("Correction reason", "reason", "text", "", 'maxlength="500" ' + (item.grade?.manualPoints !== null ? "required" : ""))}</div>${textarea("Feedback to student", "feedback", item.grade?.feedbackLatex || "", 'maxlength="30000" rows="3"')}<div data-message></div><div><button class="button primary">Save mark</button></div></form>` : ""}`;
+      row.innerHTML = `<div class="question-meta"><strong>PROBLEM ${offset + i + 1}</strong><div class="actions">${item.grade ? badge(item.grade.status, item.grade.status === "correct" ? "green" : item.grade.status === "incorrect" ? "red" : "amber") : ""}<span>${item.grade ? points(item.grade.awarded) + " / " : ""}${points(item.points)} points</span></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<ol class="preview-options">${item.options.map((o, i) => `<li class="math-content">${String.fromCharCode(65 + i)}. ${latexHTML(o.textLatex, images)}</li>`).join("")}</ol>` : ""}<div class="review-answer"><div class="label">${current.status === "active" ? "Last saved response" : "Submitted response"}</div><div class="math-content">${(choiceAnswer!==null&&choiceAnswer!==undefined?latexHTML(choiceAnswer,images):e(item.answer.value).replaceAll("\\n","<br>")) || '<span class="muted">Unanswered</span>'}</div></div><div class="actions"><span class="muted small">${item.answer.updatedAt ? "Saved " + date(item.answer.updatedAt) : "No saved response"}</span>${current.status !== "active" && canUseMimoTeacherChat(session) ? '<button type="button" class="button secondary small" data-ask-ai-result>Ask AI</button>' : ""}<button class="button ghost small" data-history>Change history</button></div>${item.grade?.feedbackLatex ? `<div class="notice"><strong>Teacher feedback</strong><div class="math-content">${latexHTML(item.grade.feedbackLatex)}</div></div>` : ""}${item.solution ? `<details class="answer-key"><summary>Answer and solution</summary>${item.type === "choice" ? `<p class="math-content">${latexHTML(item.options.find((o) => o.id === item.solution.correctOptionId)?.textLatex || "", images)}</p>` : `<p>${e(item.solution.acceptedAnswers.join(" or "))}</p>`}<div class="math-content">${latexHTML(item.solution.explanationLatex, images)}</div>${item.solution.rubricLatex ? `<h3>Marking rubric</h3><div class="math-content">${latexHTML(item.solution.rubricLatex, images)}</div>` : ""}</details>` : ""}${current.canGrade && current.status !== "active" && ["pending_manual", "final"].includes(current.gradeState) && item.answerMode === "manual" && item.answer.value.trim() ? `<form class="manual-grade stack"><h3>${item.grade?.manualPoints !== null ? "Correct this mark" : "Mark written response"}</h3><div class="form-grid">${field("Points", "points", "number", item.grade?.manualPoints ?? "", 'required min="0" max="' + item.points + '" step="any"')}${field("Correction reason", "reason", "text", "", 'maxlength="500" ' + (item.grade?.manualPoints !== null ? "required" : ""))}</div>${textarea("Feedback to student", "feedback", item.grade?.feedbackLatex || "", 'maxlength="30000" rows="3"')}<div data-message></div><div><button class="button primary">Save mark</button></div></form>` : ""}`;
       list.append(row);
-      await typeset(row);
       if (!valid()) return;
       action(row, "[data-ask-ai-result]", () => {
         if (current.status === "active" || !canUseMimoTeacherChat(getSession())) return;
@@ -231,6 +257,8 @@ export async function mount(root, session) {
           await load();
         });
     }
+    await typeset(list);
+    if(!valid())return;
     const pager = root.querySelector("#result-pager");
     pager.hidden = nextOffset === null && offset === 0;
     root.querySelector("#prev-results").disabled = offset === 0;

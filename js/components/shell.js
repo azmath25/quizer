@@ -212,8 +212,10 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     const footer = document.querySelector("#site-footer");
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
-    if (AI_INTERFACE_ENABLED && showAssistant && s.authResolved)
+    if (AI_INTERFACE_ENABLED && showAssistant && s.authResolved &&
+        (s.capabilities.teach||s.capabilities.admin))
       import("./assistant.js?v=18").then((m) => m.mountAssistant(getSession())).catch(() => {});
+    else document.querySelector("#floating-assistant")?.remove();
   };
   document.querySelector("#site-header").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-theme-choice]");
