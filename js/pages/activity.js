@@ -1,3 +1,5 @@
+import {getSession} from "../firebase-client.js";
+import {mountJobs} from "../components/job-list.js";
 import { api, apiSWR } from "../services/api.js";
 import {
   pageHead,
@@ -12,15 +14,16 @@ import {
   message
 } from "../components/ui.js";
 export async function mount(root) {
+  const canTeach = Boolean(getSession().capabilities.teach || getSession().capabilities.admin);
   let tab =
-    location.hash === "#requests"
+    location.hash === "#jobs" && canTeach ? "jobs" : location.hash === "#requests"
       ? "requests"
       : location.hash === "#updates"
         ? "updates"
         : "attempts";
   root.innerHTML =
     pageHead("My activity", "Your attempts, access requests and updates.") +
-    `<div class="tabs workspace-subnav" role="tablist" aria-label="Activity"><button role="tab" data-tab="attempts">Attempts</button><button role="tab" data-tab="requests">Access requests</button><button role="tab" data-tab="updates">Updates</button></div><div data-message></div><div class="panel" id="activity-list"></div>`;
+    `<div class="tabs workspace-subnav" role="tablist" aria-label="Activity"><button role="tab" data-tab="attempts">Attempts</button><button role="tab" data-tab="requests">Access requests</button><button role="tab" data-tab="updates">Updates</button>${canTeach?'<button role="tab" data-tab="jobs">Jobs</button>':""}</div><div data-message></div><div class="panel" id="activity-list"></div>`;
   const list = root.querySelector("#activity-list");
   const page = pagination(list, load);
   let loadId = 0;
@@ -31,6 +34,7 @@ export async function mount(root) {
       list.innerHTML = loading();
     }
     root.querySelector("[data-message]").replaceChildren();
+    if(tab==="jobs"){page(null);await mountJobs(list,{valid:()=>stamp===loadId&&tab==="jobs"});return;}
     const actionName = {
       attempts: "listMyAttempts",
       requests: "listMyApplications",
@@ -116,6 +120,7 @@ export async function mount(root) {
   }
   async function switchTab(value) {
     tab = value;
+    history.replaceState(null,"",location.pathname+location.search+"#"+value);
     root
       .querySelectorAll("[data-tab]")
       .forEach((b) =>
