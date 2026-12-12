@@ -100,7 +100,7 @@ export async function problemForm(
   )}<p class="muted small">Sharing lets other teachers reuse this problem. They cannot edit your original.</p></section></div><aside class="panel editor-preview"><div class="panel-title"><h2>Preview</h2></div><div id="problem-preview"></div></aside></div><div class="editor-actions"><span class="save-state" id="save-state" role="status" aria-live="polite" aria-atomic="true">${initial.problemId ? "Saved revision " + initial.revisionNumber : "New problem"}</span><div class="actions"><button type="submit" class="button primary" ${readOnly ? "disabled" : ""}>Save problem</button></div></div><div data-message></div></form>`;
   const form = root.querySelector("#problem-form");
   installEditorWorkspace({ root, form });
-  let dirty = false;
+  let dirty = false, saving = false, uploading = false;
   function collect() {
     const f = new FormData(form);
     return {
@@ -157,6 +157,7 @@ export async function problemForm(
         mode,
         choices,
         correct,
+        questionBindings, solutionBindings,
         fields: Object.fromEntries(
           [...form.elements]
             .filter(
@@ -246,11 +247,13 @@ export async function problemForm(
   }
   root.querySelector("#problem-image").onchange = async (event) => {
     const file = event.target.files[0];
-    if (!file) return;
+    if (!file || saving || uploading || readOnly) return;
+    uploading = true;
+    const imageTarget = form.elements.imageTarget.value;
     const status = root.querySelector("[data-image-status]");
     try {
       const otherBindings =
-        form.elements.imageTarget.value === "question"
+        imageTarget === "question"
           ? solutionBindings
           : questionBindings;
       if (Object.hasOwn(otherBindings, file.name))
@@ -267,7 +270,7 @@ export async function problemForm(
         { kind: "owned_upload", id: assetId },
       );
       images = { ...images, ...map };
-      if (form.elements.imageTarget.value === "question")
+      if (imageTarget === "question")
         questionBindings[file.name] = assetId;
       else solutionBindings[file.name] = assetId;
       imageRows();
@@ -278,6 +281,7 @@ export async function problemForm(
       status.textContent = error.message;
     } finally {
       event.target.value = "";
+      uploading = false;
     }
   };
   root.querySelector("#add-choice").onclick = () => {
@@ -304,17 +308,19 @@ export async function problemForm(
       }),
   );
   const beforeUnload = (event) => {
-    if (dirty) {
+    if (dirty || saving || uploading) {
       event.preventDefault();
       event.returnValue = "";
     }
   };
   window.addEventListener("beforeunload", beforeUnload);
-  onLeaveGuard(() => dirty);
+  onLeaveGuard(() => dirty || saving || uploading);
   onLeave(() => window.removeEventListener("beforeunload", beforeUnload));
   let savedBaseline = null;
   let persisted = Boolean(initial.problemId);
   bindForm(form, async () => {
+    if (readOnly || saving) return;
+    if (uploading) throw Error("Wait for the image upload to finish before saving.");
     const data = collect();
     validateMetadata(data.metadata);
     validateProblem(data.content, data.grading);
@@ -325,6 +331,9 @@ export async function problemForm(
       return;
     }
     root.querySelector("#save-state").textContent = "Saving…";
+    saving = true;
+    const wasInert = root.inert;
+    root.inert = true;
     try {
       await onSave(problemSavePayload(data, savedBaseline, persisted));
       savedBaseline = structuredClone(data);
@@ -336,7 +345,7 @@ export async function problemForm(
     } catch (error) {
       root.querySelector("#save-state").textContent = "Not saved";
       throw error;
-    }
+    } finally { root.inert = wasInert; saving = false; }
   });
   choiceRows();
   imageRows();
@@ -351,6 +360,9 @@ export async function problemForm(
           if (form.elements[name]) form.elements[name].value = value;
         choices = v.choices;
         correct = v.correct;
+        if (v.questionBindings) questionBindings = {...v.questionBindings};
+        if (v.solutionBindings) solutionBindings = {...v.solutionBindings};
+        imageRows();
         choiceRows();
         modeChanged();
         changed();
