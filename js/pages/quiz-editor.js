@@ -12,7 +12,7 @@ import {
   readImportRecovery, saveImportRecovery, clearImportRecovery, recoveryMatches,
 } from "../services/import-resume.js";
 import { buildFinalQuizSaveRequest, changedQuizSlots, rememberSavedQuizSlots } from "./quiz-save-diff.js";
-import { uploadAsset
+import { uploadAsset, resolveImages
 } from "../services/assets.js";
 import { parseLatex } from "../../shared/latex-parser.js";
 import { validateQuiz, imageReferences } from "../../shared/legacy-core.js";
@@ -837,19 +837,23 @@ async function edit(root, quizId) {
       return;
     }
     const result = await api("getQuizDraftItems", { quizId, itemIds: ids });
-    for (const row of result.items) {
-      const node = document.createElement("div");
-      preview.append(node);
-      await displayProblem(
-        node,
-        row.content,
-        row.grading,
-        { kind: "quiz_draft", id: quizId },
-        previewOffset,
-        row.points,
-      );
-      previewOffset++;
-    }
+    if (!preview.isConnected) return;
+    // One authorized link lookup per page (batches of at most 20 IDs).
+    // Aliases are local to each problem, so key the shared lookup by asset ID.
+    const bindings = {};
+    for (const row of result.items)
+      for (const id of Object.values({...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings}))
+        bindings[id] = id;
+    const urls = await resolveImages(bindings, {kind:"quiz_draft",id:quizId});
+    if (!preview.isConnected) return;
+    const part = document.createElement("div");
+    part.innerHTML = result.items.map((row,i)=>{
+      const images = Object.fromEntries(Object.entries({...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings}).map(([alias,id])=>[alias,urls[id]]));
+      return problemPreview(row.content,row.grading,images,previewOffset+i,row.points);
+    }).join("");
+    preview.append(part);
+    previewOffset += result.items.length;
+    void typeset(part);
     root.querySelector("#more-preview").hidden =
       previewOffset >= draft.itemOrder.length;
   }
