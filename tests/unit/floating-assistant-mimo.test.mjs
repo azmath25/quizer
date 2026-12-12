@@ -65,7 +65,7 @@ test("uncertain network failures retain request reference; limits do not imply a
 });
 
 test("teacher-only floating button uses existing Mimo chat, not the old mock provider",()=>{
-  assert.match(assistant,/const allowed = !!session\?\.capabilities\?\.teach && canUseMimoTeacherChat\(session\);/);
+  assert.match(assistant,/const allowed = canUseMimoTeacherChat\(session\);/);
   assert.match(assistant,/await sendTeacherChatMessage\(payload\)/);
   assert.match(assistant,/requestId = crypto\.randomUUID\(\)/);
   assert.doesNotMatch(assistant,/askAssistant\(|AI_CONNECTED|directProvider|QUIZER_MIMO_PROJECT_KEY/);
@@ -75,7 +75,7 @@ test("teacher-only floating button uses existing Mimo chat, not the old mock pro
   assert.match(assistant,/KEY \+ "\." \+ mountedUid/);
   assert.match(assistant,/generation !== myGeneration/);
   assert.match(assistant,/role: "assistant", error: true, confirmed: false/);
-  assert.match(shell,/assistant\.js\?v=17/);
+  assert.match(shell,/assistant\.js\?v=18/);
   assert.match(transport,/httpsCallable\(services\.functions, "mimoAiHub"/);
   assert.match(assistant,/state\.threadId=response\.threadId/);
   assert.match(assistant,/data-ai="open-studio"/);
