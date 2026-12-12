@@ -104,9 +104,13 @@ export async function sendTeacherChatMessage({
 export function mimoHistoryErrorMessage(error) {
   const code=String(error?.code||"").replace(/^functions\//,"");
   const reason=String(error?.details?.reason||"");
+  if(reason==="THREAD_NOT_FOUND")return "This conversation is no longer available to this account.";
   if(code==="not-found")return "Saved-chat service is not available. The Firebase mimoAiHub function may not be deployed.";
   if(reason==="MEMORY_NOT_CONFIGURED")return "Saved-chat database is not connected to the AI Studio Cloud Function.";
-  if(reason==="THREAD_NOT_FOUND")return "This conversation is no longer available to this account.";
+  if(reason==="MEMORY_DB_PERMISSION_DENIED")return "Saved-chat database access is denied. An administrator needs to check the history-schema permissions.";
+  if(reason==="MEMORY_DB_AUTH_FAILED")return "Saved-chat database credentials were rejected. An administrator needs to check the server database secret.";
+  if(reason==="MEMORY_DB_SCHEMA_MISMATCH")return "Saved-chat database schema does not match the application. An administrator needs to check the migration.";
+  if(reason==="MEMORY_DB_UNAVAILABLE")return "Saved-chat database is temporarily unreachable. Retry loading history when the connection is restored.";
   if(reason==="EMAIL_UNVERIFIED")return "Verify your email address to use saved conversations.";
   if(reason==="ROLE_REQUIRED"||code==="permission-denied")
     return "Your account does not have permission to read teacher AI conversations.";
