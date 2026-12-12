@@ -228,20 +228,13 @@ async function runner(root, initial, session) {
       if(item && allowed.has(item.itemId) && !itemCache.has(item.itemId))seedItem(item);
   }
   function fetchItem(itemId) {
-    if (!itemCache.has(itemId))
-      itemCache.set(
-        itemId,
-        api("getAttemptQuestions", { attemptId, itemIds: [itemId] }).then(
-          (r) => {
-            ready.add(itemId);
-            return r.items[0];
-          },
-          (err) => {
-            itemCache.delete(itemId);
-            throw err;
-          },
-        ),
-      );
+    if (!itemCache.has(itemId)) {
+      // A missing foreground item gets priority. Reserve its immediate
+      // successor in the same call instead of making a second lookahead RPC.
+      const pos = a.order.indexOf(itemId);
+      const next = a.settings.allowBack && pos >= 0 ? a.order[pos + 1] : null;
+      fetchBatch([itemId, ...(next && !itemCache.has(next) ? [next] : [])]);
+    }
     return itemCache.get(itemId);
   }
   const ctx = { kind: "attempt", id: attemptId };
@@ -289,16 +282,22 @@ async function runner(root, initial, session) {
     });
   }
   function fetchBatch(ids) {
+    ids = [...new Set(ids)].filter(id => !itemCache.has(id));
+    if (!ids.length) return;
     const batch = api("getAttemptQuestions", { attemptId, itemIds: ids });
     batch.catch(() => {});
     for (const id of ids) {
       const p = batch.then((r) => {
         const item = r.items.find((i) => i.itemId === id);
         if (!item) throw new Error("Problem not returned.");
+        if (stopped || getSession().epoch !== epoch)
+          throw new Error("Quiz session changed.");
         ready.add(id);
         return item;
       });
-      p.catch(() => itemCache.delete(id));
+      p.catch(() => {
+        if (itemCache.get(id) === p) itemCache.delete(id);
+      });
       itemCache.set(id, p);
     }
   }
@@ -362,7 +361,7 @@ async function runner(root, initial, session) {
     const itemId = a.order[index];
     if (!ready.has(itemId)) question.innerHTML = loading("Loading problem…");
     const item = await fetchItem(itemId);
-    if (getSession().epoch !== epoch) return;
+    if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
     warmNearby().catch(() => {});
     if (!pending.has(itemId) && !answers.has(itemId))
       answers.set(itemId, item.answer);
@@ -456,6 +455,7 @@ async function runner(root, initial, session) {
         saveLabel(error.message || "Could not update star.", true),
       );
     await typeset(question);
+    if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
     grid();
     if (!pending.size)
       saveLabel(
