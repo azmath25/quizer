@@ -35,7 +35,7 @@ function cleanThread(row) {
     memoryTurnCount:Number(row.memory_turn_count||0),turnCount:Number(row.turn_count||0), pinned:row.pinned===true, archived:!!row.archived_at};
 }
 function cleanMessage(row) {
-  return {id:row.id, role:row.role, content:row.body, requestId:row.request_id,
+  return {id:row.id, capability:row.capability||"chat.general",revisionOf:row.revision_of||null,role:row.role, content:row.body, requestId:row.request_id,
     runId:row.mimo_run_id || null, createdAt:row.created_at,
     imageAssetId:row.image_asset_id||null,imageJobId:row.image_job_id||null};
 }
@@ -111,7 +111,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
       if(!meta.rowCount)throw new AiMemoryError("THREAD_NOT_FOUND");
       const data=await db.query(
         `SELECT * FROM (
-           SELECT id,role,body,request_id,mimo_run_id,image_asset_id,image_job_id,created_at
+           SELECT id,role,body,request_id,mimo_run_id,image_asset_id,image_job_id,capability,revision_of,created_at
            FROM quizer_ai.messages WHERE owner_uid=$1 AND thread_id=$2
              AND ($3::uuid IS NULL OR (created_at,id) <
                (SELECT created_at,id FROM quizer_ai.messages
@@ -125,7 +125,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
         hasMore};
     },
     async saveTurn({uid,threadId,requestId,message,reply,runId,
-      imageAssetId=null,imageJobId=null}) {
+      imageAssetId=null,imageJobId=null,capability="chat.general",revisionOf=null}) {
       owner(uid);
       const id = threadId ? identifier(threadId) : randomUUID();
       string(requestId,100);
@@ -151,11 +151,11 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
           throw new AiMemoryError("REQUEST_ID_CONFLICT");
         if (!prior.rowCount) {
           await client.query(
-            "INSERT INTO quizer_ai.messages(id,thread_id,owner_uid,request_id,role,body,image_asset_id,image_job_id) VALUES($1,$2,$3,$4,'user',$5,$6,$7)",
-            [randomUUID(),id,uid,requestId,input,imageAssetId,imageJobId]);
+            "INSERT INTO quizer_ai.messages(id,thread_id,owner_uid,request_id,role,body,image_asset_id,image_job_id,capability,revision_of,created_at) VALUES($1,$2,$3,$4,'user',$5,$6,$7,$8,$9,clock_timestamp())",
+            [randomUUID(),id,uid,requestId,input,imageAssetId,imageJobId,capability,revisionOf]);
           await client.query(
-            "INSERT INTO quizer_ai.messages(id,thread_id,owner_uid,request_id,role,body,mimo_run_id) VALUES($1,$2,$3,$4,'assistant',$5,$6)",
-            [randomUUID(),id,uid,requestId,output,runId ?? null]);
+            "INSERT INTO quizer_ai.messages(id,thread_id,owner_uid,request_id,role,body,mimo_run_id,capability,revision_of,created_at) VALUES($1,$2,$3,$4,'assistant',$5,$6,$7,$8,clock_timestamp())",
+            [randomUUID(),id,uid,requestId,output,runId ?? null,capability,revisionOf]);
         }
         await client.query(
           `UPDATE quizer_ai.threads SET updated_at=now(),

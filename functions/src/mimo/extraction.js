@@ -55,6 +55,9 @@ export function validateExtractionUpload(raw) {
   const {requestId,fileName,contentType,base64,pageNumber} = raw;
   const target=raw.target ?? "quiz";
   if (!["quiz","bank","chat"].includes(target)) fail("INVALID_FIELDS");
+  const costLimitUsd=raw.costLimitUsd??0.15;
+  if(!Number.isFinite(costLimitUsd)||costLimitUsd<0.03||costLimitUsd>0.50||
+    Math.abs(Math.round(costLimitUsd*100)-costLimitUsd*100)>1e-6)fail("INVALID_FIELDS");
   const imageAssetId=raw.imageAssetId??null;
   if(imageAssetId!==null&&
     (typeof imageAssetId!=="string"||!/^[a-zA-Z0-9_-]{1,128}$/.test(imageAssetId)||
@@ -74,7 +77,7 @@ export function validateExtractionUpload(raw) {
       bytes.toString("base64") !== base64 || !bytes.subarray(0,MIME[contentType].head.length)
         .equals(MIME[contentType].head)) fail("INVALID_FIELDS");
   if (contentType !== "application/pdf" && pageNumber !== 1) fail("INVALID_FIELDS");
-  return {requestId,fileName,contentType,bytes,pageNumber,digest:sha(bytes),target,imageAssetId};
+  return {requestId,fileName,contentType,bytes,pageNumber,digest:sha(bytes),costLimitUsd,target,imageAssetId};
 }
 function checkConfig(projectKey) {
   if (typeof projectKey !== "string" || projectKey.length < 24 ||
@@ -141,7 +144,8 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     async startDocument(job) {
       const body={artifact_id:job.artifactId,workflow_id:EXTRACTION_WORKFLOW.id,
         version:job.workflowVersion??1,page_start:job.pageStart,page_end:job.pageEndRequested||null,
-        instructions:"Extract only the visible PDF page. Retain printed question numbers and all diagram descriptions."};
+        ...(job.nativePageLimit?{per_page_usd:job.nativePageLimit,quality_retries:0}:{}),
+        instructions:"Extract only visible page content. Check LaTeX delimiters, braces and environments. Preserve mathematical meaning, values, numbering, option labels, printed answers, diagram descriptions and image references exactly. Flag uncertainty instead of inventing missing text."};
       const result=await call("/v1/document-jobs",{method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":"quizer-doc-"+job.jobId}});
       if(!UUID.test(result?.id)||!Array.isArray(result.pages))fail("MIMO_INVALID_RESPONSE");
@@ -169,9 +173,9 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     async ingest(id) {
       return call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/ingest",{method:"POST"});
     },
-    async start(input,uid,requestId,version=EXTRACTION_WORKFLOW.version) {
+    async start(input,uid,requestId,version=EXTRACTION_WORKFLOW.version,costLimitUsd=0.15) {
       const key="quizer-extract-"+sha(uid+":"+requestId);
-      const body={input,version,background:true,...(version>=3?{cost_limit_usd:0.30,cost_mode:"hard"}:{})};
+      const body={input,version,background:true,cost_limit_usd:costLimitUsd,cost_mode:"hard"};
       const run=await call("/v1/workflows/"+EXTRACTION_WORKFLOW.id+"/runs",{
         method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":key},
@@ -220,7 +224,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
         const prev=job.data();
         if (prev.uid !== uid || prev.digest !== file.digest ||
             prev.pageNumber !== file.pageNumber || prev.contentType !== file.contentType ||
-            (prev.target ?? "quiz") !== file.target ||
+            (prev.costLimitUsd??0.15)!==file.costLimitUsd || (prev.target ?? "quiz") !== file.target ||
             (prev.imageAssetId??null)!==file.imageAssetId)
           fail("REQUEST_ID_CONFLICT");
         existing=prev;
@@ -234,7 +238,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
           count>=EXTRACTION_WORKFLOW.perUtcDay) fail("RATE_LIMITED");
       tx.set(quotaRef,{day,count:count+1,recent:[...recent,time]});
       tx.create(jobRef,{uid,digest:file.digest,fileName:file.fileName,
-        contentType:file.contentType,pageNumber:file.pageNumber,budgetAuthority:"mimo",target:file.target,imageAssetId:file.imageAssetId,
+        contentType:file.contentType,pageNumber:file.pageNumber,costLimitUsd:file.costLimitUsd,budgetAuthority:"mimo",target:file.target,imageAssetId:file.imageAssetId,
         state:"accepted",createdAt:new Date(time).toISOString(),runId:null,
         source:null,error:null});
     });
@@ -257,7 +261,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
         :{kind:"mimo_image_artifact",artifact_id:artifact.id,
           text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
       await jobRef.update({source});
-      const run=await mimo.start(input,uid,file.requestId);
+      const run=await mimo.start(input,uid,file.requestId,1,file.costLimitUsd);
       await jobRef.update({state:"submitted",runId:run.id,source,error:null});
       return {jobId,state:"submitted",runId:run.id};
     } catch (error) {
@@ -283,7 +287,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     return {jobs:rows.map(item=>({
       jobId:item.id,state:item.state,fileName:item.fileName,displayName:item.displayName||null,archived:item.archived===true,removed:item.removed===true,
       pageNumber:item.pageNumber,createdAt:item.createdAt,
-      target:item.target??"quiz",budgetAuthority:"mimo",
+      target:item.target??"quiz",costLimitUsd:item.costLimitUsd??0.15,budgetAuthority:"mimo",
       imageAssetId:item.imageAssetId??null,
       runId:item.runId??null,error:item.error??null,
     }))};
@@ -362,6 +366,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     await db.runTransaction(async tx=>{
       const row=(await tx.get(ref)).data();
       if(!row||row.uid!==job.uid||row.runId!==job.runId)fail("JOB_NOT_READY");
+      if(!row.costLimitUsd||((row.priorRunIds?.length||0)+2)*Math.round(row.costLimitUsd*100)>100)fail("BUDGET_EXHAUSTED");
       tx.update(ref,{state:"accepted",runId:null,retryStartedAt:startedAt,retryRequestId:requestId,
         priorRunIds:[...(row.priorRunIds||[]),job.runId].slice(-50),error:null,budgetAuthority:"mimo"});
     });
@@ -369,7 +374,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       ?{kind:"mimo_pdf_artifact",artifact_id:job.source.source_artifact_id,mode:"vision_page",page_number:job.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
       :{kind:"mimo_image_artifact",artifact_id:job.source.source_artifact_id,text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
     try{
-      const run=await mimo.start(input,job.uid,requestId);
+      const run=await mimo.start(input,job.uid,requestId,1,job.costLimitUsd);
       await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.retryRequestId===requestId&&!row.runId)tx.update(ref,{state:"submitted",runId:run.id,error:null});});
       return {jobId:data.jobId,state:"submitted",runId:run.id};
     }catch(error){

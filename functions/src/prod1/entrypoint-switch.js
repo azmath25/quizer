@@ -83,7 +83,7 @@ export function createProd1EntrypointBridge({
       // Save cold-starts and database/secret use for unrelated Firebase
       // actions: dashboard, access, accounts and reporting stay legacy.
       // Hybrid actions never downgrade after an infrastructure failure.
-      if(!PROD1_ROUTED_ACTIONS.has(request?.action))
+      if(!PROD1_ROUTED_ACTIONS.has(request?.action)&&!(request?.action==="getQuizDraft"&&request.includeContent===true))
         return legacyDispatch(db,auth,request);
       return (await getRuntime()).dispatch(auth,request);
     },

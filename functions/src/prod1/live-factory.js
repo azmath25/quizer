@@ -147,6 +147,11 @@ export async function createProd1LiveRuntime({
           const data=await publication.publish(verifiedAuth,request);
           return prod1CallableResponse(data);
         }
+        if(request.action==="getQuizDraft"&&request.includeContent===true){
+          assert(Object.keys(request).every(k=>["action","apiVersion","quizId","includeContent","requestId"].includes(k)),
+            "INVALID_FIELDS","Invalid snapshot request.");
+          return prod1CallableResponse(await draftReader.snapshot({auth:verifiedAuth,quizId:request.quizId}));
+        }
         if(request.action==="getQuizDraftItems"){
           const data=await draftReader.getItems({
             auth:verifiedAuth,quizId:request.quizId,

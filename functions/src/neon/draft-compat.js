@@ -83,7 +83,19 @@ export function createQuizerDraftCompatibility({
     if(!Array.isArray(itemIds)||itemIds.length>20 ||
       new Set(itemIds).size!==itemIds.length)
       fail("INVALID_FIELDS","Request at most 20 distinct draft items.");
+    return readSlots(await context(auth,quizId),itemIds);
+  }
+  async function snapshot({auth,quizId}){
     const state=await context(auth,quizId);
+    const ids=state.draft.itemOrder;
+    if(!Array.isArray(ids)||ids.length>100||new Set(ids).size!==ids.length)
+      fail("INVALID_FIELDS","Snapshot requires up to 100 distinct items.");
+    const {items}=await readSlots(state,ids);
+    return {quizId,quiz:state.quiz,draft:state.draft,items:items.map(({content,grading,...slot})=>slot),
+      ...(Buffer.byteLength(JSON.stringify(items))<=4000000?{questions:items}:{})};
+  }
+  async function readSlots(state,itemIds){
+    const {quizId}=state;
     const slots=await loadSlots({
       actor:state.actor,quizId,itemIds:itemIds.map(id=>requireId(id))});
     if(!Array.isArray(slots)||slots.length!==itemIds.length||
@@ -96,7 +108,12 @@ export function createQuizerDraftCompatibility({
       for(const key of ["itemId","problemId","problemRevisionId"])requireId(slot[key],key);
     if(typeof resolveOrigins==="function"&&slots.length){
       const ids=[...new Set(slots.map(s=>s.problemId))];
-      const found=await resolveOrigins({actor:state.actor,problemIds:ids});
+      const found=[];
+      for(let i=0;i<ids.length;i+=50){
+        const group=await resolveOrigins({actor:state.actor,problemIds:ids.slice(i,i+50)});
+        if(!Array.isArray(group)||group.length!==Math.min(50,ids.length-i))fail("RESOURCE_UNAVAILABLE","Problem origin is not verified.");
+        found.push(...group);
+      }
       if(!Array.isArray(found)||found.length!==ids.length||
         found.some(origin=>!SOURCE_KINDS.has(origin)))
         fail("RESOURCE_UNAVAILABLE","Problem origin is not verified.");
@@ -112,8 +129,14 @@ export function createQuizerDraftCompatibility({
     if(pinned.length&&typeof neonReader.getProblemBatchForTeacher==="function"){
       let loaded;
       try{
-        loaded=await neonReader.getProblemBatchForTeacher({actor:state.actor,
-          pins:pinned.map(s=>({problemId:s.problemId,revisionId:s.problemRevisionId}))});
+        const rows=[];
+        for(let i=0;i<pinned.length;i+=50){
+          const group=await neonReader.getProblemBatchForTeacher({actor:state.actor,
+            pins:pinned.slice(i,i+50).map(s=>({problemId:s.problemId,revisionId:s.problemRevisionId}))});
+          if(!Array.isArray(group))fail("VERSION_CONFLICT","Invalid problem response.");
+          rows.push(...group);
+        }
+        loaded=rows;
       }catch(error){
         // An outage or malformed response is not authorization to fall back.
         if(error?.reason!=="RESOURCE_UNAVAILABLE")throw error;
@@ -167,5 +190,5 @@ export function createQuizerDraftCompatibility({
     const page=await getItems({auth,quizId,itemIds});
     return [...new Set(page.items.flatMap(x=>assetIds(x.content,x.grading)))];
   }
-  return Object.freeze({enabled:true,getItems,prepareUpserts,draftAssetIds});
+  return Object.freeze({enabled:true,getItems,snapshot,prepareUpserts,draftAssetIds});
 }

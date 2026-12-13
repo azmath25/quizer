@@ -105,7 +105,7 @@ export function createProd1DraftReader({
     }));
     if(!r||r.accountStatus==="disabled"||
        !["teacher","admin"].includes(r.role)||
-       (actor.role!=="admin"&&r.role!==actor.role)||
+       r.role!==actor.role||
        !q||q.lifecycle!=="active"||
        (q.ownerId!==actor.uid&&r.role!=="admin")||
        d?.version!==draftVersion)return false;
@@ -128,7 +128,7 @@ export function createProd1DraftReader({
     loadOwnedDraft,loadSlots,neonReader,
     readLegacySource,readRetainedSource,recheckDraft,
   });
-  return Object.freeze({enabled:true,getItems:reader.getItems,
+  return Object.freeze({enabled:true,getItems:reader.getItems,snapshot:reader.snapshot,
     draftAssetIds:reader.draftAssetIds,
     // Refuse unsafe new-slot preparation until the cross-store write path
     // has a separately tested Firestore slot allocation protocol.

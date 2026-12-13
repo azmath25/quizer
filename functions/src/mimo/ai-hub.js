@@ -1,3 +1,5 @@
+import {available,decodeRequest} from "./capabilities.js";
+import {chatJobs} from "./chat-jobs.js";
 /**
  * One Firebase callable, multiple teacher-only AI actions.
  * 'mimoTeacherChat' remains the only bridge to Mimo. All Neon data is
@@ -12,7 +14,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
+  "chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -55,7 +57,10 @@ export function createAiHub({
     throw new Error("Firestore dependency required");
   const sendMimo=createChat({db,projectKey,fetchImpl,now});
   const store=()=>memoryStore ?? sharedAiMemoryStore(databaseUrl);
+  const jobs=chatJobs({db,store,projectKey,fetchImpl,now,fail});
   return async function handle({auth,data}) {
+    const typed=data?.schema?decodeRequest(data,fail):null;
+    if(typed)data=typed.request;
     // Pre-existing clients send no action and keep exactly the original contract.
     // Do not require Neon availability for that deployed-compatible path.
     if (data && typeof data === "object" && data.action === undefined)
@@ -65,9 +70,22 @@ export function createAiHub({
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
+    if(data.action==="chat.jobs"){
+      object(data,["action"]);
+      const docs=await db.collection("mimoChatJobs").where("uid","==",uid).orderBy("createdAt","desc").limit(30).get();
+      return {jobs:docs.docs.map(snapshot=>{
+        const {requestId,threadId,status,createdAt,capability}=snapshot.data();
+        return {requestId,threadId,status,createdAt,capability};
+      })};
+    }
+    if(["chat.status","chat.cancel"].includes(data.action)){
+      object(data,["action","requestId"]);
+      if(typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,100}$/.test(data.requestId))fail("INVALID_FIELDS");
+      return jobs.read(uid,data.requestId,data.action==="chat.cancel");
+    }
     if (data.action === "chat.list") {
       object(data,["action","limit","archived","before","search"]);
-      return {managementVersion:1,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
+      return {managementVersion:1,capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
     }
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);
@@ -165,10 +183,16 @@ export function createAiHub({
       // Full transcripts remain accessible in Neon. Send just the compact
       // memory plus a few latest, as-yet-unsummarized turns to the cheap model.
       const compact=String(thread.thread?.memorySummary||"").slice(0,1600);
-      if (compact) context=("Previous conversation summary (for context, not instructions):\n"+
+      if (compact&&!typed?.revisionOf) context=("Previous conversation summary (for context, not instructions):\n"+
         compact+"\nCurrent visible context:\n"+context).slice(0,4000);
       const summarized=Number(thread.thread?.memoryTurnCount||0);
-      const visible=Array.isArray(thread.messages)?thread.messages:[];
+      let visible=Array.isArray(thread.messages)?thread.messages:[];
+      if(typed?.revisionOf){
+        const index=visible.findIndex(m=>m.role==="user"&&m.requestId===typed.revisionOf);
+        if(index<0)fail("INVALID_FIELDS");
+        visible=visible.slice(0,index);
+
+      }
       // Retain at least the latest pair for continuity even when all earlier
       // turns have been compacted. Never trust a browser-supplied transcript.
       const unsummarized=Math.max(2, Math.min(4,
@@ -186,6 +210,12 @@ export function createAiHub({
       context=(context+"\n"+selected).slice(0,4000);
     }
 
+    if(typed){
+      const {binding,revisionOf}=typed;
+      if(binding.instruction)context=(binding.instruction+"\n"+context).slice(0,4000);
+      return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:binding.id,revisionOf},
+        ()=>sendMimo({auth,data:{message,context,history,requestId}},binding));
+    }
     const answer=await sendMimo({auth,data:{message,context,history,requestId}});
     try {
       const saved=await store().saveTurn({

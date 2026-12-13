@@ -17,9 +17,9 @@
 <link rel="stylesheet" href="assets/css/polish.css?v=13">
 <script src="js/math-config.js" defer></script><script src="assets/mathjax.js" defer></script>
 
-<script type="module" src="js/pages/ai-studio.js?v=20261213-account-management"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261214-unified"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
-<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261213-account-management">
+<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261214-unified">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -84,6 +84,7 @@
           <button class="icon-btn mobile-only" type="button" data-act="sidebar" aria-label="Open saved conversations"><svg class="ico" aria-hidden="true"><use href="#ic-bars"/></svg></button>
           <button id="ai-tab-chat" class="studio-mode active" role="tab" type="button" aria-selected="true"><svg class="ico sm" aria-hidden="true"><use href="#ic-chat"/></svg> Chat</button>
           <button id="ai-tab-jobs" class="studio-mode" role="tab" type="button" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Documents <span id="ai-active-job-badge" hidden></span></button>
+          <button id="ai-tab-history" class="studio-mode" type="button" role="tab" aria-selected="false">Jobs</button>
           <span id="ai-route-name" hidden>New chat</span>
         </div>
         <div class="tools axiom-toolbar" hidden>
@@ -130,6 +131,7 @@
               </div>
               <button class="mini-btn" id="ai-return-chat" type="button" hidden>Back to chat</button>
             </header>
+            <section id="ai-job-history" aria-label="Execution history" hidden></section>
             <section id="ai-document-library" aria-label="Saved documents">
               <div class="ai-library-toolbar"><span class="ai-library-count" id="ai-library-count"></span><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
               <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs repair</button></div><div id="ai-library-list" aria-live="polite"></div>
@@ -140,8 +142,8 @@
                 
                 <section id="ai-local-source-preview" class="axiom-local-preview" aria-label="Local source inspection" hidden></section>
                 
-                <p class="ai-default-cost-note">Your quiz stays private until you publish it.</p>
-                <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> I authorize sending this source to Mimo for processing.</label>
+                <p class="ai-default-cost-note"><label>Destination <select id="ai-destination"><option value="quiz">Private quiz draft</option><option value="bank">Problem bank review</option></select></label></p>
+                <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> Send this source to Mimo for processing. New quizzes stay private until published.</label>
                 <div class="ai-upload-actions"><button id="ai-cancel-upload" class="ai-secondary" type="button">Cancel</button><button id="ai-start-job" class="ai-primary" type="submit">Create quiz</button></div>
               </form>
             </section>

@@ -44,6 +44,7 @@ function firestore(){
     }},
     runTransaction:async fn=>fn({
       get:async ref=>snapshot(ref.path),
+      update:(ref,value)=>docs.set(ref.path,{...docs.get(ref.path),...value}),
       set:(ref,value)=>docs.set(ref.path,value),
       create:(ref,value)=>{if(docs.has(ref.path))throw Error("duplicate");docs.set(ref.path,value);},
     }),

@@ -287,8 +287,19 @@ async function importPage(root) {
       root,
     );
   action(root, "#preview-source", parse);
+  const artifact=new URLSearchParams(location.search).get("artifact");
+  if(artifact&&/^[a-f0-9-]{36}$/.test(artifact)){
+    const key="quizer.artifact."+artifact;
+    try{
+      const row=JSON.parse(sessionStorage.getItem(key));
+      sessionStorage.removeItem(key);
+      if(row?.uid!==getSession().user.uid||Date.now()-row.at>600000||typeof row.source!=="string")throw Error();
+      input.value=row.source;
+      await parse();
+    }catch{status.textContent="Preview unavailable. Reopen the generated quiz in chat.";}
+  }
   const aiHandoff = sessionStorage.getItem("mathquiz.aiImport");
-  if (aiHandoff) {
+  if (aiHandoff&&!artifact) {
     sessionStorage.removeItem("mathquiz.aiImport");
     const h = JSON.parse(aiHandoff);
     input.value = h.source;
@@ -509,7 +520,10 @@ async function importPage(root) {
   });
 }
 async function edit(root, quizId) {
-  let data = await api("getQuizDraft", { quizId }),
+  let data = await api("getQuizDraft", { quizId, includeContent:true }).catch(error=>{
+    if(error.details?.reason!=="INVALID_FIELDS")throw error;
+    return api("getQuizDraft",{quizId});
+  }),
     draft = data.draft,
     quiz = data.quiz,
     slots = data.items.map((i) => ({ ...i })),
@@ -849,6 +863,7 @@ async function edit(root, quizId) {
       // Re-reading all draftItems here costs up to 500 document reads per save.
       // Retain the acknowledged local baseline; any concurrent editor remains
       // protected by the expectedDraftVersion / expectedVersion server fences.
+      if(gone.length||changed.length||finalRequest?.itemOrder)data.questions=null;
       const retainedIds = new Set(draft.itemOrder);
       data.items = data.items.filter((item) => retainedIds.has(item.itemId));
       data.draft = draft;
@@ -889,7 +904,9 @@ async function edit(root, quizId) {
         preview.innerHTML = empty("Add problems to see a preview");
       return;
     }
-    const result = await api("getQuizDraftItems", { quizId, itemIds: ids });
+    const local=data.questions?.slice(previewOffset,previewOffset+ids.length);
+    const result=local?.length===ids.length&&local.every((row,i)=>row.itemId===ids[i])
+      ?{items:local}:await api("getQuizDraftItems", { quizId, itemIds: ids });
     if (!preview.isConnected) return;
     // One authorized link lookup per page (batches of at most 20 IDs).
     // Aliases are local to each problem, so key the shared lookup by asset ID.
@@ -978,7 +995,7 @@ async function edit(root, quizId) {
     return true;
   }).then(published => { if (published === true && root.isConnected) go(`quiz-manage.html?id=${quizId}`); }));
   action(root, "#download-pdf", async () => {if(dirty)message(root,"PDF uses the last saved draft. Save first to include edits.","info");await openQuizPdf(quizId);});
-  action(root, "#refresh-preview", () => previewPage());
+  action(root, "#refresh-preview", () => {data.questions=null;return previewPage();});
   action(root, "#more-preview", () => previewPage(false));
   bindAccessibleTabs(root,"[data-editor-tab]",b=>{
     root.querySelector("#quiz-form .editor-grid").dataset.tab=b.dataset.editorTab;

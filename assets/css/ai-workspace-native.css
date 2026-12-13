@@ -215,3 +215,22 @@ body[data-page="ai"] #snip{display:none}
 .axiom-studio .thread-menu{flex:none;margin-left:auto}.axiom-studio .thread-menu summary{min-width:32px;text-align:center;padding:7px;font-size:20px;line-height:1}.axiom-studio .thread-menu .chat-actions{position:fixed;inset:auto;z-index:35;min-width:140px;max-width:200px}.axiom-studio .thread-menu .danger-text{color:var(--danger)}.axiom-studio #ai-archive-chats{justify-content:flex-start}.axiom-studio #ai-more-chats{width:100%}
 
 .axiom-studio .document-list-row{display:flex;align-items:center;border-bottom:1px solid var(--border);padding-right:8px}.axiom-studio .document-list-row:last-child{border-bottom:0}.axiom-studio .document-list-row .document-card{border:0;flex:1;min-width:0}.axiom-studio .document-list-row .thread-menu{margin-left:0}.axiom-studio .thread-menu .chat-actions{box-shadow:var(--shadow-lift)}
+
+.axiom-studio .ai-group{font-size:.78rem;color:var(--muted);margin:12px 8px 4px}
+.axiom-studio .ai-artifact{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:12px;border:1px solid var(--border);border-radius:12px}
+.axiom-studio .ai-artifact strong{flex-basis:100%}
+.axiom-studio .ai-history-job{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;text-align:left;gap:6px;width:100%;background:none;border:0;border-bottom:1px solid var(--border);padding:16px 10px}
+.axiom-studio .ai-history-job strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.axiom-studio .ai-history-job small{grid-row:2;color:var(--muted)}
+.axiom-studio .ai-history-job span{grid-column:2;grid-row:1/3;color:var(--brand)}
+.axiom-studio .ai-history-job:hover,.axiom-studio .mini-btn:hover{background:var(--brand-tint)}
+.axiom-studio #ai-choose-mode{width:auto;max-width:48%;margin-left:auto}
+.axiom-studio #compose-mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+body[data-page="ai"] #types{max-height:62dvh;overflow-y:auto}
+.axiom-studio #ai-choose-mode:not([hidden])+.send{margin-left:0}
+@media(max-width:560px){
+  .axiom-studio .composer-tools .compose-btn:not(.ai-mode-choice) span,.axiom-studio #compose-mode .ico{display:none}
+  .axiom-studio #ai-choose-mode{padding:6px;font-size:12px}
+  .axiom-studio .studio-mode-tabs{gap:2px}
+  .axiom-studio .studio-mode{padding-inline:7px}
+}

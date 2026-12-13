@@ -1,0 +1,72 @@
+import {createHash,randomUUID} from "node:crypto";
+import {createMimoClient} from "./client.js";
+import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
+import {typedResult} from "./capabilities.js";
+
+const hash=v=>createHash("sha256").update(v).digest("hex");
+export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
+  const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
+  const client=()=>createMimoClient({...MIMO_CHAT_CONFIG,projectKey,fetchImpl,timeoutMs:15000});
+  const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null});
+  async function start(turn,send){
+    const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify(turn));
+    const row={...turn,threadId:turn.threadId||randomUUID(),digest,status:"starting",createdAt:now(),nextAt:now()+150000};
+    const existing=await db.runTransaction(async tx=>{
+      const snap=await tx.get(doc);
+      if(!snap.exists){tx.create(doc,row);return null;}
+      if(snap.data().digest!==digest)fail("REQUEST_ID_CONFLICT");
+      return snap.data();
+    });
+    if(existing)return receipt(existing);
+    try{
+      const {runId}=await send();
+      await doc.update({runId,status:"running",nextAt:now()+10000});
+      return receipt({...row,runId,status:"running"});
+    }catch(error){
+      await doc.update({status:["INVALID_FIELDS","RATE_LIMITED","ROLE_REQUIRED"].includes(error.code)?"failed":"attention",message:null,nextAt:null});
+      throw error;
+    }
+  }
+  async function read(uid,requestId,stop=false){
+    const doc=ref(uid,requestId),row=(await doc.get()).data();
+    if(!row||row.uid!==uid||row.requestId!==requestId)fail("JOB_NOT_FOUND");
+    if(row.status==="starting"&&row.nextAt<=now()){
+      await db.runTransaction(async tx=>{
+        if((await tx.get(doc)).data()?.status==="starting")tx.update(doc,{status:"attention",nextAt:null,message:null});
+      });
+      return receipt((await doc.get()).data());
+    }
+    if(row.status!=="running")return receipt(row);
+    const run=await (stop?client().cancelRun({runId:row.runId}):client().getRun({runId:row.runId}));
+    if(run.runId!==row.runId)fail("MIMO_INVALID_RESPONSE");
+    if(run.status==="completed"&&stop)return read(uid,requestId);
+    const reply=run.output?.exports?.reply;
+    const status=run.status==="completed"?(typeof reply==="string"&&reply.trim()&&reply.length<=14000?"completed":"attention"):
+      ["cancelled","failed"].includes(run.status)?run.status:run.status==="waiting_for_review"?"attention":"running";
+    if(status==="running")return receipt(row);
+    if(status==="completed")await store().saveTurn({...row,reply});
+    await doc.update({status,nextAt:null,message:null,imageJobId:null,imageAssetId:null});
+    return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
+  }
+  async function sweep(){
+    const due=await db.collection("mimoChatJobs").where("nextAt","<=",now()).limit(10).get();
+    await Promise.all(due.docs.map(async doc=>{
+      const row=doc.data();
+      try{
+        const role=(await db.doc("roles/"+row.uid).get()).data();
+        if(!["teacher","admin"].includes(role?.role)||(role.accountStatus??"active")!=="active"){
+          await doc.ref.update({status:"blocked",message:null,nextAt:null});return;
+        }
+        await read(row.uid,row.requestId);
+      }catch{ /* No new paid runs. Rotate transient failures behind other work. */ }
+      await db.runTransaction(async tx=>{
+        const current=(await tx.get(doc.ref)).data();
+        if(current?.status==="running"){
+          const expired=now()-current.createdAt>86400000;
+          tx.update(doc.ref,expired?{status:"attention",message:null,nextAt:null}:{nextAt:now()+60000});
+        }
+      });
+    }));
+  }
+  return {start,read,sweep};
+}

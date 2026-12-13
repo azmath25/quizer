@@ -1,3 +1,7 @@
+import {chatJobs} from "./mimo/chat-jobs.js";
+import {sweepDrafts} from "./mimo/private-draft.js";
+import {getAuth} from "firebase-admin/auth";
+import {bucket} from "./api/assets.js";
 import {compileAdminDocument,compileQuizPdf} from "./mimo/compiler-bridge.js";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -235,7 +239,7 @@ export const mimoExtractList=onCall({
 /** Whole-document background jobs; all interactive actions enforce owner role. */
 async function batchAction(action,request) {
   try {
-    const service=createBatchService({db,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
+    const service=createBatchService({db,autoDraft:prod1.enabled,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
     return await service[action]({auth:request.auth,data:request.data});
   }catch(error) {
     if(error instanceof ExtractionError)
@@ -277,8 +281,10 @@ export const mimoBatchSweep=onSchedule({
   timeoutSeconds:120,maxInstances:1,secrets:extractionSecrets,
 },async()=>{
   try {
-    await createBatchService({db,projectKey:QUIZER_MIMO_PROJECT_KEY.value()})
-      .sweep(6);
+    const batch=createBatchService({db,autoDraft:prod1.enabled,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
+    await Promise.all([batch.sweep(6),...(prod1.enabled?[sweepDrafts({
+      db,batch,dispatch:prod1.dispatch,account:uid=>getAuth().getUser(uid),storage:bucket(),
+    })]:[])]);
   }catch(error) {
     // Do not log database documents, provider URLs, credentials or exception messages.
     const raw=error?.code;
@@ -340,6 +346,8 @@ export const mimoAiMemorySweep=onSchedule({
       store:sharedAiMemoryStore(NEON_URL.value()),
       projectKey:QUIZER_MIMO_PROJECT_KEY.value(),
     });
+    await chatJobs({db,store:()=>sharedAiMemoryStore(NEON_URL.value()),
+      projectKey:QUIZER_MIMO_PROJECT_KEY.value(),fail:code=>{throw Error(code);}}).sweep();
     const result=await compact();
     if(result.attention)console.warn("ai_memory_sweep_attention");
   }catch {
@@ -349,4 +357,4 @@ export const mimoAiMemorySweep=onSchedule({
 
 export const mimoCompileDocument=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,serviceAccount:"476816329871-compute@developer.gserviceaccount.com",enforceAppCheck:ENFORCE_APP_CHECK},request=>compileAdminDocument(db,request));
 
-export const mimoQuizPdf=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,serviceAccount:"476816329871-compute@developer.gserviceaccount.com",enforceAppCheck:ENFORCE_APP_CHECK},request=>compileQuizPdf(db,request));
+export const mimoQuizPdf=onCall({region:REGION,secrets:PROD1_BOUND_SECRETS,memory:"512MiB",timeoutSeconds:120,maxInstances:2,serviceAccount:"476816329871-compute@developer.gserviceaccount.com",enforceAppCheck:ENFORCE_APP_CHECK},request=>compileQuizPdf(db,request,prod1.dispatch,bucket));

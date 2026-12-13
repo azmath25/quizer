@@ -99,7 +99,7 @@ function upstream(requests=[]){
   };
 }
 const service=(db=firestore(),fetchImpl=upstream(),now=()=>Date.parse("2026-11-07T09:00:00Z"))=>
-  createBatchService({db,projectKey:secret,fetchImpl,now});
+  createBatchService({db,projectKey:secret,fetchImpl,now,legacyPages:true});
 
 test("one PDF upload creates durable whole-document parent and owner-scoped history",async()=>{
   const calls=[],db=firestore(),app=service(db,upstream(calls));
@@ -280,7 +280,7 @@ test("P1 diagram-bearing PDF yields authenticated compiled PNG preview without r
   const base=upstream(requests);
   const png=Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0,0,0,0,0]);
   const transport=async(url,options)=>{
-    if(url.endsWith("/artifacts/compile_png")){
+    if(url.endsWith("/artifacts/compile_png?index=0")){
       return new Response(png,{status:200,headers:{"content-type":"image/png"}});
     }
     const response=await base(url,options);
@@ -688,9 +688,9 @@ test("T1: PNG retrieval uses authenticated Mimo GET and never makes a new run",a
   const db=firestore(),calls=[],fallback=upstream(calls);
   const png=Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0,0,0,0,0]);
   const fetchImpl=async(url,opts)=>{
-    if(url.endsWith("/artifacts/compile_png")){
+    if(url.endsWith("/artifacts/compile_png?index=0")){
       calls.push({url,options:opts});
-      assert.match(url,/\/v1\/runs\/[a-f0-9-]{36}\/artifacts\/compile_png$/);
+      assert.match(url,/\/v1\/runs\/[a-f0-9-]{36}\/artifacts\/compile_png\?index=0$/);
       assert.equal(opts.method,"GET");
       assert.equal(opts.headers.Accept,"image/png");
       assert.equal(opts.headers.Authorization,"Bearer "+secret);
@@ -723,7 +723,7 @@ test("T1: malformed Mimo media type and invalid PNG are rejected without replay"
   for(const invalid of ["content-type","magic"]){
     const db=firestore(),calls=[],fallback=upstream(calls);
     const fetchImpl=async(url,opts)=>{
-      if(url.endsWith("/artifacts/compile_png")){
+      if(url.endsWith("/artifacts/compile_png?index=0")){
         calls.push({url,options:opts});
         return new Response(invalid==="magic"?Buffer.from("not png"):
           Buffer.from([137,80,78,71,13,10,26,10]),{

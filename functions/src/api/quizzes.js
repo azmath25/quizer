@@ -233,7 +233,7 @@ define(
     return c.list("quizzes", filters, r, order, direction);
   },
 );
-define("getQuizDraft", "teacher", ["quizId"], async (c, r) => {
+define("getQuizDraft", "teacher", ["quizId","includeContent"], async (c, r) => {
   const quiz = await getOwnedQuiz(c, r.quizId);
   const [draft,items] = await Promise.all([
     c.get(`quizzes/${r.quizId}/drafts/current`),

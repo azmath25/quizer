@@ -1,3 +1,4 @@
+import {assembleQuiz} from "./saved-quiz.js";
 import {HttpsError} from "firebase-functions/v2/https";
 import {authorizeExtractionRole} from "./extraction.js";
 import {makeQuizPdfSource} from "./quiz-pdf-source.js";
@@ -36,8 +37,12 @@ export async function compileAdminDocument(db,{auth,data}){
 }
 
 // Teacher-only structured quiz export: raw arbitrary TeX remains admin-only.
-export async function compileQuizPdf(db,{auth,data}){
+export async function compileQuizPdf(db,{auth,data},dispatch,bucket){
   try{await authorizeExtractionRole(db,auth);}catch{throw new HttpsError("permission-denied","Verified teacher access required.");}
+  if(data?.quizId!==undefined){
+    try{data=await assembleQuiz(data,{auth,dispatch,db,bucket});}
+    catch{throw new HttpsError("failed-precondition","Saved quiz or diagram unavailable. Reopen the latest draft.");}
+  }
   let doc;
   try{doc=makeQuizPdfSource(data);}catch(error){throw new HttpsError("invalid-argument",error.message);}
   return compileTrustedDocument(db,{auth,kind:"pdf",source:doc.source,engine:"xelatex",dpi:160,images:doc.images});

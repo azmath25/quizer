@@ -19,7 +19,7 @@ export class MimoTransportError extends Error {
   }
 }
 
-function config({ origin, projectKey, workflowId, version }) {
+function config({ origin, projectKey, workflowId, version, costLimitUsd }) {
   let url;
   try { url = new URL(origin); } catch { throw new MimoTransportError('MIMO_NOT_CONFIGURED'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
@@ -29,10 +29,11 @@ function config({ origin, projectKey, workflowId, version }) {
   }
   if (typeof projectKey !== 'string' || projectKey.length < 24 || /[\r\n]/.test(projectKey) ||
       !SAFE_ID.test(workflowId) ||
-      (version != null && (!Number.isSafeInteger(version) || version <= 0))) {
+      (version != null && (!Number.isSafeInteger(version) || version <= 0)) ||
+      !Number.isFinite(costLimitUsd) || costLimitUsd < 0 || costLimitUsd > 1) {
     throw new MimoTransportError('MIMO_NOT_CONFIGURED');
   }
-  return { origin: url.origin, projectKey, workflowId, version };
+  return { origin: url.origin, projectKey, workflowId, version, costLimitUsd };
 }
 
 async function limitedJson(response) {
@@ -60,10 +61,10 @@ async function limitedJson(response) {
 }
 
 export function createMimoClient({
-  origin, projectKey, workflowId, version = null,
+  origin, projectKey, workflowId, version = null, costLimitUsd = 0.10,
   fetchImpl = globalThis.fetch, timeoutMs = 25000,
 } = {}) {
-  const cfg = config({ origin, projectKey, workflowId, version });
+  const cfg = config({ origin, projectKey, workflowId, version, costLimitUsd });
   if (typeof fetchImpl !== 'function' || !Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 110000)
     throw new MimoTransportError('MIMO_NOT_CONFIGURED');
 
@@ -111,11 +112,16 @@ export function createMimoClient({
       }
       const digest = createHash('sha256').update(JSON.stringify([uid, requestId])).digest('hex');
       return request('POST', `/v1/workflows/${encodeURIComponent(cfg.workflowId)}/runs`, {
-        body: { input, version: cfg.version, background },
+        body: { input, version: cfg.version, background,
+                cost_limit_usd: cfg.costLimitUsd, cost_mode: 'hard' },
         idempotencyKey: `quizer-${digest}`,
       });
     },
     /** Caller must verify runId belongs to this Firebase user before invoking. */
+    cancelRun({runId}) {
+      if(typeof runId!=='string'||!RUN_ID.test(runId)) throw new MimoTransportError('MIMO_INVALID_INPUT');
+      return request('POST','/v1/runs/'+runId+'/cancel');
+    },
     getRun({ runId }) {
       if (typeof runId !== 'string' || !RUN_ID.test(runId))
         throw new MimoTransportError('MIMO_INVALID_INPUT');

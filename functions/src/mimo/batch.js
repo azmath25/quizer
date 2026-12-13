@@ -50,7 +50,9 @@ function validateBatch(data){
   ].includes(k)))fail("INVALID_FIELDS");
   const target=data.target??"quiz";
   if(!["quiz","bank"].includes(target))fail("INVALID_FIELDS");
-  // Legacy monetary fields are accepted but never used to admit AI work.
+  const totalUsd=data.totalUsd??1,perPageUsd=data.perPageUsd??0.30;
+  if(!money(totalUsd)||!money(perPageUsd)||totalUsd>1||perPageUsd<0.03||
+     perPageUsd>0.50||perPageUsd>totalUsd)fail("INVALID_FIELDS");
   const start=data.pageStart??1,end=data.pageEnd??0;
   if(!Number.isInteger(start)||start<1||start>100||
     !Number.isInteger(end)||end<0||end>100||(end!==0&&end<start))
@@ -61,7 +63,7 @@ function validateBatch(data){
   });
   if(file.contentType!=="application/pdf"&&(start!==1||![0,1].includes(end)))
     fail("INVALID_FIELDS");
-  return {...file,target,start,end};
+  return {...file,target,start,end,totalUsd,perPageUsd};
 }
 
 // A v2 manifest links each independently compiled PNG to a single question
@@ -98,7 +100,7 @@ const sourceInput=(job,n)=>job.contentType==="application/pdf"
     text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
 
 export function createBatchService({
-  db,projectKey,fetchImpl=globalThis.fetch,now=()=>Date.now(),
+  db,projectKey,fetchImpl=globalThis.fetch,now=()=>Date.now(),legacyPages=false,autoDraft=false,
 }={}){
   if(!db?.doc||!db?.runTransaction||!db?.collection)
     throw Error("Firestore database required");
@@ -120,6 +122,8 @@ export function createBatchService({
         existing=job.data();
         if(existing.uid!==uid||existing.digest!==file.digest||
            existing.target!==file.target||
+           (existing.totalUsd!=null&&existing.totalUsd!==file.totalUsd)||
+           (existing.perPageUsd!=null&&existing.perPageUsd!==file.perPageUsd)||
            existing.pageStart!==file.start||existing.pageEndRequested!==file.end)
           fail("REQUEST_ID_CONFLICT");
         return;
@@ -133,7 +137,8 @@ export function createBatchService({
       tx.create(ref,{
         jobId,uid,requestId:file.requestId,digest:file.digest,
         fileName:file.fileName,contentType:file.contentType,
-        workflowVersion:3,target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
+        workflowVersion:legacyPages?1:3,totalUsd:file.totalUsd,perPageUsd:file.perPageUsd,reservedUsd:0,
+        autoDraft:autoDraft&&file.target==="quiz",target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
         needsAttentionPolling:false,
@@ -144,13 +149,19 @@ export function createBatchService({
     // instead of repeating a potentially billable operation.
     const mimo=transport();
     try{
-      const native=file.contentType==="application/pdf"&&await mimo.supportsDocuments();
-      if(file.contentType==="application/pdf"&&!native)fail("MIMO_UPSTREAM_UNAVAILABLE");
+      const native=!legacyPages&&file.contentType==="application/pdf"&&await mimo.supportsDocuments();
+      if(!legacyPages&&file.contentType==="application/pdf"&&!native)fail("MIMO_UPSTREAM_UNAVAILABLE");
       const artifact=await mimo.upload(file);
       if(native){
         // Persist the complete deterministic intent before sending. Recovery
         // uses the same parent idempotency key, never the legacy page loop.
-        const patch={artifactId:artifact.id,orchestrator:"mimo",state:"running",error:null,updatedAt:time()};
+        const total=(await mimo.ingest(artifact.id)).page_count;
+        const count=(file.end||total)-file.start+1;
+        if(!Number.isInteger(total)||total<1||total>100||count<1||file.end>total)fail("INVALID_PAGE_NUMBER");
+        // Mimo caps each run and allows at most five revisions per page.
+        // Round down in microdollars so even a retry of every page stays in budget.
+        const nativePageLimit=Math.min(file.perPageUsd,Math.floor(file.totalUsd*1e6/(5*count))/1e6);
+        const patch={nativePageLimit,artifactId:artifact.id,orchestrator:"mimo",state:"running",error:null,updatedAt:time()};
         await ref.update(patch);
         const saved={...(await ref.get()).data(),...patch};
         try{await syncNative(saved);}catch{/* Durable intent will be reconciled by the next sweep. */}
@@ -198,6 +209,8 @@ export function createBatchService({
       documentPages:job.documentPages||0,pageCount:job.pages?.length||0,
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
+      totalUsd:job.totalUsd??null,reservedUsd:job.reservedUsd??0,perPageUsd:job.nativePageLimit??job.perPageUsd??null,
+      autoDraft:job.autoDraft===true,draftStatus:job.draftStatus||null,quizId:job.quizId||null,importJobId:job.importJobId||null,
       budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",
       pages:(job.pages||[]).map(p=>({
         number:p.number,state:p.state,runId:p.runId||null,attempt:p.attempt||1,
@@ -223,7 +236,7 @@ export function createBatchService({
     const limit=data?.limit??20;
     if(!Number.isInteger(limit)||limit<1||limit>30)fail("INVALID_FIELDS");
     const found=await db.collection("mimoBatchJobs")
-      .where("uid","==",uid).limit(30).get();
+      .where("uid","==",uid).orderBy("createdAt","desc").limit(30).get();
     return {jobs:found.docs.map(x=>summarize(x.data()))
       .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
       .slice(0,limit).map(({pages,...rest})=>rest)};
@@ -428,6 +441,7 @@ export function createBatchService({
     let selected=null;
     const ref=parentRef(jobId);
     await db.runTransaction(async tx=>{
+      selected=null;
       const snap=await tx.get(ref);
       if(!snap.exists||snap.data().state!=="running")return;
       const job=snap.data(),pages=job.pages||[];
@@ -435,11 +449,14 @@ export function createBatchService({
       if(active>=MAX_ACTIVE_PAGES_PER_DOCUMENT)return;
       const next=pages.findIndex(p=>p.state==="queued");
       if(next<0)return;
-      // Spending admission happens exclusively in Mimo before provider calls.
+      const reservedUsd=Math.round(((job.reservedUsd||0)+(job.perPageUsd??0.30))*100)/100;
+      if(reservedUsd>Math.min(job.totalUsd??1,1)){
+        tx.update(ref,{state:"budget_exhausted",updatedAt:time()});return;
+      }
       const page={...pages[next],state:"claiming",
         claimId:randomUUID(),claimedAt:time()};
       const changed=pages.slice();changed[next]=page;
-      tx.update(ref,{pages:changed,budgetAuthority:"mimo",updatedAt:time()});
+      tx.update(ref,{pages:changed,reservedUsd,budgetAuthority:"mimo",updatedAt:time()});
       selected={job:{...job,pages:changed},page};
     });
     return selected;
@@ -461,7 +478,7 @@ export function createBatchService({
       // Budget exhaustion/attention stops NEW paid calls, but must not
       // conceal in-flight submissions or their independently saved results.
       const nextState=complete?"ready_review":job.state==="budget_exhausted"?"budget_exhausted":hasAttention?"attention":"running";
-      tx.update(ref,{pages:changed,state:nextState,
+      tx.update(ref,{pages:changed,state:nextState,...(complete&&job.autoDraft&&!job.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),
         needsAttentionPolling:nextState!=="running"&&changed.some(p=>p.state==="submitted"),
         updatedAt:time(),...jobPatch});
       updated=true;
@@ -473,7 +490,7 @@ export function createBatchService({
     try{
       const mimo=transport();
       const run=await mimo.start(sourceInput(job,page.number),
-        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48),job.workflowVersion??1);
+        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48),job.workflowVersion??1,job.perPageUsd??0.30);
       await mark(jobId,page.number,{state:"claiming",claimId:page.claimId},
         {state:"submitted",runId:run.id,stage:"processor",stageStatus:"queued",error:null});
     }catch(error){
@@ -598,7 +615,7 @@ export function createBatchService({
       const all=pages.every(p=>p.state==="completed");
       const active=pages.some(p=>["submitted","queued"].includes(p.state));
       tx.update(ref,{mimoDocumentId:remote.id,documentPages:remote.document_pages,pages,
-        state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",
+        ...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",
         error:null,updatedAt:time()});
     });
     // Retrieve only newly completed page output. Existing review rows are
@@ -629,7 +646,7 @@ export function createBatchService({
             stage:"output",stageStatus:"completed",error:null,retryAt:null};
         }
         const all=next.every(p=>p.state==="completed"),active=next.some(p=>["submitted","queued"].includes(p.state));
-        tx.update(ref,{pages:next,state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",updatedAt:time()});
+        tx.update(ref,{pages:next,...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",updatedAt:time()});
       });
     }
   }

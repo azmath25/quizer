@@ -27,19 +27,22 @@ export async function openQuizPdf(quizId){
   fallback.onclick=()=>{if(current())window.print();};
   sheet.focus();
   try{
-    const {draft}=await api("getQuizDraft",{quizId});
+    const {draft,questions:saved}=await api("getQuizDraft",{quizId,includeContent:true}).catch(error=>{
+      if(error.details?.reason!=="INVALID_FIELDS")throw error;
+      return api("getQuizDraft",{quizId});
+    });
     if(!current())return;
     const ids=draft.itemOrder;
     if(!ids.length)throw Error("Add problems to the saved draft first.");
     const heading=document.createElement("h1");heading.textContent=draft.title||"Quiz";content.append(heading);
-    const rows=[];
-    for(let i=0;i<ids.length;i+=40){
+    const rows=saved||[];
+    for(let i=0;!saved&&i<ids.length;i+=40){
       const pages=[];for(let j=i;j<Math.min(i+40,ids.length);j+=20)pages.push(api("getQuizDraftItems",{quizId,itemIds:ids.slice(j,j+20)}));
       for(const page of await Promise.all(pages))rows.push(...page.items);
       if(!current())return;
       state.textContent="Loaded "+rows.length+" / "+ids.length+" problems";
     }
-    const fresh=await api("getQuizDraft",{quizId});
+    const fresh=saved?{draft}:await api("getQuizDraft",{quizId});
     if(!current())return;
     if(fresh.draft.version!==draft.version||rows.length!==ids.length||rows.some((row,i)=>row.itemId!==ids[i]))throw Error("Draft changed while preparing the PDF. Close and reopen.");
     const bindings={};for(const row of rows)for(const id of Object.values(row.content.questionAssetBindings||{}))bindings[id]=id;
@@ -60,28 +63,10 @@ export async function openQuizPdf(quizId){
       downloading=true;print.disabled=true;fallback.hidden=true;
       try{
         state.textContent="Preparing PDF…";
-        const imageNames={},encodedImages={};let bytes=0,index=0;
-        for(const id of Object.keys(bindings)){
-          if(!current())return;
-          const response=await fetch(urls[id],{credentials:"omit"});
-          if(!response.ok)throw Error("A diagram could not be downloaded.");
-          const raw=new Uint8Array(await response.arrayBuffer());
-          if(raw.length>4000000||(bytes+=raw.length)>8500000)throw Error("Diagrams exceed direct PDF size limit.");
-          const png=[137,80,78,71,13,10,26,10].every((v,i)=>raw[i]===v);
-          const jpg=raw[0]===255&&raw[1]===216&&raw[2]===255;
-          if(!png&&!jpg)throw Error("Unsupported diagram format.");
-          const name="image-"+(++index)+(png?".png":".jpg");
-          let text="";for(let i=0;i<raw.length;i+=32768)text+=String.fromCharCode(...raw.subarray(i,i+32768));
-          encodedImages[name]=btoa(text);imageNames[id]=name;
-        }
-        if(!current())return;
         const services=await getFirebaseServices();
+        if(!current())return;
         const call=services.functionsSDK.httpsCallable(services.functions,"mimoQuizPdf",{timeout:115000});
-        const data=(await call({title:draft.title||"Quiz",questions:rows.map(row=>({
-          statement:row.content.statementLatex,options:(row.content.options||[]).map(o=>o.textLatex),
-          points:row.points??row.content.defaultPoints??0,
-          bindings:Object.fromEntries(Object.entries(row.content.questionAssetBindings||{}).map(([alias,id])=>[alias,imageNames[id]])),
-        })),images:encodedImages})).data;
+        const data=(await call({quizId,draftVersion:draft.version})).data;
         if(!current())return;
         if(data?.contentType!=="application/pdf"||typeof data.base64!=="string"||data.base64.length>22000000)throw Error("Invalid PDF response.");
         const decoded=atob(data.base64);if(!decoded.startsWith("%PDF-"))throw Error("Invalid PDF response.");

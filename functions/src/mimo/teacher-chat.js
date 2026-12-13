@@ -11,6 +11,7 @@ export const MIMO_CHAT_CONFIG = Object.freeze({
   origin: "https://mimo-execution-993130348924.europe-west1.run.app",
   workflowId: "c_mw4j0tz4_mpyp7v",
   version: 1,
+  costLimitUsd: 0.05,
 });
 const REQUEST_ID = /^[a-zA-Z0-9_-]{16,100}$/;
 const MAX_PER_MINUTE = 4;
@@ -73,14 +74,14 @@ export function createTeacherChat({
 } = {}) {
   if (!db?.doc || typeof db.runTransaction !== "function")
     throw new Error("Firestore dependency required");
-  return async function teacherChat({auth, data}) {
+  return async function teacherChat({auth, data},binding=null) {
     // Input and config preflight never touch remote APIs.
     const body = validatePayload(data);
     if (typeof auth?.uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(auth.uid))
       fail("AUTH_REQUIRED");
     if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
     const client = createMimoClient({
-      ...MIMO_CHAT_CONFIG, projectKey, fetchImpl, timeoutMs: 95000,
+      ...MIMO_CHAT_CONFIG, ...(binding?{workflowId:binding.workflowId,version:binding.version,costLimitUsd:binding.costLimitUsd}:{}),projectKey, fetchImpl, timeoutMs: 95000,
     });
     const roleDoc = await db.doc("roles/" + auth.uid).get();
     const uid = authorize(auth, roleDoc.exists ? roleDoc.data() : null);
@@ -111,8 +112,9 @@ export function createTeacherChat({
     });
     try {
       const result = await client.start({
-        uid, requestId: body.requestId, input: body.input, background: false,
+        uid, requestId: body.requestId, input: body.input, background: binding?.execution==="background",
       });
+      if(binding?.execution==="background")return {runId:result.runId};
       return {reply: requireReply(result), runId: result.runId};
     } catch (error) {
       if (error instanceof TeacherChatError) throw error;
