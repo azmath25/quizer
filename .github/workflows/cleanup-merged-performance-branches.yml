@@ -1,0 +1,40 @@
+name: Delete merged performance branches (one-time)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-merged-performance-branches.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: quizer-merged-branch-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact heads and ancestry, then delete
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main ai
+          check_branch() {
+            local branch="$1" expected="$2" ref="refs/heads/$1" actual
+            actual="$(git ls-remote --heads origin "$ref" | cut -f1)"
+            if [[ -z "$actual" ]]; then
+              echo "$branch already absent"
+              return
+            fi
+            [[ "$actual" == "$expected" ]] || { echo "Refusing: $branch changed"; return 1; }
+            git cat-file -e "$actual^{commit}"
+            git merge-base --is-ancestor "$actual" origin/main
+            git merge-base --is-ancestor "$actual" origin/ai
+            git push --force-with-lease="$ref:$expected" origin ":$ref"
+          }
+          check_branch performance/critical-path-v2 391525ba47160038bb6eed56c1e3ef7e55c3ccf0
+          check_branch feature/performance-architecture-20261212 3a7d71929aceef09fd93999207da6c698cc8bccb
