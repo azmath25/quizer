@@ -109,12 +109,12 @@ async function boundedResponse(response, limit, binary = false) {
 }
 export function createExtractionTransport(projectKey, fetchImpl) {
   checkConfig(projectKey);
-  async function call(path, {method="GET",body,binary=false,header={},limit=MAX_JSON}={}) {
+  async function call(path, {method="GET",body,binary=false,header={},limit=MAX_JSON,timeout=null}={}) {
     let response;
     try {
       response=await fetchImpl(EXTRACTION_WORKFLOW.origin + path, {
         method,headers:{Authorization:"Bearer "+projectKey,Accept:binary?"image/png":"application/json",...header},
-        ...(body===undefined?{}:{body}),redirect:"error",signal:AbortSignal.timeout(method==="POST"?30000:20000),
+        ...(body===undefined?{}:{body}),redirect:"error",signal:AbortSignal.timeout(timeout??(method==="POST"?30000:20000)),
       });
     } catch { fail("MIMO_OUTCOME_UNKNOWN"); }
     if ([401,403].includes(response.status)) fail("MIMO_PROJECT_NOT_AUTHORIZED");
@@ -156,12 +156,16 @@ export function createExtractionTransport(projectKey, fetchImpl) {
       return call("/v1/document-jobs/"+encodeURIComponent(id)+"/pages/"+n+"/retry",
         {method:"POST",body:JSON.stringify({expected_revision:revision}),header:{"Content-Type":"application/json"}});
     },
+    async retryFigure(id,alias) {
+      if(!UUID.test(id)||typeof alias!=="string"||!/^fig-q[1-9]\d{0,2}-[1-9]\d?\.png$/.test(alias))fail("INVALID_FIELDS");
+      return call("/v1/runs/"+encodeURIComponent(id)+"/figures/"+encodeURIComponent(alias)+"/retry-figure",{method:"POST",timeout:90000});
+    },
     async ingest(id) {
       return call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/ingest",{method:"POST"});
     },
     async start(input,uid,requestId,version=EXTRACTION_WORKFLOW.version) {
       const key="quizer-extract-"+sha(uid+":"+requestId);
-      const body={input,version,background:true};
+      const body={input,version,background:true,...(version>=3?{cost_limit_usd:0.30,cost_mode:"hard"}:{})};
       const run=await call("/v1/workflows/"+EXTRACTION_WORKFLOW.id+"/runs",{
         method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":key},

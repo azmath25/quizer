@@ -268,6 +268,7 @@ export const mimoBatchRetryPage=batchCallable("retryPage");
 export const mimoBatchResumeBudget=batchCallable("resumeBudget");
 export const mimoBatchGetPage=batchCallable("getPage");
 export const mimoBatchImage=batchCallable("image");
+export const mimoBatchRetryFigure=batchCallable("retryFigure");
 export const mimoBatchReviewPage=batchCallable("reviewPage");
 export const mimoBatchPrepared=batchCallable("prepared","512MiB");
 export const mimoBatchSweep=onSchedule({

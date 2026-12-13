@@ -133,7 +133,7 @@ export function createBatchService({
       tx.create(ref,{
         jobId,uid,requestId:file.requestId,digest:file.digest,
         fileName:file.fileName,contentType:file.contentType,
-        workflowVersion:2,target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
+        workflowVersion:3,target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
         needsAttentionPolling:false,
@@ -145,6 +145,7 @@ export function createBatchService({
     const mimo=transport();
     try{
       const native=file.contentType==="application/pdf"&&await mimo.supportsDocuments();
+      if(file.contentType==="application/pdf"&&!native)fail("MIMO_UPSTREAM_UNAVAILABLE");
       const artifact=await mimo.upload(file);
       if(native){
         // Persist the complete deterministic intent before sending. Recovery
@@ -289,6 +290,35 @@ export function createBatchService({
   }
 
 
+  async function retryFigure({auth,data}){
+    if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber","alias"].includes(k))||
+      !Number.isInteger(data.pageNumber)||typeof data.alias!=="string"||!/^fig-q[1-9]\d{0,2}-[1-9]\d?\.png$/.test(data.alias))fail("INVALID_FIELDS");
+    const {job,ref}=await owned(auth,data.jobId);
+    const p=job.pages?.find(x=>x.number===data.pageNumber);
+    if(!p||p.state!=="completed"||!p.runId)fail("JOB_NOT_READY");
+    const record=recordRef(job.jobId,p.number),old=await record.get();
+    if(!old.exists||old.data().uid!==job.uid||!old.data().figures?.some(x=>x.alias===data.alias))fail("JOB_NOT_READY");
+    const mimo=transport();
+    let result;
+    try{result=await mimo.retryFigure(p.runId,data.alias);}catch(error){
+      const existing=await mimo.run(p.runId);
+      if(figureManifest(existing,old.data().page)?.find(x=>x.alias===data.alias)?.status!=="completed")throw error;
+      result={status:"completed"};
+    }
+    const run=await mimo.run(p.runId),figures=figureManifest(run,old.data().page);
+    if(!Array.isArray(figures))fail("MIMO_INVALID_RESPONSE");
+    await db.runTransaction(async tx=>{
+      const current=await tx.get(ref),snap=await tx.get(record),row=current.data();
+      const at=row?.pages?.findIndex(x=>x.number===p.number)??-1;
+      if(row?.uid!==job.uid||at<0||row.pages[at].runId!==p.runId||snap.data()?.uid!==job.uid)fail("JOB_NOT_READY");
+      const merged=new Map((snap.data().figures||[]).map(x=>[x.alias,x]));
+      for(const item of figures)if(merged.get(item.alias)?.status!=="completed")merged.set(item.alias,item);
+      const next=[...merged.values()],pages=row.pages.slice();
+      pages[at]={...pages[at],hasReconstruction:next.some(x=>x.status==="completed")};
+      tx.update(record,{figures:next});tx.update(ref,{pages,updatedAt:time()});
+    });
+    return {status:result.status,alias:data.alias};
+  }
   async function reviewPage({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>![
       "jobId","pageNumber","sourceSha256","expectedVersion","decisions"
@@ -717,5 +747,5 @@ export function createBatchService({
     }
     return {visited};
   }
-  return Object.freeze({start,list,status,getPage,image,reviewPage,prepared,reconcile,retryPage,resumeBudget,sweep});
+  return Object.freeze({start,list,status,getPage,image,retryFigure,reviewPage,prepared,reconcile,retryPage,resumeBudget,sweep});
 }
