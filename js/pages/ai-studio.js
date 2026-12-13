@@ -1,3 +1,4 @@
+import {openAdminCompiler} from "../components/admin-compiler.js";
 import {initFirebase,getSession,watchSession} from "../firebase-client.js";
 import {loginURL} from "../core/navigation.js";
 import {mountShell} from "../components/shell.js";
@@ -582,8 +583,8 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
     }
     if(!documentMode)card.append(actions);head.append(card);
   }
-  function preparePage(){
-    if(!sourceVerified||!verifiedPage.checked)throw Error("Confirm that you inspected this page before approving it.");
+  function preparePage(documentVerified=false){
+    if(!sourceVerified||!(documentVerified||verifiedPage.checked))throw Error("Confirm that you inspected this page before approving it.");
     let next=review;
     for(const row of prepareRows)next=decideTeacherReview(next,row.id,row.makeDecision(row.excluded.checked?"reject":"approve",true),getSession().user.uid);
     return next;
@@ -941,8 +942,9 @@ async function openDocumentReview(id,job,epoch){
       if(result.hasReconstruction){section.append(makeBatchPngViewer(id,page.source.page_number).panel);}
       panels.push(reviewUI(section,{jobId:id,page},true,{batchJobId:id,reviewVersion:result.reviewVersion,initialReview:result.review||buildTeacherReview(page),documentMode:true}));
     }
-    const save=node("button","Save entire reviewed document","ai-primary");save.type="button";target.append(save);
-    save.onclick=async()=>{save.disabled=true;try{const plans=panels.map(panel=>panel.prepare());for(let i=0;i<panels.length;i++){await panels[i].save(plans[i]);status("Saved "+(i+1)+" of "+panels.length+" reviewed pages.");}await selectJob(id);}catch(e){status(safeError(e)+" Reload the document before retrying any partially saved reviews.",true);save.disabled=false;}};
+    const verifiedAll=node("input");verifiedAll.type="checkbox";const allLabel=node("label"," I inspected the entire original document and checked all included questions.");allLabel.className="ai-document-confirm";allLabel.prepend(verifiedAll);
+    const save=node("button","Save entire reviewed document","ai-primary");save.type="button";target.append(allLabel,save);
+    save.onclick=async()=>{save.disabled=true;try{if(!verifiedAll.checked)throw Error("Confirm that you inspected the entire document.");const plans=panels.map(panel=>panel.prepare(true));for(let i=0;i<panels.length;i++){await panels[i].save(plans[i]);status("Saved "+(i+1)+" of "+panels.length+" reviewed pages.");}await selectJob(id);}catch(e){status(safeError(e)+" Reload the document before retrying any partially saved reviews.",true);save.disabled=false;}};
   }catch(e){if(isCurrentDocument(id,epoch))status(safeError(e),true);}
 }
 async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
@@ -1045,6 +1047,7 @@ const STUDIO_COMMANDS=[
   {name:"Solve mathematics",hint:"Step-by-step mathematics",icon:"math",run:()=>{studioMode="solver";newThread();$("ai-prompt").focus();}},
   {name:"Review and audit",hint:"Check mathematics and wording",icon:"review",run:()=>{studioMode="review";newThread();$("ai-prompt").focus();}},
   {name:"Extract PDF or image",hint:"Start a private background job",icon:"doc",run:openNewExtraction},
+  {name:"TikZ / PDF compiler",hint:"Administrator: compile independent sources",icon:"doc",run:()=>{try{openAdminCompiler();}catch(e){status(e.message,true);}}},
   {name:"Saved Mimo jobs",hint:"Open the live workbench",icon:"clock",run:openDocuments},
   {name:"Refresh saved chats",hint:"Read your Neon history",icon:"retry",run:()=>void loadThreads()},
   {name:"Import TXT / TeX",hint:"Add a local source to your draft without sending",icon:"doc",run:()=> $("ai-chat-text-file").click()},
@@ -1228,6 +1231,7 @@ async function boot(){
     listen("ai-chat-search","input",drawThreads);
     listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();});
     listen("ai-tab-jobs","click",openDocuments);
+    listen("ai-open-compiler","click",()=>{try{openAdminCompiler();}catch(e){status(e.message,true);}});
     listen("ai-new-extraction","click",openNewExtraction);
     listen("ai-view-jobs","click",openDocuments);
     listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));

@@ -1,0 +1,60 @@
+import {HttpsError} from "firebase-functions/v2/https";
+
+// The private TeX services explicitly require trusted administrators.
+// Never grant raw TeX execution to ordinary teachers or students.
+const PROJECT_NUMBER="993130348924";
+function compilerOrigin(kind){
+  const name=kind==="tikz"?"mimo-compiler":"mimo-pdf-compiler";
+  const configured=kind==="tikz"?process.env.QUIZER_TIKZ_COMPILER_URL:process.env.QUIZER_PDF_COMPILER_URL;
+  const fallback="https://"+name+"-"+PROJECT_NUMBER+".europe-west1.run.app";
+  const url=new URL(configured||fallback);
+  const legacy=new RegExp("^"+name+"-[a-z0-9-]+\\.a\\.run\\.app$");
+  if(url.protocol!=="https:"||url.username||url.password||url.port||url.pathname!=="/"||url.search||url.hash||
+    !(url.hostname===new URL(fallback).hostname||legacy.test(url.hostname)))throw new HttpsError("failed-precondition","Private compiler configuration is invalid.");
+  return url.origin;
+}
+async function identity(origin){
+  const url="http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience="+encodeURIComponent(origin)+"&format=full";
+  const response=await fetch(url,{headers:{"Metadata-Flavor":"Google"},redirect:"error",signal:AbortSignal.timeout(5000)});
+  if(!response.ok)throw new HttpsError("unavailable","Compiler service identity unavailable.");
+  const token=await response.text();
+  if(!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token))throw new HttpsError("unavailable","Compiler service identity unavailable.");
+  return token;
+}
+export async function compileAdminDocument(db,{auth,data}){
+  if(!auth?.uid||auth.token?.email_verified!==true)throw new HttpsError("unauthenticated","Verified administrator login required.");
+  const role=(await db.doc("roles/"+auth.uid).get()).data();
+  if(role?.role!=="admin"||(role.accountStatus??"active")!=="active")throw new HttpsError("permission-denied","Administrator-only private compiler.");
+  if(!data||typeof data!=="object"||Object.keys(data).some(k=>!["kind","source","engine","dpi"].includes(k)))throw new HttpsError("invalid-argument","Invalid compiler request.");
+  const {kind,source}=data,engine=data.engine??"xelatex",dpi=data.dpi??160;
+  if(!["pdf","tikz"].includes(kind)||typeof source!=="string"||!source.trim()||
+    Buffer.byteLength(source)>(kind==="pdf"?256000:64000)||!["xelatex","pdflatex"].includes(engine)||
+    !Number.isInteger(dpi)||dpi<72||dpi>600)throw new HttpsError("invalid-argument","Invalid source or compiler settings.");
+  const origin=compilerOrigin(kind);
+  const quota=db.doc("mimoCompilerLimits/"+auth.uid),now=Date.now(),day=new Date(now).toISOString().slice(0,10);
+  await db.runTransaction(async tx=>{
+    const snap=await tx.get(quota),old=snap.data()||{};
+    const recent=(Array.isArray(old.recent)?old.recent:[]).filter(v=>Number.isFinite(v)&&v<=now&&now-v<60000);
+    const count=old.day===day?Number(old.count||0):0;
+    if(recent.length>=6||count>=100)throw new HttpsError("resource-exhausted","Compiler quota reached.");
+    tx.set(quota,{day,count:count+1,recent:[...recent,now]});
+  });
+  const token=await identity(origin);
+  let response;
+  try{response=await fetch(origin+(kind==="pdf"?"/compile":"/png"),{method:"POST",redirect:"error",
+    headers:{Authorization:"Bearer "+token,"Content-Type":kind==="pdf"?"application/json":"text/plain",...(kind==="tikz"?{"X-Mimo-PNG-DPI":String(dpi)}:{})},
+    body:kind==="pdf"?JSON.stringify({source,engine,images:{}}):source,signal:AbortSignal.timeout(100000)});
+  }catch{throw new HttpsError("unavailable","Private compiler unavailable or timed out.");}
+  if(response.status===422)throw new HttpsError("invalid-argument","LaTeX compilation failed. Check the source and required packages.");
+  if(!response.ok)throw new HttpsError("unavailable","Private compiler is not ready or access has not been configured.");
+  const type=kind==="pdf"?"application/pdf":"image/png",limit=kind==="pdf"?16000000:8000000;
+  if(response.headers.get("content-type")?.split(";")[0]!==type||
+    (kind==="pdf"&&response.headers.get("X-Mimo-TeX-Engine")!==engine))throw new HttpsError("data-loss","Unexpected compiler output.");
+  const reader=response.body?.getReader();if(!reader)throw new HttpsError("data-loss","Compiler returned no output.");
+  let size=0;const chunks=[];
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new HttpsError("resource-exhausted","Compiler output too large.");}chunks.push(Buffer.from(value));}}
+  finally{reader.releaseLock();}
+  const bytes=Buffer.concat(chunks),magic=kind==="pdf"?Buffer.from("%PDF-"):Buffer.from([137,80,78,71,13,10,26,10]);
+  if(!bytes.subarray(0,magic.length).equals(magic))throw new HttpsError("data-loss","Invalid compiler output.");
+  return {contentType:type,base64:bytes.toString("base64"),engine:kind==="pdf"?engine:null};
+}

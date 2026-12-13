@@ -1,3 +1,4 @@
+import {compileAdminDocument} from "./mimo/compiler-bridge.js";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -343,3 +344,5 @@ export const mimoAiMemorySweep=onSchedule({
     console.error("ai_memory_sweep_unavailable");
   }
 });
+
+export const mimoCompileDocument=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,enforceAppCheck:ENFORCE_APP_CHECK},request=>compileAdminDocument(db,request));
