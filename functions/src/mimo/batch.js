@@ -454,17 +454,18 @@ export function createBatchService({
           hasReconstruction,recoveredFromCheckpoint,verificationUnusable,
           stage:"output",stageStatus:"completed",retryAt:null,error:null,
         });
-      }else if(["failed","cancelled","dispatch_failed","waiting_for_review"].includes(run.status)){
+      }else if(["failed","cancelled","waiting_for_review"].includes(run.status)){
         await mark(job.jobId,p.number,{state:fromState,runId:p.runId},
           {state:"attention",stageStatus:"failed",retryAt:null,
             error:"MIMO_RUN_"+run.status.toUpperCase(),
             ...safeMimoRunDiagnostic(run.output)});
       }
-      if(["running","queued"].includes(run.status)){
+      if(["running","queued","dispatch_failed","started","interrupted"].includes(run.status)){
         // A previously uncertain run with an already-known ID can be
         // reattached to normal polling: no additional /runs POST is needed.
         const reattached=fromState==="attention";
         const patch=reattached?{state:"submitted",error:null}:{};
+        if(run.status==="dispatch_failed"){if(reattached||p.stageStatus!=="pending")await mark(job.jobId,p.number,{state:fromState,runId:p.runId},{...patch,stage:"processor",stageStatus:"pending",error:null});return;}
         const retryAt=run.status==="queued"&&typeof run.next_attempt_at==="string"&&
           Number.isFinite(Date.parse(run.next_attempt_at))&&
           Date.parse(run.next_attempt_at)>now()

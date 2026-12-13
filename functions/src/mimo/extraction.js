@@ -306,8 +306,8 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     try {stageRows=stages(await mimo.timeline(job.runId));}
     catch { /* Stages are supplemental; a timeline outage must not hide status. */ }
     if (run.status!=="completed") {
-      const state=["failed","cancelled"].includes(run.status)?"failed":"running";
-      return {jobId:data.jobId,state,runId:job.runId,stages:stageRows,error:state==="failed"?"MIMO_RUN_FAILED":null,...(state==="failed"?safeMimoRunDiagnostic(run.output):{})};
+      const state=["failed","cancelled"].includes(run.status)?"failed":run.status==="waiting_for_review"?"attention":"running";
+      return {jobId:data.jobId,state,runId:job.runId,stages:stageRows,error:state==="failed"?"MIMO_RUN_FAILED":state==="attention"?"MIMO_RUN_WAITING_FOR_REVIEW":null,...(["failed","attention"].includes(state)?safeMimoRunDiagnostic(run.output):{})};
     }
     let page,recoveredFromCheckpoint,verificationUnusable;
     try { ({page,recoveredFromCheckpoint,verificationUnusable}=
