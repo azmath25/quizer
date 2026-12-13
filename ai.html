@@ -110,9 +110,10 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 <link rel="stylesheet" href="assets/css/ai-studio-production.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-axiom-p1.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-native-m1.css?v=m1-20261108">
-<script type="module" src="js/pages/ai-studio.js?v=20261213-mimo-budget"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261213-workspace"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
 <link rel="stylesheet" href="assets/css/ai-studio-atlas-v2.css?v=20261212-critical">
+<link rel="stylesheet" href="assets/css/ai-workspace.css?v=20261213">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -182,7 +183,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
         <div class="tools axiom-toolbar">
           <button class="icon-btn" data-act="commands" type="button" title="Commands · Ctrl/⌘ K" aria-label="Search commands"><svg class="ico" aria-hidden="true"><use href="#ic-search"/></svg></button>
           <button class="icon-btn" data-act="settings" type="button" aria-label="Studio preferences" title="Preferences"><svg class="ico" aria-hidden="true"><use href="#ic-settings"/></svg></button>
-          <button class="icon-btn axiom-toggle" data-act="inspector" type="button" aria-label="Show or hide saved document jobs" aria-expanded="false" title="Saved jobs"><svg class="ico" aria-hidden="true"><use href="#ic-panel"/></svg></button>
+          <button class="icon-btn axiom-toggle" data-act="open-jobs" type="button" aria-label="Open document jobs" title="Document jobs"><svg class="ico" aria-hidden="true"><use href="#ic-clock"/></svg><span id="ai-active-job-badge" class="ai-active-job-count" hidden></span></button>
         </div>
       </header>
       <main class="stage axiom-stage" id="workspace">
@@ -190,6 +191,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
           <div class="conversation-head axiom-conversation-head" id="conversation-head"></div>
           <div class="conversation axiom-thread" id="conversation" aria-label="Conversation messages">
             <button id="ai-load-older" class="mini-btn" type="button" hidden>Load earlier messages</button>
+            <div id="ai-empty-state" class="ai-empty-state" hidden><h1>How can I help?</h1><p>Ask a question, work through mathematics, or prepare teaching material.</p></div>
             <div class="message-list" id="ai-messages" role="log" aria-live="polite"></div>
           </div>
           <div class="composer-area axiom-composer-area">
@@ -200,7 +202,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
                 <div class="composer-tools">
                   <button class="compose-btn" type="button" data-act="attach" title="Attach a PNG or JPEG photo for private extraction"><svg class="ico sm" aria-hidden="true"><use href="#ic-paperclip"/></svg><span>Photo</span></button>
                   <button class="compose-btn" id="ai-snip-math" type="button" title="Snip visible page text and recover MathJax LaTeX"><svg class="ico sm" aria-hidden="true"><use href="#ic-snip"/></svg><span>Snip</span></button>
-                  <span class="compose-mode" id="compose-mode" hidden>General chat</span>
+                  <button class="compose-btn ai-mode-choice" id="ai-choose-mode" type="button" aria-label="Choose assistant mode"><span id="compose-mode">General chat</span><svg class="ico sm" aria-hidden="true"><use href="#ic-chevron"/></svg></button>
                   <button class="send" id="ai-send" type="submit" aria-label="Send message" title="Send · Enter"><svg class="ico" aria-hidden="true"><use href="#ic-send"/></svg></button>
                 </div>
               </form>
@@ -223,8 +225,8 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
               <button class="mini-btn" id="ai-return-chat" type="button" hidden>Back to chat</button>
             </header>
             <section id="ai-document-library" aria-label="Saved documents">
-              <div class="ai-library-toolbar"><h2>All documents</h2><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
-              <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs review or action</button><a class="mini-btn" href="activity.html#jobs">All Quizer jobs</a></div><div id="ai-library-list" aria-live="polite"></div>
+              <div class="ai-library-toolbar"><h2>Saved documents <small id="ai-library-count"></small></h2><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
+              <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs review</button><a class="mini-btn" href="activity.html#jobs">All Quizer jobs</a></div><div id="ai-library-list" aria-live="polite"></div>
             </section>
             <section class="axiom-doc-form" id="ai-extraction-panel" aria-label="New extraction" hidden>
               <form id="ai-job-form" class="ai-job-form">
@@ -257,7 +259,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
         <div id="ai-status" class="ai-muted" role="status" aria-live="polite"></div>
       </main>
     </div>
-    <aside class="inspector axiom-workbench" aria-label="Saved jobs and progress">
+    <aside class="inspector axiom-workbench" aria-label="Saved jobs and progress" hidden inert>
       <div class="inspector-head axiom-workbench-head">
         <span><small class="axiom-overlabel">SAVED WORK</small><strong>Document jobs</strong><small>Live Mimo stages · private review</small></span>
         <button class="icon-btn" data-act="inspector" type="button" aria-label="Close workbench"><svg class="ico" aria-hidden="true"><use href="#ic-x"/></svg></button>
@@ -278,7 +280,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 
 <nav id="mobile-nav" aria-label="Mobile navigation"></nav><footer id="site-footer" hidden></footer>
 <div class="toast-area" id="toast" role="status" aria-live="polite"></div>
-<dialog id="type-dialog" aria-labelledby="type-title"><div class="modal"><div class="modal-head"><div><h2 id="type-title">What shall we work on?</h2><p>Purpose-built spaces for conversation, mathematics, documents and review.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><div class="types" id="types"></div></div></dialog>
+<dialog id="type-dialog" aria-labelledby="type-title"><div class="modal"><div class="modal-head"><div><h2 id="type-title">What shall we work on?</h2><p>Choose the type of work for your next conversation.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><div class="types" id="types"></div></div></dialog>
 <dialog id="rename-dialog" aria-labelledby="rename-title"><div class="modal"><div class="modal-head"><div><h2 id="rename-title">Rename conversation</h2><p>This display name is saved on this device; the server history stays unchanged.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><form id="rename-form"><input id="rename-input" class="modal-input" maxlength="100" required aria-label="New conversation title"><div class="modal-actions"><button class="secondary" type="button" data-act="close-dialog">Cancel</button><button class="primary" type="submit">Save title</button></div></form></div></dialog>
 <dialog id="settings-dialog" aria-labelledby="settings-title"><div class="modal"><div class="modal-head"><div><h2 id="settings-title">Studio preferences</h2><p>Shape the workspace to match your focus.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><label class="setting"><span><strong>Cursor spotlight</strong><small>A soft blue glow follows the pointer.</small></span><input type="checkbox" id="spot-toggle" class="toggle"></label><label class="setting"><span><strong>Animated atmosphere</strong><small>Slow moving gradient; respects reduced-motion preference.</small></span><input type="checkbox" id="motion-toggle" class="toggle"></label><div class="setting"><span><strong>Saved history</strong><small>Conversations and job records are read from your authenticated account, not generated as a local demo.</small></span></div><div class="modal-actions"><button class="primary" type="button" data-act="close-dialog">Done</button></div></div></dialog>
 <div class="snip" id="snip"><div class="snip-info">Drag over visible conversation text · Esc to cancel</div><div class="snip-rect" id="snip-rect" hidden></div><button class="snip-exit" data-act="cancel-snip" aria-label="Cancel text snip"><svg class="ico"><use href="#ic-x"/></svg></button></div>

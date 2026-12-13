@@ -113,20 +113,11 @@ function studioHead(){
   $("ai-prompt").placeholder=mode.placeholder;
 }
 function applyStudioLayout(){
-  const wide=innerWidth>1180;
-  const documents=app.classList.contains("documents-mode");
-  app.classList.toggle("show-inspector",!wide&&inspectorVisible);
-  const inspector=app.querySelector(".inspector");
-  if(wide){
-    inspector.style.display=inspectorVisible?"":"none";
-    // Document extraction is one wide workspace until Saved jobs is opened.
-    // Chat keeps just a narrow conversation-history rail.
-    $("shell").style.gridTemplateColumns=documents
-      ? (inspectorVisible?"minmax(0,1fr) 290px":"minmax(0,1fr)")
-      : (inspectorVisible?"246px minmax(0,1fr) 290px":"246px minmax(0,1fr)");
-  }else{inspector.style.display="";$("shell").style.gridTemplateColumns="";}
-  for(const button of app.querySelectorAll('[data-act="inspector"]'))
-    button.setAttribute("aria-expanded",String(inspectorVisible));
+  // One document workspace; the old duplicate inspector stays inert.
+  inspectorVisible=false;
+  app.classList.remove("show-inspector");
+  $("shell").style.gridTemplateColumns="";
+  if(innerWidth>760)app.classList.remove("show-sidebar");
 }
 
 const node=(tag,text="",className="")=>{
@@ -240,7 +231,9 @@ function drawThreads(){
 function drawMessages(){
   $("ai-load-older").hidden=!hasOlder;
   const target=$("ai-messages");target.replaceChildren();
-  $("ai-chat-panel").classList.toggle("empty-chat",!messages.length&&!pendingReply);
+  const empty=!messages.length&&!pendingReply;
+  $("ai-chat-panel").classList.toggle("empty-chat",empty);
+  $("ai-empty-state").hidden=!empty;
   for(const m of messages){
     const role=m.role==="assistant"?"assistant":"user";
     const article=node("article","","message "+role);
@@ -423,8 +416,9 @@ async function chatSubmit(event){
   if(confirmed)imageContext="";
 }
 function drawJobs(){
-  $("job-count").textContent=String(jobs.filter(j=>
-    ["running","submitted","accepted","queued"].includes(j.state)).length);
+  const activeCount=jobs.filter(j=>["running","submitted","accepted","queued","pending","processing"].includes(j.state)).length;
+  $("job-count").textContent=String(activeCount);
+  const badge=$("ai-active-job-badge");badge.hidden=!activeCount;badge.textContent=String(activeCount);
   const search=$("ai-document-search").value.trim().toLowerCase();
   for(const target of [$("ai-job-list"),$("ai-library-list")]){
     target.replaceChildren();
@@ -435,15 +429,17 @@ function drawJobs(){
       (documentFilter==="all"||(documentFilter==="active"?active.has(j.state):attention.has(j.state)))):jobs;
     for(const b of document.querySelectorAll("[data-document-filter]"))
       b.setAttribute("aria-pressed",String(b.dataset.documentFilter===documentFilter));
+    if(target.id==="ai-library-list")$("ai-library-count").textContent=jobsLoaded?"("+visible.length+")":"";
     for(const job of visible){
       const b=node("button","","job-select document-card");b.type="button";
       b.dataset.state=job.state||"queued";
       b.setAttribute("aria-current",String(job.jobId===selectedJob));
       b.append(icon(job.kind==="batch"?"doc":"clock"));
       const text=node("span");
+      text.className="document-name";
       text.append(node("strong",job.fileName||job.jobId),
-        node("small",(job.kind==="batch"?"Document · ":"Page · ")+
-          humanTime(job.createdAt)));
+        node("small",(job.kind==="batch"?"Document · ":"Image / page · ")+
+          humanTime(job.createdAt)+(job.kind==="batch"&&job.pageCount?" · "+(job.completed||0)+"/"+job.pageCount+" pages":"")));
       const label=({attention:"Needs action",ready_review:"Ready for review",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Accepted",budget_exhausted:"Paused",failed:"Failed",completed:"Completed",succeeded:"Completed"})[job.state]||String(job.state||"Queued");
       const state=node("span",label,"document-state");
       b.append(text,state,icon("chevron",true));
@@ -470,8 +466,8 @@ function addStage(container,title,complete){
   container.append(li);
 }
 function drawStages(result){
-  const card=node("div","","ai-status");
-  card.append(node("strong","Job status: "+result.state));
+  const card=node("div","","ai-status ai-stage-card");
+  card.append(node("h2","Job status: "+result.state));
   const ol=node("ol");
   const state=result.state;
   addStage(ol,"Source file accepted",true);
@@ -485,7 +481,7 @@ function drawStages(result){
   else addStage(ol,"Teacher review and import",false);
   card.append(ol);
   if(state==="running"||state==="submitted")
-    card.append(node("p","The Mimo workflow is processing. Detailed step progress is not exposed by this bridge; no percentage or ETA is fabricated.","ai-muted"));
+    card.append(node("p","Processing in the background. You can leave this page and return later.","ai-muted"));
   if(result.error)card.append(node("p","Attention: "+result.error,"ai-error"));
   const diagnostic=describeMimoRunFailure(result);
   if(diagnostic)card.append(node("p",diagnostic,"ai-error"));
@@ -785,8 +781,10 @@ function renderBatch(id,job,{stale=false}={}){
       :job.state;
     card.append(node("h2",job.fileName+" · "+heading));
     if(stale)card.append(node("p","Showing last loaded status · refreshing…","ai-muted"));
-    const count=node("p",job.completed+" of "+job.pageCount+" pages completed · Budget managed in Mimo");
+    const count=node("p",job.completed+" of "+job.pageCount+" pages completed","ai-progress-label");
     card.append(count);
+    if(job.pageCount>0){const progress=node("progress");progress.max=job.pageCount;progress.value=Math.max(0,Math.min(job.completed||0,job.pageCount));progress.setAttribute("aria-label","Completed document pages");card.append(progress);}
+    const controls=node("div","","ai-buttons ai-job-controls");
     const explanation=node("p",job.state==="budget_exhausted"
       ?"Paused by an older Quizer budget limit. Resume to use Mimo spending policy."
       :job.state==="attention"
@@ -801,8 +799,8 @@ function renderBatch(id,job,{stale=false}={}){
     const refresh=node("button","Refresh document status","ai-secondary");
     refresh.type="button";
     refresh.disabled=stale;refresh.onclick=()=>void selectBatch(id);
-    card.append(refresh);
-    if(job.state==="budget_exhausted"&&!stale){const resume=node("button","Resume under Mimo budget","ai-primary");resume.type="button";resume.onclick=async()=>{resume.disabled=true;try{await resumeMimoBatchBudget(id);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);resume.disabled=false;}};card.append(resume);}
+    controls.append(refresh);
+    if(job.state==="budget_exhausted"&&!stale){const resume=node("button","Resume under Mimo budget","ai-primary");resume.type="button";resume.onclick=async()=>{resume.disabled=true;try{await resumeMimoBatchBudget(id);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);resume.disabled=false;}};controls.append(resume);}
     const checked=(job.pages||[]).filter(p=>p.state==="attention"&&p.runId);
     if(checked.length&&!stale){
       const reconcile=node("button","Check existing run IDs (no new AI jobs)","ai-secondary");
@@ -823,9 +821,10 @@ function renderBatch(id,job,{stale=false}={}){
           reconcile.textContent="Check existing run IDs (no new AI jobs)";
         }
       };
-      card.append(reconcile);
+      controls.append(reconcile);
     }
-    const list=node("div","","ai-list");
+    card.append(controls,node("h3","Pages","ai-pages-heading"));
+    const list=node("div","","ai-list ai-page-list");
     const labels={
       processor:"Reading source",extract:"Extracting questions",
       verify:"Verifying mathematics",rebuild_plan:"Planning figures",
@@ -841,21 +840,18 @@ function renderBatch(id,job,{stale=false}={}){
         :page.state==="submitted"?" · "+phase+" ("+(page.stageStatus||"running")+")"
         :page.state==="attention"&&describeMimoRunFailure(page)?" · "+describeMimoRunFailure(page):"";
       const taskLabel=documentTaskLabel(page,job.state);
-      const more=page.state==="attention"
-        ?(page.runId?" · Run "+page.runId:" · No known run ID")
-        :"";
-      const b=node("button","Page "+page.number+" — "+taskLabel+
-        (page.state==="attention"?" · "+(page.stage||"processor"):detail)+
-        (page.state==="attention"&&describeMimoRunFailure(page)
-          ?" · "+describeMimoRunFailure(page):"")+more);
-      b.type="button";b.disabled=page.state!=="completed";
-      b.onclick=()=>void openBatchPage(id,page.number);
-      list.append(b);
-      if(!stale&&page.state==="attention"&&page.runId&&["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(page.error)){const retry=node("button","Retry page "+page.number,"ai-secondary");retry.type="button";retry.onclick=async()=>{if(!confirm("Retry this page using Mimo budget rules? Other completed pages are kept."))return;retry.disabled=true;try{await retryMimoBatchPage(id,page.number,page.attempt||1);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);retry.disabled=false;}};list.append(retry);}
+      const row=node("div","","ai-page-row");row.dataset.state=page.state;
+      const info=node("div","","ai-page-info");
+      info.append(node("strong","Page "+page.number),node("small",taskLabel+(page.state==="attention"?" · "+phase:detail),"ai-muted"));
+      row.append(info);
+      if(page.state==="completed"){const b=node("button",page.hasReconstruction?"Open page / figure":"Open page","ai-secondary");b.type="button";b.onclick=()=>void openBatchPage(id,page.number);row.append(b);}
+      if(page.state==="attention"){const technical=node("details","","ai-page-diagnostics");technical.append(node("summary","Details"),node("p",[page.error,describeMimoRunFailure(page),page.runId?"Run "+page.runId:"No known run ID"].filter(Boolean).join("\n"),"ai-muted"));row.append(technical);}
+      list.append(row);
+      if(!stale&&page.state==="attention"&&page.runId&&["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(page.error)){const retry=node("button","Retry page "+page.number,"ai-secondary");retry.type="button";retry.onclick=async()=>{if(!confirm("Retry this page using Mimo budget rules? Other completed pages are kept."))return;retry.disabled=true;try{await retryMimoBatchPage(id,page.number,page.attempt||1);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);retry.disabled=false;}};row.append(retry);}
       if(page.state==="completed"&&page.hasReconstruction){
         // Opt-in retrieval in the overview, to avoid downloading every
         // compiled diagram when a multi-page job is merely listed.
-        list.append(makeBatchPngViewer(id,page.number).panel);
+        row.append(makeBatchPngViewer(id,page.number).panel);
       }
     }
     card.append(list);
@@ -1108,6 +1104,7 @@ function wireOriginalChrome(){
     if(act==="sidebar"){app.classList.add("show-sidebar");}
     else if(act==="close-drawers"){app.classList.remove("show-sidebar","show-inspector");
       if(innerWidth<=1180){inspectorVisible=false;applyStudioLayout();}}
+    else if(act==="open-jobs"){openDocuments();}
     else if(act==="inspector"){
       if(app.classList.contains("documents-mode")){openDocuments();return;}
       inspectorVisible=!inspectorVisible;applyStudioLayout();
@@ -1136,7 +1133,8 @@ async function boot(){
       input:$("ai-job-file"),container:$("ai-local-source-preview"),
       onSourceChange:()=>{$("ai-upload-consent").checked=false;},
     });
-    listen("ai-new-chat","click",()=>$("type-dialog").showModal());
+    listen("ai-new-chat","click",()=>{studioMode="chat";pinnedOnly=false;newThread();});
+    listen("ai-choose-mode","click",()=>$("type-dialog").showModal());
     listen("ai-load-older","click",()=>void loadOlder());
     listen("ai-chat-search","input",drawThreads);
     listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();});
