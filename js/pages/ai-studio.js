@@ -6,7 +6,7 @@ import {typeset} from "../components/math-content.js";
 import {sendTeacherChatMessage,teacherChatHistory,canUseMimoTeacherChat,
   mimoChatErrorMessage,mimoHistoryErrorMessage} from "../services/mimo-chat.js";
 import {submitMimoExtraction,readMimoExtraction,readMimoPng,listMimoExtractions,
-  submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,readMimoBatchPage,
+  submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,retryMimoBatchPage,resumeMimoBatchBudget,readMimoBatchPage,
   readMimoBatchImage,saveMimoBatchReview,readMimoBatchPrepared,
   buildTeacherReview,decideTeacherReview,exportTeacherReview,
   extractionError,describeMimoRunFailure,decodeMimoPng} from "../services/mimo-extraction.js";
@@ -407,7 +407,7 @@ async function chatSubmit(event){
       status("Saving the attached photo privately…");
       const imageAssetId=await uploadAsset(file,()=>{},"image");
       const result=await submitMimoExtraction(file,1,{
-        target:"chat",costLimitUsd:0.15,imageAssetId,
+        target:"chat",imageAssetId,
       });
       originalSources.set(result.jobId,file);
       $("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();
@@ -682,7 +682,7 @@ function documentPlaceholder(id,summary,caption){
     const done=Number(summary.completed)||0;
     const progress=node("progress");progress.max=Math.max(1,summary.pageCount);progress.value=done;progress.style.width="100%";
     card.append(node("p",done+" of "+summary.pageCount+" pages completed"),progress);
-    if(Number.isFinite(summary.totalUsd))card.append(node("p","Reserved maximum $"+Number(summary.reservedUsd||0).toFixed(2)+" of $"+summary.totalUsd.toFixed(2),"ai-muted"));
+    card.append(node("p","Spending controlled by Mimo","ai-muted"));
   }else if(summary?.pageNumber)card.append(node("p","Page "+summary.pageNumber));
   if(summary?.error)card.append(node("p",String(summary.error),"ai-error"));
   const line=node("p",caption,"ai-muted");line.setAttribute("role","status");card.append(line);
@@ -783,14 +783,12 @@ function renderBatch(id,job,{stale=false}={}){
       :job.state;
     card.append(node("h2",job.fileName+" · "+heading));
     if(stale)card.append(node("p","Showing last loaded status · refreshing…","ai-muted"));
-    const count=node("p",job.completed+" of "+job.pageCount+
-      " pages completed · reserved maximum $"+Number(job.reservedUsd||0).toFixed(2)+
-      " of $"+Number(job.totalUsd||0).toFixed(2));
+    const count=node("p",job.completed+" of "+job.pageCount+" pages completed · Budget managed in Mimo");
     card.append(count);
     const explanation=node("p",job.state==="budget_exhausted"
-      ?"The hard cost cap has stopped the job before another page. No extra model calls will be made."
+      ?"Paused by an older Quizer budget limit. Resume to use Mimo spending policy."
       :job.state==="attention"
-      ?"Known failed runs cannot finish without a new, separately approved job. Uncertain runs can only be checked by their existing IDs; no page is automatically retried."
+      ?"Retry a confirmed failed page without repeating successful pages. Uncertain runs must be checked by their existing IDs."
       :job.state==="ready_review"
       ?(job.pages||[]).some(p=>p.recoveredFromCheckpoint||p.verificationUnusable)
         ?"Questions were extracted, but independent AI verification did not produce a usable result. Compare every question with the original PDF before approving or importing."
@@ -802,6 +800,7 @@ function renderBatch(id,job,{stale=false}={}){
     refresh.type="button";
     refresh.disabled=stale;refresh.onclick=()=>void selectBatch(id);
     card.append(refresh);
+    if(job.state==="budget_exhausted"&&!stale){const resume=node("button","Resume under Mimo budget","ai-primary");resume.type="button";resume.onclick=async()=>{resume.disabled=true;try{await resumeMimoBatchBudget(id);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);resume.disabled=false;}};card.append(resume);}
     const checked=(job.pages||[]).filter(p=>p.state==="attention"&&p.runId);
     if(checked.length&&!stale){
       const reconcile=node("button","Check existing run IDs (no new AI jobs)","ai-secondary");
@@ -850,6 +849,7 @@ function renderBatch(id,job,{stale=false}={}){
       b.type="button";b.disabled=page.state!=="completed";
       b.onclick=()=>void openBatchPage(id,page.number);
       list.append(b);
+      if(!stale&&page.state==="attention"&&page.runId&&["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(page.error)){const retry=node("button","Retry page "+page.number,"ai-secondary");retry.type="button";retry.onclick=async()=>{if(!confirm("Retry this page using Mimo budget rules? Other completed pages are kept."))return;retry.disabled=true;try{await retryMimoBatchPage(id,page.number,page.attempt||1);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);retry.disabled=false;}};list.append(retry);}
       if(page.state==="completed"&&page.hasReconstruction){
         // Opt-in retrieval in the overview, to avoid downloading every
         // compiled diagram when a multi-page job is merely listed.
@@ -959,32 +959,6 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
     }
   }catch(e){detailFailure(id,epoch,extractionError(e),()=>void selectJob(id));}
 }
-function updatePdfBudgetSummary(){
-  const perPage=Number($("ai-job-budget").value);
-  const total=Number($("ai-job-total-budget").value);
-  const first=Number($("ai-job-page").value);
-  const endText=$("ai-job-last-page").value;
-  const end=endText?Number(endText):null;
-  const pages=end!==null&&Number.isInteger(first)&&Number.isInteger(end)
-    &&end>=first?end-first+1:null;
-  const maxPages=Number.isFinite(total)&&Number.isFinite(perPage)&&perPage>0
-    ?Math.max(0,Math.floor((total+1e-9)/perPage)):0;
-  let explanation="Each page has a hard $"+perPage.toFixed(2)+
-    " maximum, not a guaranteed charge. Total document cap: $"+total.toFixed(2)+".";
-  if(pages!==null){
-    const required=pages*perPage;
-    explanation+=" "+pages+" selected pages reserve up to $"+required.toFixed(2)+".";
-    if(required>total+0.000001)
-      explanation+=" Your total cap permits at most "+maxPages+
-        " pages; remaining pages will stop before a paid run.";
-  }else{
-    explanation+=" With this selection the total cap covers at most "+maxPages+
-      " pages. Exact PDF page count is determined after upload.";
-  }
-  if(perPage===0.15)
-    explanation+=" Economy mode can reject multi-stage verification or TikZ jobs before completion.";
-  $("ai-job-estimate").textContent=explanation;
-}
 async function newJob(event){
   event.preventDefault();if(busyJob)return;
   const file=sourcePreview?.getFile()??null,page=Number($("ai-job-page").value);
@@ -993,8 +967,6 @@ async function newJob(event){
   busyJob=true;$("ai-start-job").disabled=true;
   try{
     const job=await submitMimoBatch(file,{
-      perPageUsd:Number($("ai-job-budget").value),
-      totalUsd:Number($("ai-job-total-budget").value),
       target:$("ai-job-target").value,pageStart:page,pageEnd:lastPage,
     });
     originalSources.set(job.jobId,file);
@@ -1187,9 +1159,7 @@ async function boot(){
     });
     listen("ai-jobs-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));
     listen("ai-job-form","submit",e=>void newJob(e));
-    for(const id of ["ai-job-budget","ai-job-total-budget","ai-job-page","ai-job-last-page"])
-      listen(id,"input",updatePdfBudgetSummary);
-    updatePdfBudgetSummary();
+
     listen("ai-prompt","keydown",event=>{
       if(event.key==="/"&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&
          !$("ai-prompt").value.trim()){

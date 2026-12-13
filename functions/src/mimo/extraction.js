@@ -61,11 +61,7 @@ export function validateExtractionUpload(raw) {
   if(imageAssetId!==null&&
     (typeof imageAssetId!=="string"||!/^[a-zA-Z0-9_-]{1,128}$/.test(imageAssetId)||
       target!=="chat"))fail("INVALID_FIELDS");
-  const requestedBudget=raw.costLimitUsd ?? EXTRACTION_WORKFLOW.costLimitUsd;
-  if (typeof requestedBudget!=="number" || !Number.isFinite(requestedBudget) ||
-      requestedBudget<0.03 || requestedBudget>EXTRACTION_WORKFLOW.maxPerRunUsd ||
-      Math.round(requestedBudget*100)!==requestedBudget*100)
-    fail("INVALID_FIELDS");
+
   if (typeof requestId !== "string" || !ID.test(requestId) ||
       typeof fileName !== "string" || fileName.length < 1 || fileName.length > 120 ||
       /[\\/\x00-\x1f]/.test(fileName) ||
@@ -80,7 +76,7 @@ export function validateExtractionUpload(raw) {
       bytes.toString("base64") !== base64 || !bytes.subarray(0,MIME[contentType].head.length)
         .equals(MIME[contentType].head)) fail("INVALID_FIELDS");
   if (contentType !== "application/pdf" && pageNumber !== 1) fail("INVALID_FIELDS");
-  return {requestId,fileName,contentType,bytes,pageNumber,digest:sha(bytes),costLimitUsd:requestedBudget,target,imageAssetId};
+  return {requestId,fileName,contentType,bytes,pageNumber,digest:sha(bytes),target,imageAssetId};
 }
 function checkConfig(projectKey) {
   if (typeof projectKey !== "string" || projectKey.length < 24 ||
@@ -143,10 +139,9 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     async ingest(id) {
       return call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/ingest",{method:"POST"});
     },
-    async start(input,uid,requestId,costLimitUsd) {
+    async start(input,uid,requestId) {
       const key="quizer-extract-"+sha(uid+":"+requestId);
-      const body={input,version:EXTRACTION_WORKFLOW.version,background:true,
-        cost_limit_usd:costLimitUsd,cost_mode:"hard"};
+      const body={input,version:EXTRACTION_WORKFLOW.version,background:true};
       const run=await call("/v1/workflows/"+EXTRACTION_WORKFLOW.id+"/runs",{
         method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":key},
@@ -195,7 +190,6 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
         const prev=job.data();
         if (prev.uid !== uid || prev.digest !== file.digest ||
             prev.pageNumber !== file.pageNumber || prev.contentType !== file.contentType ||
-            (prev.costLimitUsd ?? 0.03) !== file.costLimitUsd ||
             (prev.target ?? "quiz") !== file.target ||
             (prev.imageAssetId??null)!==file.imageAssetId)
           fail("REQUEST_ID_CONFLICT");
@@ -210,7 +204,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
           count>=EXTRACTION_WORKFLOW.perUtcDay) fail("RATE_LIMITED");
       tx.set(quotaRef,{day,count:count+1,recent:[...recent,time]});
       tx.create(jobRef,{uid,digest:file.digest,fileName:file.fileName,
-        contentType:file.contentType,pageNumber:file.pageNumber,costLimitUsd:file.costLimitUsd,target:file.target,imageAssetId:file.imageAssetId,
+        contentType:file.contentType,pageNumber:file.pageNumber,budgetAuthority:"mimo",target:file.target,imageAssetId:file.imageAssetId,
         state:"accepted",createdAt:new Date(time).toISOString(),runId:null,
         source:null,error:null});
     });
@@ -232,7 +226,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
           page_number:file.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
         :{kind:"mimo_image_artifact",artifact_id:artifact.id,
           text:"Extract the actual visible image; do not invent questions."};
-      const run=await mimo.start(input,uid,file.requestId,file.costLimitUsd);
+      const run=await mimo.start(input,uid,file.requestId);
       await jobRef.update({state:"submitted",runId:run.id,source,error:null});
       return {jobId,state:"submitted",runId:run.id};
     } catch (error) {
@@ -258,7 +252,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     return {jobs:rows.map(item=>({
       jobId:item.id,state:item.state,fileName:item.fileName,
       pageNumber:item.pageNumber,createdAt:item.createdAt,
-      target:item.target??"quiz",costLimitUsd:item.costLimitUsd??0.03,
+      target:item.target??"quiz",budgetAuthority:"mimo",
       imageAssetId:item.imageAssetId??null,
       runId:item.runId??null,error:item.error??null,
     }))};
