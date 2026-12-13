@@ -4,6 +4,9 @@ set -Eeuo pipefail
 umask 077
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
+MIMO_PIN=ee14e137138bae02ff40aa9479d6758c4045f87d
+MODE="${1:-full}"
+[[ "$MODE" == full || "$MODE" == --quizer-only ]] || { echo "Usage: $0 [--quizer-only]"; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
@@ -14,14 +17,21 @@ export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
 [[ -f functions/.env.sat-quiz-fd317 ]] || { echo "Missing existing Quizer production dotenv; do not overwrite production settings."; exit 2; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-git clone --quiet --single-branch --branch release/quizer-simple-20261213 https://github.com/azmath25/mimo-backend.git "$WORK/mimo"
-git -C "$WORK/mimo" checkout --quiet --detach ee14e137138bae02ff40aa9479d6758c4045f87d
+if [[ "$MODE" == full ]]; then
+  git clone --quiet --single-branch --branch release/quizer-simple-20261213 https://github.com/azmath25/mimo-backend.git "$WORK/mimo"
+git -C "$WORK/mimo" checkout --quiet --detach "$MIMO_PIN"
 gcloud config set project "$MIMO_PROJECT" --quiet
 (cd "$WORK/mimo" && python3 deployment/quizer-simple-release-cloudshell.py --apply && python3 deployment/publish-quizer-v3-cloudshell.py)
-gcloud config set project "$PROJECT" --quiet
-if gcloud auth application-default print-access-token >/dev/null 2>&1; then
-  gcloud auth application-default set-quota-project "$PROJECT" || echo "Using existing Cloud Shell credentials."
+else
+  echo "Resuming Quizer only; Mimo rollout and v3 publication must already be complete."
 fi
+# Cloud Shell may retain its original consumer project in environment variables
+# even after gcloud config set project. Set both CLI and ADC quota overrides.
+export GOOGLE_CLOUD_QUOTA_PROJECT="$PROJECT" CLOUDSDK_BILLING_QUOTA_PROJECT="$PROJECT"
+export GOOGLE_CLOUD_PROJECT="$PROJECT" GCLOUD_PROJECT="$PROJECT" CLOUDSDK_CORE_PROJECT="$PROJECT"
+gcloud config set project "$PROJECT" --quiet
+gcloud config set billing/quota_project "$PROJECT" --quiet
+gcloud services enable firebase.googleapis.com cloudresourcemanager.googleapis.com --project "$PROJECT" --quiet
 [[ -x node_modules/.bin/firebase ]] || npm ci --no-audit --no-fund
 [[ -d functions/node_modules/firebase-admin ]] || npm ci --prefix functions --no-audit --no-fund
 npm run prepare:backend
@@ -35,7 +45,7 @@ git -C "$WORK/core" checkout --quiet --detach c096ec6296fb3be05febf430643396cb74
 mkdir -p "$WORK/site/ai"
 cp -a "$WORK/core/dist/." "$WORK/site/"
 cp -a dist/. "$WORK/site/ai/"
-printf 'Core: %s\nAI: %s\nMimo: %s\n' "$(git -C "$WORK/core" rev-parse HEAD)" "$(git rev-parse HEAD)" "$(git -C "$WORK/mimo" rev-parse HEAD)" > "$WORK/site/release.txt"
+printf 'Core: %s\nAI: %s\nMimo: %s\n' "$(git -C "$WORK/core" rev-parse HEAD)" "$(git rev-parse HEAD)" "$MIMO_PIN" > "$WORK/site/release.txt"
 printf '{"hosting":{"site":"sat-quiz-fd317","public":"site","ignore":["firebase.json","**/.*","**/node_modules/**"]}}\n' > "$WORK/firebase.json"
 export FIREBASE_HOSTING_UPLOAD_CONCURRENCY=3
 ./node_modules/.bin/firebase deploy --project "$PROJECT" --config "$WORK/firebase.json" --only hosting --non-interactive
