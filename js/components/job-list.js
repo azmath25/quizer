@@ -7,12 +7,13 @@ const labels={publish_quiz:"Publish quiz",duplicate_quiz:"Duplicate quiz",export
 const pending=new Set(["queued","running","submitted","accepted","pending","processing","staging"]);
 const attention=new Set(["failed","attention","ready_review","budget_exhausted","unknown"]);
 const normalized=j=>({...j,status:j.status||j.state||"queued"});
+const MIMO_ENABLED=true;
 export async function mountJobs(root,{valid=()=>true}={}){
   const epoch=getSession().epoch;
   root.innerHTML='<div class="section-head"><h2>Jobs</h2><button type="button" class="button secondary small" data-refresh-jobs>Refresh</button></div><div class="job-filter actions" role="group" aria-label="Filter jobs"><button class="button ghost small" data-job-filter="active">Active</button><button class="button ghost small" data-job-filter="attention">Needs attention</button><button class="button ghost small" data-job-filter="all">All</button></div><p class="muted small" data-job-summary aria-live="polite"></p><div data-job-list></div><div class="actions" data-job-more></div>';
   const list=root.querySelector("[data-job-list]"),summary=root.querySelector("[data-job-summary]"),more=root.querySelector("[data-job-more]");
   const refresh=root.querySelector("[data-refresh-jobs]");
-  let rows=[],filter="all",timer=null,flight=null,cursor=null,issues=[],disposed=false,loaded=false;
+  let rows=[],filter="all",timer=null,flight=null,mimoFlight=null,cursor=null,issues=[],mimoIssues=[],disposed=false,loaded=false,mimoLoaded=false;
   const current=()=>!disposed&&valid()&&root.isConnected&&getSession().epoch===epoch;
   const stop=()=>{disposed=true;clearTimeout(timer);document.removeEventListener("visibilitychange",visibility);};
   function schedule(){
@@ -25,7 +26,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
   function render(){
     if(!current())return;
     const active=rows.filter(j=>pending.has(j.status)).length,needs=rows.filter(j=>attention.has(j.status)).length;
-    summary.textContent=active+" active · "+needs+" need attention"+(issues.length?" · "+issues.join(" · "):"");
+    summary.textContent=active+" active · "+needs+" need attention"+([...issues,...mimoIssues].length?" · "+[...issues,...mimoIssues].join(" · "):"");
     for(const b of root.querySelectorAll("[data-job-filter]"))b.setAttribute("aria-pressed",String(b.dataset.jobFilter===filter));
     const visible=rows.filter(j=>filter==="all"||(filter==="active"?pending.has(j.status):attention.has(j.status)));
     list.innerHTML=visible.length?visible.map(j=>{
@@ -67,8 +68,18 @@ export async function mountJobs(root,{valid=()=>true}={}){
       return {items:results.map((x,i)=>x.status==="fulfilled"?x.value:{jobId:receipts[i].jobId,label:receipts[i].label,status:"unknown",error:{message:"Status unavailable; refresh to retry."}}),fallback:true,issue:err.message};
     }
   }
+  function sortAndRender(){rows.sort((a,b)=>String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||"")));render();}
+  function loadMimo(){
+    if(!MIMO_ENABLED||!current()||mimoFlight)return;
+    mimoFlight=Promise.allSettled([listMimoExtractions(),listMimoBatches()]).then(result=>{
+      if(!current())return;mimoIssues=[];
+      for(let i=0;i<2;i++){const kind=i===0?"single":"batch",r=result[i];if(r.status==="fulfilled"){rows=rows.filter(j=>!(j.provider==="mimo"&&j.kind===kind));rows.push(...(r.value.jobs||[]).map(j=>normalized({...j,provider:"mimo",kind})));}else mimoIssues.push(kind==="single"?"AI page jobs unavailable":"AI document jobs unavailable");}
+      mimoLoaded=true;sortAndRender();
+    }).catch(()=>{if(current()){mimoIssues=["AI jobs unavailable"];render();}}).finally(()=>{mimoFlight=null;if(current())schedule();});
+  }
   function load(older=false){
     if(!current())return Promise.resolve();
+    if(!older&&(!mimoLoaded||rows.some(j=>j.provider==="mimo"&&pending.has(j.status))))loadMimo();
     if(flight)return flight;
     clearTimeout(timer);
     const next=older?cursor:null;
@@ -77,7 +88,6 @@ export async function mountJobs(root,{valid=()=>true}={}){
     flight=(async()=>{
       // Paint Quizer jobs as soon as their own request finishes. Slow Mimo
       // services must not hold the publication history hostage.
-      const mimoResults=older?null:Promise.allSettled([listMimoExtractions(),listMimoBatches()]);
       const [q]=await Promise.allSettled([getQuizer(next)]);
       if(!current())return;
       issues=[];
@@ -89,23 +99,14 @@ export async function mountJobs(root,{valid=()=>true}={}){
         if(older||!loaded||!cursor)cursor=q.value.nextCursor||null;
         if(q.value.fallback)issues.push("Recent browser receipts only: "+(q.value.issue||"Job list unavailable"));
       }else issues.push("Quizer jobs unavailable");
-      rows.sort((a,b)=>String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||"")));loaded=true;render();
-      if(mimoResults){const result=await mimoResults;if(!current())return;for(let i=0;i<2;i++){
-        const kind=i===0?"single":"batch",r=result[i];
-        if(r.status==="fulfilled"){
-          rows=rows.filter(j=>!(j.provider==="mimo"&&j.kind===kind));
-          rows.push(...(r.value.jobs||[]).map(j=>normalized({...j,provider:"mimo",kind})));
-        }else issues.push(kind==="single"?"AI page jobs unavailable":"AI document jobs unavailable");
-      }}
-      rows.sort((a,b)=>String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||"")));
-      loaded=true;render();
+      loaded=true;sortAndRender();
     })().catch(err=>{if(current())message(root,err.message);}).finally(()=>{
       flight=null;if(current()){refresh.disabled=false;schedule();}else stop();
     });
     return flight;
   }
   for(const b of root.querySelectorAll("[data-job-filter]"))b.onclick=()=>{filter=b.dataset.jobFilter;render();};
-  refresh.onclick=()=>void load();
+  refresh.onclick=()=>{loadMimo();void load();};
   await load();
   return stop;
 }
