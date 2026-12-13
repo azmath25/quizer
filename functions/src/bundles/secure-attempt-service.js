@@ -1,3 +1,4 @@
+import {isHandwrittenAnswer} from "../../shared/handwriting.js";
 import {cachedItems} from "../domain/attempt-cache-hint.js";
 // QN10.3 — private, server-only, DISABLED-BY-DEFAULT bundle attempt service.
 // NOT wired into active Firebase handlers. Browser data never provides actor,
@@ -219,7 +220,7 @@ export function createSecureBundleAttemptService({
         0,Number.MAX_SAFE_INTEGER,true);
       const item=await s.getItem(ids[i]);
       text(changes[i].value,"Response",
-        item.type==="choice"?128:item.answerMode==="manual"?10000:500);
+        item.type==="choice"?128:(item.answerMode==="manual"||isHandwrittenAnswer(changes[i].value))?10000:500);
       assert(item.type!=="choice" || changes[i].value==="" ||
         item.options.some(o=>o.id===changes[i].value),
       "INVALID_FIELDS","Choose a valid option.");
@@ -341,7 +342,7 @@ export function createSecureBundleAttemptService({
       loadAnswer({attemptId,itemId:keyId}),
       loadGrade({attemptId,itemId:keyId}),
     ]);
-    assert(item?.answerMode==="manual",
+    assert(item?.answerMode==="manual"||(item?.type==="open"&&isHandwrittenAnswer(answer?.value)),
       "INVALID_FIELDS","This response is automatically marked.");
     assert(old && old.gradingVersion===1 &&
       Number.isInteger(old.version) && old.version>=1,

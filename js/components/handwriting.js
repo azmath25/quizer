@@ -27,23 +27,23 @@ export function handwritingHTML(value){
   const paths=strokes.map(s=>'<path d="M'+s.map(p=>p.join(" ")).join(" L")+(s.length===1?' l0.1 0.1':'')+'"/>').join("");
   return '<svg role="img" aria-label="Handwritten response" viewBox="0 0 1000 600" style="display:block;width:100%;max-width:720px;height:auto;background:#fff;border:1px solid #bbb;border-radius:8px" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#183b59" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">'+paths+'</g></svg>';
 }
-export function mountHandwriting(input,{value="",manual,onChange,attemptId,itemId,uid}){
+export function mountHandwriting(input,{value="",manual,onChange,onSave,attemptId,itemId,uid}){
   const area=input.closest(".answer-area");
   if(!area)return;
-  const saved=manual?decode(value):null;
+  const saved=decode(value);
   const key="quizer.ink.scratch."+uid+"."+attemptId+"."+itemId;
   let strokes=saved||[], inkMode=!!saved, pointer=null, previous=null, used=encode(strokes).length;
   if(!manual)try{strokes=decode(sessionStorage.getItem(key))||[];used=encode(strokes).length;}catch{}
   const button=(text)=>{const b=document.createElement("button");b.type="button";b.className="button secondary small";b.textContent=text;return b;};
-  const toggle=button(manual?"Handwrite answer":"Handwriting scratchpad"),undo=button("Undo"),clear=button("Clear");
+  const toggle=button(manual?"Handwrite answer":"Handwriting scratchpad"),undo=button("Undo"),clear=button("Clear"),save=button("Save handwriting");
   const controls=document.createElement("div");controls.className="actions";controls.append(toggle);
   const pad=document.createElement("div");pad.hidden=true;
   const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
   canvas.setAttribute("aria-label",manual?"Write your submitted answer":"Handwriting scratchpad");
   canvas.style.cssText="display:block;width:100%;max-width:850px;height:auto;background:white;border:1px solid #bbb;border-radius:8px;touch-action:none;cursor:crosshair";
-  const actions=document.createElement("div");actions.className="actions";actions.append(undo,clear);
+  const actions=document.createElement("div");actions.className="actions";actions.append(undo,clear);if(manual)actions.append(save);
   const note=document.createElement("p");note.className="muted small";
-  const normalNote=manual?"Use a finger, stylus or mouse. Your drawing is saved as your answer.":"Scratch work only. Enter the final answer in the text field for automatic grading.";
+  const normalNote=manual?"Use a finger, stylus or mouse. Your drawing is submitted for teacher marking, including for short-answer questions.":"Scratch work only. Enter the final answer in the text field for automatic grading.";
   note.textContent=normalNote;pad.append(canvas,actions,note);area.append(controls,pad);
   const ctx=canvas.getContext("2d");if(!ctx){controls.remove();pad.remove();return;}
   function line(a,b){ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(b[0]+(a===b ? 0.1 : 0),b[1]+(a===b ? 0.1 : 0));ctx.stroke();}
@@ -54,7 +54,8 @@ export function mountHandwriting(input,{value="",manual,onChange,attemptId,itemI
     if(manual){
       if(inkMode&&strokes.length&&!confirm("Replace the handwritten answer with a typed answer?"))return;
       if(!inkMode&&input.value.trim()&&!confirm("Replace the typed answer with handwriting?"))return;
-      strokes=[];used=0;input.value="";inkMode=!inkMode;onChange("");
+      const opening=!inkMode;strokes=[];used=0;input.value="";inkMode=opening;onChange("");
+      if(opening)try{const old=decode(sessionStorage.getItem(key));if(old?.length){strokes=old;persist();sessionStorage.removeItem(key);}}catch{}
     }else inkMode=!inkMode;
     visibility();
   };
@@ -72,6 +73,7 @@ export function mountHandwriting(input,{value="",manual,onChange,attemptId,itemI
   });
   function finish(e){if(e.pointerId!==pointer)return;pointer=null;previous=null;persist();}
   canvas.addEventListener("pointerup",finish);canvas.addEventListener("pointercancel",finish);canvas.addEventListener("lostpointercapture",finish);
+  save.onclick=async()=>{if(pointer!==null||!strokes.length)return;persist();save.disabled=true;note.textContent="Saving handwriting…";try{await onSave?.();note.textContent="Handwriting saved.";}catch(error){note.textContent=error?.message||"Not saved. Retry.";}finally{save.disabled=false;}};
   undo.onclick=()=>{if(pointer!==null)return;strokes.pop();render();persist();note.textContent=normalNote;};
   clear.onclick=()=>{if(pointer!==null)return;strokes=[];render();persist();note.textContent=normalNote;};
   if(saved)input.value="";

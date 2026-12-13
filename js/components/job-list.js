@@ -32,7 +32,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
       const id=j.jobId||j.id,kind=j.kind||"",mimo=j.provider==="mimo";
       const stage=j.progress?.stage||j.status, total=Number(j.progress?.total)||0, done=Math.max(0,Number(j.progress?.processed)||0);
       const exported=kind.startsWith("export")&&j.status==="succeeded";
-      const state=({ready_review:"Ready for review",attention:"Needs action",budget_exhausted:"Paused",succeeded:"Completed"})[j.status]||j.status;
+      const state=({unknown:"Status unavailable",ready_review:"Ready for review",attention:"Needs action",budget_exhausted:"Paused",succeeded:"Completed"})[j.status]||j.status;
       const title=j.fileName||j.label||labels[kind]||(mimo?"Document extraction":kind.replaceAll("_"," "))||"Processing job";
       return '<div class="list-row job-row"><div class="row-main"><h3>'+e(title)+'</h3><p>'+e(stage)+(j.updatedAt||j.createdAt?" · "+date(j.updatedAt||j.createdAt):"")+'</p>'+
       (total>0?'<div class="job-progress"><progress max="'+total+'" value="'+Math.min(done,total)+'" aria-label="Job progress"></progress><span>'+done+' / '+total+'</span></div>':"")+
@@ -55,14 +55,13 @@ export async function mountJobs(root,{valid=()=>true}={}){
     },root);
   }
   async function getQuizer(next){
-    try{return await api("listMyJobs",{limit:50,...(next?{cursor:next}:{})});}
+    try{const page=await api("listMyJobs",{limit:50,...(next?{cursor:next}:{})});if(next)return page;const known=new Set((page.items||[]).map(j=>j.jobId||j.id));const receipts=readJobReceipts().filter(x=>!known.has(x.jobId)).slice(0,10);const extra=await Promise.allSettled(receipts.map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));return {...page,items:[...(page.items||[]),...extra.filter(x=>x.status==="fulfilled").map(x=>x.value)]};}
     catch(err){
       // Only fall back for a missing endpoint on an older backend, not
       // for connectivity, permissions or rate-limit failures.
-      const reason=err.details?.reason||err.reason;
-      if(next||reason!=="INVALID_FIELDS"||!/unknown action/i.test(err.message||""))throw err;
+      if(next)throw err;
       const results=await Promise.allSettled(readJobReceipts().slice(0,10).map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));
-      return {items:results.filter(x=>x.status==="fulfilled").map(x=>x.value),fallback:true};
+      return {items:results.map((x,i)=>x.status==="fulfilled"?x.value:{jobId:readJobReceipts()[i]?.jobId,label:readJobReceipts()[i]?.label,status:"unknown",error:{message:"Status unavailable; refresh to retry."}}),fallback:true,issue:err.message};
     }
   }
   function load(older=false){
@@ -84,7 +83,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
         fresh.forEach(j=>byId.set(j.jobId||j.id,j));
         rows=[...rows.filter(j=>j.provider==="mimo"),...byId.values()];
         if(older||!loaded||!cursor)cursor=q.value.nextCursor||null;
-        if(q.value.fallback)issues.push("Recent browser receipts only");
+        if(q.value.fallback)issues.push("Recent browser receipts only: "+(q.value.issue||"Job list unavailable"));
       }else issues.push("Quizer jobs unavailable");
       if(!older)for(let i=1;i<3;i++){
         const kind=i===1?"single":"batch",r=result[i];

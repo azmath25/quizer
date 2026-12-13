@@ -1,3 +1,4 @@
+import {isHandwrittenAnswer} from "../../shared/handwriting.js";
 import {cachedItems} from "../domain/attempt-cache-hint.js";
 import { randomInt } from "node:crypto";
 import {
@@ -443,7 +444,7 @@ define(
         "Response",
         item.type === "choice"
           ? 128
-          : item.answerMode === "manual"
+          : (item.answerMode === "manual" || isHandwrittenAnswer(change.value))
             ? 10000
             : 500,
       );

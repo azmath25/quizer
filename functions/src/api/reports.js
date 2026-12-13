@@ -1,3 +1,4 @@
+import {isHandwrittenAnswer} from "../../shared/handwriting.js";
 import {cachedItems} from "../domain/attempt-cache-hint.js";
 import {
   define,
@@ -218,11 +219,6 @@ define(
       key = await c.get(
         `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/grading/${itemId}`,
       );
-    assert(
-      item.answerMode === "manual",
-      "INVALID_FIELDS",
-      "This response is automatically marked.",
-    );
     number(r.points, "Mark", 0, item.points);
     text(r.feedback ?? "", "Feedback", 30000);
     text(r.reason ?? "", "Reason", 500);
@@ -233,6 +229,7 @@ define(
       `attempts/${r.attemptId}/answers/${itemId}`,
       false,
     );
+    assert(item.answerMode==="manual"||(item.type==="open"&&isHandwrittenAnswer(answer?.value)),"INVALID_FIELDS","This response is automatically marked.");
     assert(
       answer?.value?.trim(),
       "INVALID_FIELDS",

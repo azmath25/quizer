@@ -67,11 +67,7 @@ export async function problemForm(
   let questionBindings = { ...c.questionAssetBindings },
     solutionBindings = { ...g.solutionAssetBindings },
     images = {};
-  if (context)
-    images = await resolveImages(
-      { ...questionBindings, ...solutionBindings },
-      context,
-    );
+
   root.innerHTML = `<div class="tabs mobile-editor-tabs" role="tablist" aria-label="Problem editor"><button role="tab" aria-selected="true" data-editor-tab="edit">Edit</button><button role="tab" aria-selected="false" data-editor-tab="preview">Preview</button></div><form id="problem-form"><div class="editor-grid" data-tab="edit"><div class="editor-panel"><section class="panel stack"><div class="section-head"><h2>Problem</h2></div><div class="form-grid">${field("Title", "title", "text", m.title, 'required maxlength="200"')}${select(
     "Response type",
     "mode",
@@ -144,8 +140,7 @@ export async function problemForm(
     const data = collect();
     const node = root.querySelector("#problem-preview");
     clearMath(node);
-    node.innerHTML = problemPreview(data.content, data.grading, images);
-    typeset(node);
+    try {node.innerHTML = problemPreview(data.content, data.grading, images);void typeset(node);}catch(error){node.innerHTML="<p class=\"notice warning\">Preview unavailable. Edit the source and retry.</p><pre>"+e(data.content.statementLatex)+"</pre>";}
   }
   const store = drafts(`problem.${initial.problemId ?? "new"}`);
   function changed() {
@@ -221,9 +216,10 @@ export async function problemForm(
     ]
       .map(
         (a) =>
-          `<div class="image-row">${images[a.name] ? `<img src="${e(images[a.name])}" alt="${e(a.name)}" referrerpolicy="no-referrer">` : ""}<code>\\includegraphics{${e(a.name)}}</code><button type="button" class="button ghost small" data-insert="${e(a.name)}" data-target="${a.type}">Insert</button></div>`,
+          `<div class="image-row">${images[a.name] ? `<img src="${e(images[a.name])}" alt="${e(a.name)}" referrerpolicy="no-referrer">` : ""}<code>\\includegraphics{${e(a.name)}}</code><button type="button" class="button ghost small" data-insert="${e(a.name)}" data-target="${a.type}">Insert</button>${readOnly?"":`<button type="button" class="button ghost small" data-remove-image="${e(a.name)}" data-image-kind="${a.type}">Remove link</button>`}</div>`,
       )
       .join("");
+    root.querySelectorAll("[data-remove-image]").forEach(b=>b.onclick=()=>{const map=b.dataset.imageKind==="question"?questionBindings:solutionBindings;delete map[b.dataset.removeImage];imageRows();changed();});
     root.querySelectorAll("[data-insert]").forEach(
       (b) =>
         (b.onclick = () => {
@@ -323,7 +319,8 @@ export async function problemForm(
     if (uploading) throw Error("Wait for the image upload to finish before saving.");
     const data = collect();
     validateMetadata(data.metadata);
-    validateProblem(data.content, data.grading);
+    const payload=problemSavePayload(data,savedBaseline,persisted);
+    if(payload.content)validateProblem(data.content,data.grading);
     if (persisted && savedBaseline && JSON.stringify(data) === JSON.stringify(savedBaseline)) {
       dirty = false;
       store.clear();
@@ -335,7 +332,7 @@ export async function problemForm(
     const wasInert = root.inert;
     root.inert = true;
     try {
-      await onSave(problemSavePayload(data, savedBaseline, persisted));
+      await onSave(payload);
       savedBaseline = structuredClone(data);
       persisted = true;
       dirty = false;
@@ -351,6 +348,7 @@ export async function problemForm(
   imageRows();
   modeChanged();
   savedBaseline = structuredClone(collect());
+  if(context)void (async()=>{const entries=Object.entries({...questionBindings,...solutionBindings});const links=await Promise.allSettled(entries.map(async ([alias,id])=>[alias,(await resolveImages({[alias]:id},context))[alias]]));if(!root.isConnected)return;for(const row of links)if(row.status==="fulfilled"&&row.value[1])images[row.value[0]]=row.value[1];if(links.some(row=>row.status==="rejected"))root.querySelector("[data-image-status]").textContent="Some existing images could not load. You can still edit the source or replace/remove image links.";imageRows();preview();})();
   const saved = readOnly ? null : store.read();
   if (saved)
     draftBanner(root, saved, {
