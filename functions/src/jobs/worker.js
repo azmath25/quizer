@@ -318,17 +318,15 @@ export async function runJob(db, jobId) {
               "FAILED_PRECONDITION",
               "Grading has already completed.",
             );
-            for (const itemId of a.order.slice(start, start + 20)) {
-              const item = await c.get(
-                  `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`,
-                ),
-                key = await c.get(
-                  `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/grading/${itemId}`,
-                ),
-                answer = await c.get(
-                  `attempts/${job.targetId}/answers/${itemId}`,
-                  false,
-                );
+            const ids=a.order.slice(start,start+20);
+            const docs=await c.getMany(ids.flatMap(itemId=>[
+              `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`,
+              `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/grading/${itemId}`,
+              `attempts/${job.targetId}/answers/${itemId}`
+            ]),false);
+            for(let i=0;i<ids.length;i++){
+              const itemId=ids[i],[item,key,answer]=docs.slice(i*3,i*3+3);
+              assert(item&&key,"RESOURCE_UNAVAILABLE","Pinned grading content unavailable.");
               const g = gradeSnapshotAnswer(
                 item,
                 key,

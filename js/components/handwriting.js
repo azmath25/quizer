@@ -37,8 +37,9 @@ export function mountHandwriting(input,{value="",manual,onChange,onSave,attemptI
   const button=(text)=>{const b=document.createElement("button");b.type="button";b.className="button secondary small";b.textContent=text;return b;};
   const toggle=button(manual?"Handwrite answer":"Handwriting scratchpad"),undo=button("Undo"),clear=button("Clear"),save=button("Save handwriting");
   const controls=document.createElement("div");controls.className="actions";controls.append(toggle);
-  const pad=document.createElement("div");pad.hidden=true;
+  const pad=document.createElement("div");pad.className="handwriting-workspace";pad.hidden=true;
   const canvas=document.createElement("canvas");canvas.width=W;canvas.height=H;
+  canvas.tabIndex=0;
   canvas.setAttribute("aria-label",manual?"Write your submitted answer":"Handwriting scratchpad");
   canvas.style.cssText="display:block;width:100%;max-width:850px;height:auto;background:white;border:1px solid #bbb;border-radius:8px;touch-action:none;cursor:crosshair";
   const actions=document.createElement("div");actions.className="actions";actions.append(undo,clear);if(manual)actions.append(save);
@@ -61,7 +62,7 @@ export function mountHandwriting(input,{value="",manual,onChange,onSave,attemptI
   };
   function point(e){const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(W,Math.round((e.clientX-r.left)*W/r.width))),Math.max(0,Math.min(H,Math.round((e.clientY-r.top)*H/r.height)))];}
   canvas.addEventListener("pointerdown",e=>{
-    if(pointer!==null||e.button!==0||used+8>LIMIT)return;
+    if(pointer!==null||(e.pointerType==="mouse"&&e.button!==0)||used+8>LIMIT)return;
     e.preventDefault();pointer=e.pointerId;canvas.setPointerCapture(pointer);
     previous=point(e);strokes.push([previous]);used+=5;line(previous,previous);
   });
@@ -71,9 +72,11 @@ export function mountHandwriting(input,{value="",manual,onChange,onSave,attemptI
     if(used+4>LIMIT){note.textContent="Drawing limit reached. Undo or clear to add more.";return;}
     strokes.at(-1).push(p);used+=4;line(previous,p);previous=p;
   });
-  function finish(e){if(e.pointerId!==pointer)return;pointer=null;previous=null;persist();}
+  function finish(e){if(pointer===null||(e.pointerId!==undefined&&e.pointerId!==pointer))return;pointer=null;previous=null;persist();}
+  canvas.addEventListener("quizer-finish-ink",finish);
+  for(const type of ["touchstart","touchmove","touchend","touchcancel"])canvas.addEventListener(type,e=>e.stopPropagation(),{passive:true});
   canvas.addEventListener("pointerup",finish);canvas.addEventListener("pointercancel",finish);canvas.addEventListener("lostpointercapture",finish);
-  save.onclick=async()=>{if(pointer!==null||!strokes.length)return;persist();save.disabled=true;note.textContent="Saving handwriting…";try{await onSave?.();note.textContent="Handwriting saved.";}catch(error){note.textContent=error?.message||"Not saved. Retry.";}finally{save.disabled=false;}};
+  save.onclick=async()=>{finish({});if(!strokes.length)return;persist();save.disabled=true;note.textContent="Saving handwriting…";try{await onSave?.();note.textContent="Handwriting saved.";}catch(error){note.textContent=error?.message||"Not saved. Retry.";}finally{save.disabled=false;}};
   undo.onclick=()=>{if(pointer!==null)return;strokes.pop();render();persist();note.textContent=normalNote;};
   clear.onclick=()=>{if(pointer!==null)return;strokes=[];render();persist();note.textContent=normalNote;};
   if(saved)input.value="";

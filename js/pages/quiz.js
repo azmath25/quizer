@@ -571,7 +571,9 @@ async function runner(root, initial, session) {
   async function navigate(target) {
     if(target===index||navigating||target<0||target>=a.order.length||stopped)return;
     if(a.settings.allowBack){
+      question.querySelector("canvas")?.dispatchEvent(new Event("quizer-finish-ink"));
       index=target;rememberCursor();queueFlags();
+      if(pending.size)void flush().catch(()=>{});
       void showQuestion().catch(error=>{if(!stopped&&index===target){question.innerHTML=notice(error.message||"Could not load problem.","warning")+'<button class="button secondary" id="retry-local-question">Retry</button>';question.querySelector("#retry-local-question").onclick=()=>void showQuestion().catch(err=>saveLabel(err.message,true));}});
       question.scrollIntoView({block:"start",behavior:scrollBehavior()});
       return;
@@ -601,6 +603,7 @@ async function runner(root, initial, session) {
     }
   }
   async function submit() {
+    question.querySelector("canvas")?.dispatchEvent(new Event("quizer-finish-ink"));
     await syncChain.catch(()=>{});
     await flush();
     const remaining = a.order.length - a.answeredCount;
@@ -683,7 +686,7 @@ async function runner(root, initial, session) {
     }
   };
   const visibility = () => {
-    if (document.hidden) {flush().catch(()=>{});void sendUiState().catch(()=>{});}
+    if (document.hidden) {question.querySelector("canvas")?.dispatchEvent(new Event("quizer-finish-ink"));flush().catch(()=>{});void sendUiState().catch(()=>{});}
     else checkExpiry().catch(() => {});
   };
   const sessionCleared = () => {
@@ -726,10 +729,11 @@ async function runner(root, initial, session) {
     // Never turn a swipe on interactive controls or horizontally scrollable
     // LaTeX into unintended navigation; only blank question space swipes.
     touch = event.target.closest(
-      "button, a, input, textarea, select, label, [contenteditable], .math-content, [role=button]",
+      "button, a, input, textarea, select, label, canvas, .answer-area, [contenteditable], .math-content, [role=button]",
     ) ? null : event.changedTouches[0];
   };
   const swipeEnd = (event) => {
+    if (event.target.closest?.("canvas, .answer-area")) {touch=null;return;}
     if (!touch || document.documentElement.dataset.input !== "touch") return;
     const dx = event.changedTouches[0].clientX - touch.clientX,
       dy = event.changedTouches[0].clientY - touch.clientY;
@@ -740,6 +744,7 @@ async function runner(root, initial, session) {
   const panel = root.querySelector("#question-panel");
   panel.addEventListener("touchstart", swipeStart, { passive: true });
   panel.addEventListener("touchend", swipeEnd, { passive: true });
+  panel.addEventListener("touchcancel",()=>{touch=null;},{passive:true});
   onLeave(() => {
     if(!stopped)void sendUiState().catch(()=>{});
     clearTimeout(uiTimer);
