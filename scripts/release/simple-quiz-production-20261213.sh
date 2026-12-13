@@ -15,18 +15,20 @@ export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 git clone --quiet --single-branch --branch release/quizer-simple-20261213 https://github.com/azmath25/mimo-backend.git "$WORK/mimo"
-git -C "$WORK/mimo" checkout --quiet --detach 13a74f9b338e2c1be9785fae2a857f1404edb3b5
+git -C "$WORK/mimo" checkout --quiet --detach ee14e137138bae02ff40aa9479d6758c4045f87d
 gcloud config set project "$MIMO_PROJECT" --quiet
-(cd "$WORK/mimo" && python3 deployment/quizer-simple-release-cloudshell.py --apply && python3 deployment/publish-quizer-v2-cloudshell.py)
+(cd "$WORK/mimo" && python3 deployment/quizer-simple-release-cloudshell.py --apply && python3 deployment/publish-quizer-v3-cloudshell.py)
 gcloud config set project "$PROJECT" --quiet
-gcloud auth application-default set-quota-project "$PROJECT"
+if gcloud auth application-default print-access-token >/dev/null 2>&1; then
+  gcloud auth application-default set-quota-project "$PROJECT" || echo "Using existing Cloud Shell credentials."
+fi
 [[ -x node_modules/.bin/firebase ]] || npm ci --no-audit --no-fund
 [[ -d functions/node_modules/firebase-admin ]] || npm ci --prefix functions --no-audit --no-fund
 npm run prepare:backend
 npm run build
 # Previous api and compiler bridge are already deployed; update only new quiz
 # PDF and changed batch entry points, reconciliation and scheduled worker.
-./node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --only 'functions:mathquiz:mimoQuizPdf,functions:mathquiz:mimoBatchStart,functions:mathquiz:mimoBatchGetPage,functions:mathquiz:mimoBatchImage,functions:mathquiz:mimoBatchReconcile,functions:mathquiz:mimoBatchRetryPage,functions:mathquiz:mimoBatchSweep'
+./node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --only 'functions:mathquiz:mimoQuizPdf,functions:mathquiz:mimoBatchStart,functions:mathquiz:mimoBatchGetPage,functions:mathquiz:mimoBatchImage,functions:mathquiz:mimoBatchRetryFigure,functions:mathquiz:mimoBatchReconcile,functions:mathquiz:mimoBatchRetryPage,functions:mathquiz:mimoBatchSweep'
 git clone --quiet --single-branch --branch perf/quizer-latency-20261213 https://github.com/azmath25/quizer.git "$WORK/core"
 git -C "$WORK/core" checkout --quiet --detach c096ec6296fb3be05febf430643396cb741c1cb3
 (cd "$WORK/core" && node scripts/build.mjs)

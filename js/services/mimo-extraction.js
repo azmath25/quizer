@@ -93,6 +93,7 @@ export const readMimoBatch=jobId=>invoke("mimoBatchStatus",{jobId},30000);
 /** Checks existing run IDs only: never re-uploads or starts a paid workflow. */
 export const reconcileMimoBatch=jobId=>invoke("mimoBatchReconcile",{jobId},60000);
 export const retryMimoBatchPage=(jobId,pageNumber,expectedAttempt)=>invoke("mimoBatchRetryPage",{jobId,pageNumber,expectedAttempt},60000);
+export const retryMimoBatchFigure=(jobId,pageNumber,alias)=>invoke("mimoBatchRetryFigure",{jobId,pageNumber,alias},115000);
 export const resumeMimoBatchBudget=jobId=>invoke("mimoBatchResumeBudget",{jobId},60000);
 export const readMimoBatchPage=(jobId,pageNumber)=>
   invoke("mimoBatchGetPage",{jobId,pageNumber},30000);
