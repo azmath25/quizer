@@ -114,6 +114,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
 <link rel="stylesheet" href="assets/css/ai-studio-atlas-v2.css?v=20261212-critical">
 <link rel="stylesheet" href="assets/css/ai-workspace.css?v=20261213-preferences">
+<link rel="stylesheet" href="assets/css/ai-release-layout.css?v=20261213">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -200,7 +201,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
               <form class="composer axiom-composer" id="ai-chat-form">
                 <textarea id="ai-prompt" rows="2" maxlength="3000" aria-label="Your message" placeholder="Message the assistant..."></textarea>
                 <div class="composer-tools">
-                  <button class="compose-btn" type="button" data-act="attach" title="Attach a PNG or JPEG photo for private extraction"><svg class="ico sm" aria-hidden="true"><use href="#ic-paperclip"/></svg><span>Photo</span></button>
+                  <button class="compose-btn" type="button" data-act="attach" title="Attach a PDF page or image for private extraction"><svg class="ico sm" aria-hidden="true"><use href="#ic-paperclip"/></svg><span>Attach</span></button>
                   <button class="compose-btn" id="ai-snip-math" type="button" title="Snip visible page text and recover MathJax LaTeX"><svg class="ico sm" aria-hidden="true"><use href="#ic-snip"/></svg><span>Snip</span></button>
                   <button class="compose-btn ai-mode-choice" id="ai-choose-mode" type="button" aria-label="Choose assistant mode"><span id="compose-mode">General chat</span><svg class="ico sm" aria-hidden="true"><use href="#ic-chevron"/></svg></button>
                   <button class="send" id="ai-send" type="submit" aria-label="Send message" title="Send · Enter"><svg class="ico" aria-hidden="true"><use href="#ic-send"/></svg></button>

@@ -1,3 +1,4 @@
+import {openQuizPdf} from "../services/quiz-pdf.js";
 import {announceJob,rememberJob} from "../services/job-receipts.js";
 import { installEditorWorkspace } from "../components/workspace-controls.js";
 import { go, onLeave, onLeaveGuard } from "../core/router.js";
@@ -545,7 +546,7 @@ async function edit(root, quizId) {
         ["never", "Never"],
       ],
       draft.settings.solutionRelease,
-    )}</div><p class="muted small">Written answers remain provisional until marked. Set quiz closing time in Manage → Access when using after-close release.</p></section></div><section class="panel quiz-problem-list"><div class="section-head"><h2>Problems</h2><a href="problems.html?quiz=${e(quizId)}">Add from bank ${icon("plus")}</a></div><div id="slots"></div><div class="actions">${linkButton("Create a problem", `problem-edit.html?returnTo=${encodeURIComponent("upload.html?id=" + quizId)}`, "secondary", "plus")}</div></section><aside class="panel editor-preview" id="quiz-preview-panel" role="tabpanel" aria-labelledby="quiz-preview-tab"><div class="section-head"><h2>Preview</h2><button type="button" class="button ghost small" id="refresh-preview">Refresh</button></div><div id="editor-preview"></div><button type="button" class="button secondary load-more" id="more-preview" hidden>More problems</button></aside></div><div class="editor-actions"><span class="save-state" id="save-state" role="status" aria-live="polite" aria-atomic="true">Saved draft · version ${draft.version}</span><div class="actions"><button type="submit" class="button secondary" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save draft</button><button type="button" class="button primary" id="publish" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save & publish</button></div></div></form>`;
+    )}</div><p class="muted small">Written answers remain provisional until marked. Set quiz closing time in Manage → Access when using after-close release.</p></section></div><section class="panel quiz-problem-list"><div class="section-head"><h2>Problems</h2><a href="problems.html?quiz=${e(quizId)}">Add from bank ${icon("plus")}</a></div><div id="slots"></div><div class="actions">${linkButton("Create a problem", `problem-edit.html?returnTo=${encodeURIComponent("upload.html?id=" + quizId)}`, "secondary", "plus")}</div></section><aside class="panel editor-preview" id="quiz-preview-panel" role="tabpanel" aria-labelledby="quiz-preview-tab"><div class="section-head"><h2>Preview</h2><div class="actions"><button type="button" class="button secondary small" id="download-pdf">Download PDF</button><button type="button" class="button ghost small" id="refresh-preview">Refresh</button></div></div><div id="editor-preview"></div><button type="button" class="button secondary load-more" id="more-preview" hidden>More problems</button></aside></div><div class="editor-actions"><span class="save-state" id="save-state" role="status" aria-live="polite" aria-atomic="true">Saved draft · version ${draft.version}</span><div class="actions"><button type="submit" class="button secondary" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save draft</button><button type="button" class="button primary" id="publish" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save & publish</button></div></div></form>`;
   const form = root.querySelector("#quiz-form"),
     saveState = root.querySelector("#save-state"),
     preview = root.querySelector("#editor-preview");
@@ -976,6 +977,7 @@ async function edit(root, quizId) {
     dirty = false;
     return true;
   }).then(published => { if (published === true && root.isConnected) go(`quiz-manage.html?id=${quizId}`); }));
+  action(root, "#download-pdf", async () => {if(dirty)message(root,"PDF uses the last saved draft. Save first to include edits.","info");await openQuizPdf(quizId);});
   action(root, "#refresh-preview", () => previewPage());
   action(root, "#more-preview", () => previewPage(false));
   bindAccessibleTabs(root,"[data-editor-tab]",b=>{

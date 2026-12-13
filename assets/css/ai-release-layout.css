@@ -1,0 +1,21 @@
+/* Final layout pass: preserve existing Quizer palette and global navigation. */
+.axiom-studio .axiom-center,.axiom-studio .axiom-stage,.axiom-studio .studio-chat-panel,.axiom-studio .studio-jobs-panel{min-width:0;min-height:0}
+.axiom-studio .conversation.axiom-thread{overscroll-behavior:contain}
+.axiom-studio .message-list{width:100%;max-width:820px}
+.axiom-studio .axiom-composer-inner{width:100%;max-width:820px;margin-inline:auto}
+.axiom-studio .composer.axiom-composer textarea{font-size:15px;line-height:1.6}
+.axiom-studio .composer-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.axiom-studio .composer-tools .compose-btn{min-height:38px}
+.axiom-studio .composer-tools .send{margin-inline-start:auto;flex:0 0 42px;height:40px}
+.axiom-studio .ai-doc-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.axiom-studio .ai-doc-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.axiom-studio .ai-document-review-page{display:grid;gap:12px;border-bottom:1px solid var(--border);padding:18px 0;min-width:0}
+.axiom-studio .ai-document-review-page>.ai-review{gap:8px}
+.axiom-studio .ai-review-card{min-width:0;margin:4px 0;padding:16px}
+.axiom-studio .ai-review label:has(input[type=checkbox]){display:flex;flex-direction:row;align-items:center;gap:9px;line-height:1.5}
+.axiom-studio .ai-review input[type=checkbox]{flex:0 0 17px;width:17px;height:17px;padding:0;accent-color:var(--brand)}
+.axiom-studio .ai-review-card textarea{min-height:84px;resize:vertical}
+.axiom-studio .ai-review .ai-buttons{justify-content:flex-end;flex-wrap:wrap}
+.axiom-studio .ai-job-view>.ai-primary{margin-block:12px}
+.axiom-studio #ai-library-list .document-card{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){.axiom-studio .composer-tools{gap:4px}.axiom-studio .composer-tools .compose-btn{min-height:36px}.axiom-studio .composer.axiom-composer textarea{font-size:16px}.axiom-studio .ai-doc-actions{width:100%}.axiom-studio .ai-doc-actions>button{flex:1;white-space:normal}.axiom-studio .ai-review-card{padding:12px}.axiom-studio .ai-review-card textarea{font-size:16px}.axiom-studio .ai-page-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.axiom-studio .ai-document-review-page{padding-block:12px}}
