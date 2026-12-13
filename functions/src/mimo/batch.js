@@ -50,10 +50,7 @@ function validateBatch(data){
   ].includes(k)))fail("INVALID_FIELDS");
   const target=data.target??"quiz";
   if(!["quiz","bank"].includes(target))fail("INVALID_FIELDS");
-  const perPageUsd=data.perPageUsd??0.15, totalUsd=data.totalUsd??15;
-  if(!money(perPageUsd)||perPageUsd<0.03||perPageUsd>0.5||
-    !money(totalUsd)||totalUsd<perPageUsd||totalUsd>50)
-    fail("INVALID_FIELDS");
+  // Legacy monetary fields are accepted but never used to admit AI work.
   const start=data.pageStart??1,end=data.pageEnd??0;
   if(!Number.isInteger(start)||start<1||start>100||
     !Number.isInteger(end)||end<0||end>100||(end!==0&&end<start))
@@ -64,7 +61,7 @@ function validateBatch(data){
   });
   if(file.contentType!=="application/pdf"&&(start!==1||![0,1].includes(end)))
     fail("INVALID_FIELDS");
-  return {...file,target,start,end,perPageUsd,totalUsd};
+  return {...file,target,start,end};
 }
 
 const pageSource=(job,n)=>({
@@ -101,8 +98,6 @@ export function createBatchService({
         existing=job.data();
         if(existing.uid!==uid||existing.digest!==file.digest||
            existing.target!==file.target||
-           existing.perPageUsd!==file.perPageUsd||
-           existing.totalUsd!==file.totalUsd||
            existing.pageStart!==file.start||existing.pageEndRequested!==file.end)
           fail("REQUEST_ID_CONFLICT");
         return;
@@ -116,8 +111,7 @@ export function createBatchService({
       tx.create(ref,{
         jobId,uid,requestId:file.requestId,digest:file.digest,
         fileName:file.fileName,contentType:file.contentType,
-        target:file.target,perPageUsd:file.perPageUsd,totalUsd:file.totalUsd,
-        reservedUsd:0,pageStart:file.start,pageEndRequested:file.end,
+        target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
         needsAttentionPolling:false,
@@ -146,7 +140,7 @@ export function createBatchService({
         state:"running",needsAttentionPolling:false,error:null,updatedAt:time(),
       });
       return {jobId,state:"running",pageCount:pages.length,documentPages:total,
-        target:file.target,totalUsd:file.totalUsd,perPageUsd:file.perPageUsd};
+        target:file.target,budgetAuthority:"mimo"};
     }catch(error){
       const code=error?.code||"MIMO_UPSTREAM_UNAVAILABLE";
       await ref.update({state:code==="MIMO_OUTCOME_UNKNOWN"?"attention":"failed",
@@ -171,10 +165,10 @@ export function createBatchService({
       documentPages:job.documentPages||0,pageCount:job.pages?.length||0,
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
-      reservedUsd:job.reservedUsd||0,totalUsd:job.totalUsd,
-      perPageUsd:job.perPageUsd,
+      budgetAuthority:"mimo",
       pages:(job.pages||[]).map(p=>({
-        number:p.number,state:p.state,runId:p.runId||null,
+        number:p.number,state:p.state,runId:p.runId||null,attempt:p.attempt||1,
+        priorRunIds:p.priorRunIds||[],
         questionCount:p.questionCount||0,figureCount:p.figureCount||0,
         ...(typeof p.reviewSaved==="boolean"?{reviewSaved:p.reviewSaved,approvedCount:p.approvedCount||0}:{}),
         hasReconstruction:p.hasReconstruction===true,
@@ -370,16 +364,11 @@ export function createBatchService({
       if(active>=MAX_ACTIVE_PAGES_PER_DOCUMENT)return;
       const next=pages.findIndex(p=>p.state==="queued");
       if(next<0)return;
-      // Reserve worst-case costs before starting; never count a failed run as free.
-      const newReserved=Math.round((job.reservedUsd+job.perPageUsd)*100)/100;
-      if(newReserved>job.totalUsd+0.0000001){
-        tx.update(ref,{state:"budget_exhausted",
-          needsAttentionPolling:pages.some(p=>p.state==="submitted"),updatedAt:time()});return;
-      }
+      // Spending admission happens exclusively in Mimo before provider calls.
       const page={...pages[next],state:"claiming",
         claimId:randomUUID(),claimedAt:time()};
       const changed=pages.slice();changed[next]=page;
-      tx.update(ref,{pages:changed,reservedUsd:newReserved,updatedAt:time()});
+      tx.update(ref,{pages:changed,budgetAuthority:"mimo",updatedAt:time()});
       selected={job:{...job,pages:changed},page};
     });
     return selected;
@@ -400,8 +389,7 @@ export function createBatchService({
       const complete=changed.every(p=>p.state==="completed");
       // Budget exhaustion/attention stops NEW paid calls, but must not
       // conceal in-flight submissions or their independently saved results.
-      const nextState=job.state==="budget_exhausted"?"budget_exhausted":
-        hasAttention?"attention":complete?"ready_review":"running";
+      const nextState=hasAttention?"attention":complete?"ready_review":"running";
       tx.update(ref,{pages:changed,state:nextState,
         needsAttentionPolling:nextState!=="running"&&changed.some(p=>p.state==="submitted"),
         updatedAt:time(),...jobPatch});
@@ -414,7 +402,7 @@ export function createBatchService({
     try{
       const mimo=transport();
       const run=await mimo.start(sourceInput(job,page.number),
-        job.uid, "batch_"+hash(jobId+":"+page.number).slice(0,48),job.perPageUsd);
+        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48));
       await mark(jobId,page.number,{state:"claiming",claimId:page.claimId},
         {state:"submitted",runId:run.id,stage:"processor",stageStatus:"queued",error:null});
     }catch(error){
@@ -518,6 +506,41 @@ export function createBatchService({
       neverStartedNewRuns:true};
   }
 
+  async function retryPage({auth,data}){
+    if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber","expectedAttempt"].includes(k))||
+      !Number.isInteger(data.pageNumber)||!Number.isSafeInteger(data.expectedAttempt)||data.expectedAttempt<1)fail("INVALID_FIELDS");
+    const {ref,job}=await owned(auth,data.jobId);
+    const page=(job.pages||[]).find(p=>p.number===data.pageNumber);
+    if(!page||page.state!=="attention"||!page.runId||(page.attempt||1)!==data.expectedAttempt)fail("JOB_NOT_READY");
+    const run=await transport().run(page.runId);
+    // Never replay an unknown delivery or a run requiring approval.
+    if(!["failed","cancelled","completed"].includes(run.status))fail("JOB_NOT_READY");
+    if(run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION")fail("JOB_NOT_READY");
+    await db.runTransaction(async tx=>{
+      const snap=await tx.get(ref),checkpoint=await tx.get(recordRef(job.jobId,page.number));
+      const current=snap.data(),pages=current?.pages||[];
+      const at=pages.findIndex(p=>p.number===page.number),old=pages[at];
+      if(!current||current.uid!==job.uid||!old||old.state!=="attention"||old.runId!==page.runId||(old.attempt||1)!==data.expectedAttempt||checkpoint.exists)fail("JOB_NOT_READY");
+      const next=pages.slice();
+      next[at]={...old,state:"queued",attempt:data.expectedAttempt+1,priorRunIds:[...(old.priorRunIds||[]),old.runId].slice(-50),runId:null,claimId:null,claimedAt:null,error:null,stage:"queued",stageStatus:"queued",retryAt:null,retryCount:0,diagnosticCode:null,diagnosticHttpStatus:null};
+      // Other attention pages may still need reconciliation. Retrying a
+      // confirmed failure must not replay them or invalidate successful reviews.
+      tx.update(ref,{pages:next,state:"running",budgetAuthority:"mimo",error:null,
+        needsAttentionPolling:false,updatedAt:time()});
+    });
+    return summarize((await ref.get()).data());
+  }
+  async function resumeBudget({auth,data}){
+    if(!isObj(data)||Object.keys(data).some(k=>k!=="jobId"))fail("INVALID_FIELDS");
+    const {ref,job}=await owned(auth,data.jobId);
+    await db.runTransaction(async tx=>{
+      const row=(await tx.get(ref)).data();
+      if(!row||row.uid!==job.uid||row.state!=="budget_exhausted")fail("JOB_NOT_READY");
+      const pages=row.pages||[];
+      tx.update(ref,{state:pages.some(p=>p.state==="attention")?"attention":pages.every(p=>p.state==="completed")?"ready_review":"running",budgetAuthority:"mimo",error:null,needsAttentionPolling:pages.some(p=>p.state==="submitted"),updatedAt:time()});
+    });
+    return summarize((await ref.get()).data());
+  }
   async function sweep(max=6){
     if(!Number.isInteger(max)||max<1||max>10)throw Error("Invalid sweep size");
     // Old attention/budget-exhausted jobs must never occupy the runnable
@@ -561,5 +584,5 @@ export function createBatchService({
     }
     return {visited};
   }
-  return Object.freeze({start,list,status,getPage,image,reviewPage,prepared,reconcile,sweep});
+  return Object.freeze({start,list,status,getPage,image,reviewPage,prepared,reconcile,retryPage,resumeBudget,sweep});
 }

@@ -33,7 +33,7 @@ function encode(bytes) {
     text+=String.fromCharCode(...bytes.subarray(i,i+32768));
   return btoa(text);
 }
-export async function submitMimoExtraction(file, pageNumber=1, {costLimitUsd=0.15,target="quiz",imageAssetId=null}={}) {
+export async function submitMimoExtraction(file, pageNumber=1, {target="quiz",imageAssetId=null}={}) {
   if (!(file instanceof File)||!file.size||file.size>MAX_MIMO_FILE_BYTES)
     throw Error("Choose a nonempty PDF, PNG or JPEG up to 8 MiB.");
   const type=/\.pdf$/i.test(file.name)?"application/pdf":
@@ -51,7 +51,7 @@ export async function submitMimoExtraction(file, pageNumber=1, {costLimitUsd=0.1
   try {
     const result=await invoke("mimoExtractStart",{
       requestId,fileName:file.name.slice(0,120),contentType:type,base64,
-      pageNumber:type==="application/pdf"?pageNumber:1,costLimitUsd,target,
+      pageNumber:type==="application/pdf"?pageNumber:1,target,
       ...(imageAssetId?{imageAssetId}:{}) ,
     });
     return {...result,requestId};
@@ -63,7 +63,7 @@ export async function submitMimoExtraction(file, pageNumber=1, {costLimitUsd=0.1
 
 /** Whole-document extraction uses one uploaded source and durable page tasks. */
 export async function submitMimoBatch(file,{
-  target="quiz",pageStart=1,pageEnd=0,perPageUsd=0.15,totalUsd=15,
+  target="quiz",pageStart=1,pageEnd=0,
 }={}){
   if(!(file instanceof File)||!file.size||file.size>MAX_MIMO_FILE_BYTES)
     throw Error("Choose a nonempty PDF, PNG or JPEG up to 8 MiB.");
@@ -78,7 +78,7 @@ export async function submitMimoBatch(file,{
   try{
     return {...await invoke("mimoBatchStart",{
       requestId,fileName:file.name.slice(0,120),contentType:type,base64,
-      target,pageStart,pageEnd,perPageUsd,totalUsd,
+      target,pageStart,pageEnd,
     }),requestId};
   }catch(error){error.requestId=requestId;throw error;}
 }
@@ -86,6 +86,8 @@ export const listMimoBatches=()=>invoke("mimoBatchList",{limit:30},30000);
 export const readMimoBatch=jobId=>invoke("mimoBatchStatus",{jobId},30000);
 /** Checks existing run IDs only: never re-uploads or starts a paid workflow. */
 export const reconcileMimoBatch=jobId=>invoke("mimoBatchReconcile",{jobId},60000);
+export const retryMimoBatchPage=(jobId,pageNumber,expectedAttempt)=>invoke("mimoBatchRetryPage",{jobId,pageNumber,expectedAttempt},60000);
+export const resumeMimoBatchBudget=jobId=>invoke("mimoBatchResumeBudget",{jobId},60000);
 export const readMimoBatchPage=(jobId,pageNumber)=>
   invoke("mimoBatchGetPage",{jobId,pageNumber},30000);
 export const readMimoBatchImage=(jobId,pageNumber)=>
@@ -122,7 +124,10 @@ export function extractionError(error) {
     MIMO_INVALID_EXTRACTION:"AI output did not match Quizer's required schema. Review/retry from the original source.",
     MIMO_OUTCOME_UNKNOWN:"Mimo may have accepted the request. Do not automatically retry.",
     MIMO_RATE_LIMITED:"The provider is rate limited. Check the existing job before trying again.",
-    MIMO_UPSTREAM_UNAVAILABLE:"Mimo is unavailable or the job could not be confirmed.",
+    MIMO_NOT_FOUND:"The stored compiled PNG was not found in Mimo. No new AI call is needed to check this.",
+    MIMO_CONFLICT:"Mimo reported a storage checksum mismatch. The image was not used.",
+    MIMO_INVALID_RESPONSE:"Mimo did not return a valid compiled PNG.",
+    MIMO_UPSTREAM_UNAVAILABLE:"Mimo is temporarily unavailable. Try the download again without a new extraction.",
   };
   return map[reason]||(error?.message&&error.message.length<160?error.message:
     "Document extraction could not be completed.");
