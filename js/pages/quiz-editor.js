@@ -1,4 +1,4 @@
-import {announceJob} from "../services/job-receipts.js";
+import {announceJob,rememberJob} from "../services/job-receipts.js";
 import { installEditorWorkspace } from "../components/workspace-controls.js";
 import { go, onLeave, onLeaveGuard } from "../core/router.js";
 import { bindAccessibleTabs } from "../components/accessibility-tabs.js";
@@ -316,8 +316,9 @@ async function importPage(root) {
   }
   action(root, "#import-save", async () => {
     if (!parsed) throw new Error("Preview the problems before importing.");
-    const uid = getSession().user?.uid;
+    const actor=getSession(),uid=actor.user?.uid;
     if (!uid) throw new Error("Sign in again to import problems.");
+    const checkActor=()=>{if(getSession().epoch!==actor.epoch||getSession().user?.uid!==uid)throw Error("Account changed; reopen the import to continue.");};
     const progress = (text) => {
       status.textContent = text;
     };
@@ -372,6 +373,15 @@ async function importPage(root) {
         importedKeys=existing.processedKeys;
         progress(`Resuming import: ${importedKeys.length} of ${parsed.questions.length} saved`);
       }
+      // Create the durable staging receipt as soon as the source is ready.
+      // Image uploads may continue concurrently; worker execution starts only after seal.
+      async function ensureIntake(){
+        checkActor();if(importState.jobId)return;
+        importState.jobId=(await api("createImportJob",{name:parsed.title,sourceAssetId:importState.sourceAssetId,itemCount:parsed.questions.length,bankOnly,sourceFingerprint:fingerprint,background:true},importState.importNonce)).jobId;
+        importState.background=true;persist();rememberJob(importState.jobId,"Quiz import");
+        progress("Intake created — uploading remaining files. Keep this tab open until submitted.");
+      }
+      if(importState.sourceAssetId)await ensureIntake();
       const pendingImages=[...files].filter(([alias])=>!importState.assets[alias]);
       let completedImages=0;
       // Source and image transfers have no dependency on one another.
@@ -389,7 +399,7 @@ async function importPage(root) {
         uploads.push(async()=>{
           importState.sourceAssetId=await uploadAsset(source,
             (p)=>progress(`Source: ${p.stage}`),"source");
-          persist();
+          persist();await ensureIntake();
         });
       }
       for(const [alias,file] of pendingImages)
@@ -406,20 +416,12 @@ async function importPage(root) {
       const runUpload=async()=>{
         while(!failure&&cursor<uploads.length){
           const upload=uploads[cursor++];
-          try{await upload();}catch(error){failure??=error;}
+          try{checkActor();await upload();checkActor();}catch(error){failure??=error;}
         }
       };
       await Promise.all(Array.from({length:Math.min(3,uploads.length)},runUpload));
       if(failure)throw failure;
-      if (!importState.jobId) {
-        importState.jobId=(await api("createImportJob",{
-          name:parsed.title,sourceAssetId:importState.sourceAssetId,
-          itemCount:parsed.questions.length,bankOnly,
-          sourceFingerprint:fingerprint,background:true,
-        },importState.importNonce)).jobId;
-        importState.background=true;
-        persist();
-      }
+      await ensureIntake();
       // Construct each normalized record only once. Backend SQL receipts (and
       // legacy Firestore mappings) are keyed by stable problem_i item keys.
       const records=parsed.questions.map((q,i)=>{
@@ -451,11 +453,11 @@ async function importPage(root) {
         const batches=planImportBatches(records);
         for(let i=0;i<batches.length;i++){
           const records=batches[i],requestId="stage_"+(await sourceDigest(JSON.stringify({jobId:importState.jobId,i,records}))).slice(0,32);
-          await api("stageImportBatch",{jobId:importState.jobId,batchIndex:i,records},requestId);
+          checkActor();await api("stageImportBatch",{jobId:importState.jobId,batchIndex:i,records},requestId);
           progress(`Input received: batch ${i+1}/${batches.length}`);
         }
         const sealId="seal_"+(await sourceDigest(JSON.stringify(finish))).slice(0,32);
-        await api("sealImportJob",finish,sealId);
+        checkActor();await api("sealImportJob",finish,sealId);
         clearImportRecovery(sessionStorage,uid,bankOnly);
         announceJob(importState.jobId,"Quiz import");
         progress("Job created. You can continue working.");

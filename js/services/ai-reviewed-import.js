@@ -3,6 +3,7 @@
  * authenticated/idempotent quiz import ledger. Never publish a quiz.
  */
 import {api} from "./api.js";
+import {rememberJob} from "./job-receipts.js";
 import {uploadAsset} from "./assets.js";
 import {getSession} from "../firebase-client.js";
 import {DEFAULT_SETTINGS} from "../../shared/schema.js";
@@ -53,6 +54,7 @@ export async function importApprovedExtraction(prepared,{
     recovery={jobId:created.jobId,sourceAssetId,fingerprint};
     try{localStorage.setItem(checkpointKey,JSON.stringify(recovery));}catch{}
   }
+  rememberJob(recovery.jobId,"Reviewed document import");
   const checkpoint=await api("getImportCheckpoint",{jobId:recovery.jobId});
   if(checkpoint.sourceFingerprint!==fingerprint||checkpoint.itemCount!==records.length||
       checkpoint.bankOnly!==(target==="bank")||

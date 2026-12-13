@@ -704,6 +704,9 @@ define("getJob", "user", ["jobId"], async (c, r) => {
     jobId: r.jobId,
     kind: job.kind,
     background:job.input?.background===true,
+    label:job.kind==="import"?job.input?.name??null:null,
+    bankOnly:job.kind==="import"&&job.input?.bankOnly===true,
+    stagedCount:job.status==="staging"?(job.stagedBatches??[]).reduce((n,b)=>n+b.keys.length,0):null,
     status: job.status,
     progress: job.progress,
     result: job.result,
@@ -1002,9 +1005,9 @@ define(
       "Job unavailable.",
     );
     assert(
-      job.status === "failed",
+      job.status === "failed" || (job.kind==="import" && job.status==="staging" && job.input?.background===true && !job.manifest),
       "FAILED_PRECONDITION",
-      "Only failed jobs can be cancelled.",
+      "Only failed jobs or unsealed import intake can be cancelled.",
     );
     if (["publish_quiz", "duplicate_quiz"].includes(job.kind)) {
       const quiz = await c.get(`quizzes/${job.targetId}`);

@@ -5,7 +5,7 @@ import {listMimoExtractions,listMimoBatches} from "../services/mimo-extraction.j
 import {e,empty,loading,badge,date,linkButton,busy,message} from "./ui.js";
 const labels={publish_quiz:"Publish quiz",duplicate_quiz:"Duplicate quiz",export_backup:"Quiz backup",export_quiz:"Quiz backup",export_results:"Results export",finalize_asset:"Process image",import:"Quiz import",grade_attempt:"Grade attempt"};
 const pending=new Set(["queued","running","submitted","accepted","pending","processing","staging"]);
-const attention=new Set(["failed","attention","ready_review","budget_exhausted"]);
+const attention=new Set(["failed","attention","ready_review","budget_exhausted","unknown"]);
 const normalized=j=>({...j,status:j.status||j.state||"queued"});
 export async function mountJobs(root,{valid=()=>true}={}){
   const epoch=getSession().epoch;
@@ -30,18 +30,19 @@ export async function mountJobs(root,{valid=()=>true}={}){
     const visible=rows.filter(j=>filter==="all"||(filter==="active"?pending.has(j.status):attention.has(j.status)));
     list.innerHTML=visible.length?visible.map(j=>{
       const id=j.jobId||j.id,kind=j.kind||"",mimo=j.provider==="mimo";
-      const stage=j.progress?.stage||j.status, total=Number(j.progress?.total)||0, done=Math.max(0,Number(j.progress?.processed)||0);
+      const stage=j.status==="staging"?"Receiving input — keep upload tab open":j.progress?.stage||j.status, total=Number(j.progress?.total)||0, done=Math.max(0,Number(j.status==="staging"?j.stagedCount:j.progress?.processed)||0);
       const exported=kind.startsWith("export")&&j.status==="succeeded";
-      const state=({unknown:"Status unavailable",ready_review:"Ready for review",attention:"Needs action",budget_exhausted:"Paused",succeeded:"Completed"})[j.status]||j.status;
+      const state=({unknown:"Status unavailable",staging:"Receiving input",ready_review:"Ready for review",attention:"Needs action",budget_exhausted:"Paused",succeeded:"Completed"})[j.status]||j.status;
       const title=j.fileName||j.label||labels[kind]||(mimo?"Document extraction":kind.replaceAll("_"," "))||"Processing job";
       return '<div class="list-row job-row"><div class="row-main"><h3>'+e(title)+'</h3><p>'+e(stage)+(j.updatedAt||j.createdAt?" · "+date(j.updatedAt||j.createdAt):"")+'</p>'+
       (total>0?'<div class="job-progress"><progress max="'+total+'" value="'+Math.min(done,total)+'" aria-label="Job progress"></progress><span>'+done+' / '+total+'</span></div>':"")+
-      (j.error?.message?'<p class="small danger-text">'+e(j.error.message)+'</p>':"")+(id?'<p class="muted small">Job ID: <code>'+e(id)+'</code></p>':"")+
+      (j.error?'<p class="small danger-text">'+e(typeof j.error==="string"?j.error:j.error.message||"Job needs attention") +'</p>':"")+(id?'<p class="muted small">Job ID: <code>'+e(id)+'</code></p>':"")+
       '</div><div class="actions">'+badge(state,j.status==="succeeded"||j.status==="completed"?"green":attention.has(j.status)?"amber":"")+
       (mimo?linkButton("Open document","ai.html?artifact="+encodeURIComponent(id),"secondary"):"")+
       (!mimo&&exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
       (!mimo&&j.status==="failed"&&(kind!=="import"||j.background===true)?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
-      (!mimo&&j.status==="failed"&&["publish_quiz","duplicate_quiz","import"].includes(kind)?'<button type="button" class="button ghost small" data-job-cancel="'+e(id)+'">Cancel</button>':"")+
+      (!mimo&&((j.status==="failed"&&["publish_quiz","duplicate_quiz","import"].includes(kind))||(kind==="import"&&j.status==="staging"&&j.background===true))?'<button type="button" class="button ghost small" data-job-cancel="'+e(id)+'">Cancel</button>':"")+
+      (!mimo&&kind==="import"&&j.status==="staging"?linkButton("Resume intake","upload.html"+(j.bankOnly?"?bank=1":""),"secondary"):"")+
       (!mimo&&j.status==="succeeded"&&j.result?.quizId?linkButton(kind==="import"?"Open draft":"Open quiz",(kind==="import"?"upload.html?id=":"quiz-manage.html?id=")+encodeURIComponent(j.result.quizId),"secondary"):"")+
       '</div></div>';
     }).join(""):empty("No matching jobs",loaded?"New jobs will appear here after submission.":"");
@@ -51,7 +52,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
       const f=await api("getExportLink",{jobId:b.dataset.jobExport});if(!current())return;
       const a=document.createElement("a");a.href=f.url;a.download=f.filename;a.rel="noreferrer";a.textContent="Download "+f.filename;b.replaceWith(a);
     },root);
-    for(const b of list.querySelectorAll("[data-job-cancel]"))b.onclick=()=>busy(b,async()=>{if(!confirm("Cancel this failed job?"))return;await api("cancelJob",{jobId:b.dataset.jobCancel});if(current())await load();},root);
+    for(const b of list.querySelectorAll("[data-job-cancel]"))b.onclick=()=>busy(b,async()=>{if(!confirm("Cancel this job? Unsealed inputs will not be imported."))return;await api("cancelJob",{jobId:b.dataset.jobCancel});if(current())await load();},root);
     for(const b of list.querySelectorAll("[data-job-retry]"))b.onclick=()=>busy(b,async()=>{
       await api("retryJob",{jobId:b.dataset.jobRetry});if(current())await load();
     },root);
