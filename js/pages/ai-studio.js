@@ -726,6 +726,7 @@ async function openBatchPage(jobId,pageNumber){
       target.append(viewer.panel);
       void viewer.load();
     }
+    if(!page.questions.length){target.append(node("p",result.hasReconstruction?"Standalone figure — PNG ready; no question to import.":"No questions detected on this page. Check the original if this was unexpected.","ai-muted"));return;}
     const verified=await verifySource(originalSources.get(jobId),page);
     if(!isCurrentDocument(jobId,epoch))return;
     review=result.review||buildTeacherReview(page);
@@ -736,6 +737,7 @@ async function openBatchPage(jobId,pageNumber){
 }
 function documentTaskLabel(page,jobState){
   const error=String(page.error||"");
+  if(page.state==="completed"&&page.questionCount===0)return page.hasReconstruction?"Figure ready":"Skipped — no questions";
   if(page.state==="completed")return page.recoveredFromCheckpoint||
     page.verificationUnusable
       ?"Extracted — teacher verification required":"Completed";
@@ -938,6 +940,7 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
         };target.append(load);
       }
       if(result.page.questions?.length)reviewUI(target,result,verified);
+      else target.append(node("p",result.hasReconstruction?"Standalone figure ready. No question to import.":"No questions detected on this source page.","ai-muted"));
       if(result.jobId&&jobs.find(x=>x.jobId===id)?.target==="chat"){
         const use=node("button","Discuss extracted mathematics in Assistant","ai-primary");
         use.type="button";use.onclick=()=>{

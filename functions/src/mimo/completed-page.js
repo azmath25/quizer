@@ -28,7 +28,7 @@ function validatedPage(content,source){
   if(typeof content!=="string"||!content.trim()||
     content.length>MAX_EXPORT_CHARS)invalid();
   const page=validateExtractedPage(JSON.parse(content),source);
-  if(page.questions.length===0||page.quality_status==="fail")invalid();
+  if(page.quality_status==="fail")invalid();
   // Some model outputs encode a visual newline as the *literal* characters
   // backslash+n (e.g. "$x=2$\\nWhat..."). Convert that narrow prose
   // separator while preserving real TeX macros such as \\nu and \\nabla.
@@ -60,7 +60,7 @@ function samePrintedQuestions(first,verified){
     item.printed_number===verified.questions[i].printed_number);
 }
 
-export function completedPageForReview(run,source){
+export function completedPageForReview(run,source,{contentType=null}={}){
   if(run?.status!=="completed")invalid();
   const output=run.output;
   const final=output?.exports?.extracted_page_json;
@@ -77,12 +77,22 @@ export function completedPageForReview(run,source){
        verify.result.content.trim()!==""||
        extract?.status!=="completed"||extract?.result?.kind!=="text")
       invalid();
-    return reviewOnly(validatedPage(extract.result.content,source),
-      EMPTY_VERIFY_REVIEW_REASON,true);
+    const recovered=validatedPage(extract.result.content,source);
+    if(!recovered.questions.length)invalid();
+    return reviewOnly(recovered,EMPTY_VERIFY_REVIEW_REASON,true);
   }
 
   const first=validatedPage(final,source);
   const exports=output?.exports||{};
+  // Only a matching explicit pass from BOTH passes may establish an empty page.
+  // Standalone images must actually have a compiled PNG, never a fabricated question.
+  if(!first.questions.length){
+    const verified=validatedPage(exports.verified_page_json,source);
+    if(first.quality_status!=="pass"||verified.quality_status!=="pass"||verified.questions.length)invalid();
+    const diagram=output?.nodes?.compile_png?.status==="completed";
+    if(contentType!=="application/pdf"&&!diagram)invalid();
+    return {page:verified,recoveredFromCheckpoint:false,verificationUnusable:false};
+  }
   if(!Object.prototype.hasOwnProperty.call(exports,"verified_page_json")){
     // Old releases exported their QA result in extracted_page_json.
     return {page:first,recoveredFromCheckpoint:false,verificationUnusable:false};

@@ -73,7 +73,7 @@ const sourceInput=(job,n)=>job.contentType==="application/pdf"
   ?{kind:"mimo_pdf_artifact",artifact_id:job.artifactId,mode:"vision_page",
     page_number:n,text:"Extract only the visible PDF page. Retain printed question numbers and all diagram descriptions."}
   :{kind:"mimo_image_artifact",artifact_id:job.artifactId,
-    text:"Extract only the visible image; do not invent problems."};
+    text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
 
 export function createBatchService({
   db,projectKey,fetchImpl=globalThis.fetch,now=()=>Date.now(),
@@ -138,7 +138,7 @@ export function createBatchService({
       const total=ingest?.page_count;
       if(!Number.isInteger(total)||total<1||total>100)fail("INVALID_PAGE_NUMBER");
       const upper=file.end===0?total:file.end;
-      if(upper>total)fail("INVALID_PAGE_NUMBER");
+      if(upper>total||file.start>upper)fail("INVALID_PAGE_NUMBER");
       const pages=Array.from({length:upper-file.start+1},(_,i)=>({
         number:file.start+i,state:"queued",runId:null,claimId:null,
         claimedAt:null,stage:"queued",stageStatus:"queued",questionCount:0,figureCount:0,hasReconstruction:false,
@@ -221,8 +221,8 @@ export function createBatchService({
         group.forEach((p,index)=>{
           const row=snaps[index]?.exists?snaps[index].data():null;
           const items=row?.uid===job.uid?row.review?.items:null;
-          p.reviewSaved=Array.isArray(items)&&items.length>0&&items.every(item=>["approve","reject"].includes(item.decision));
-          p.approvedCount=p.reviewSaved?items.filter(item=>item.decision==="approve").length:0;
+          p.reviewSaved=(row?.uid===job.uid&&Array.isArray(row.page?.questions)&&row.page.questions.length===0)||(Array.isArray(items)&&items.length>0&&items.every(item=>["approve","reject"].includes(item.decision)));
+          p.approvedCount=p.reviewSaved&&Array.isArray(items)?items.filter(item=>item.decision==="approve").length:0;
         });
       }
     }
@@ -337,6 +337,7 @@ export function createBatchService({
     for(const p of job.pages){
       const snap=await recordRef(job.jobId,p.number).get();
       if(!snap.exists||snap.data().uid!==job.uid)fail("JOB_NOT_READY");
+      if(Array.isArray(snap.data().page?.questions)&&snap.data().page.questions.length===0)continue;
       const review=snap.data().review;
       if(!review||review.items?.some(item=>!["approve","reject"].includes(item.decision)))
         fail("REVIEW_INCOMPLETE");
@@ -428,7 +429,7 @@ export function createBatchService({
         let page,recoveredFromCheckpoint,verificationUnusable;
         try{
           ({page,recoveredFromCheckpoint,verificationUnusable}=completedPageForReview(
-            run,pageSource(job,p.number)));
+            run,pageSource(job,p.number),{contentType:job.contentType}));
         }catch{fail("MIMO_INVALID_EXTRACTION");}
         const hasReconstruction=run.output?.nodes?.compile_png?.status==="completed";
         // Persist the validated result exactly once. Competing sweep and
@@ -448,6 +449,7 @@ export function createBatchService({
         });
         await mark(job.jobId,p.number,{state:fromState,runId:p.runId},{
           state:"completed",questionCount:page.questions.length,
+          ...(!page.questions.length?{reviewSaved:true,approvedCount:0}:{}),
           figureCount:page.questions.filter(q=>q.has_figure).length,
           hasReconstruction,recoveredFromCheckpoint,verificationUnusable,
           stage:"output",stageStatus:"completed",retryAt:null,error:null,
@@ -546,7 +548,7 @@ export function createBatchService({
       let result;
       try{result=await mimo.run(r.run_id);}catch{continue;}
       let validated;
-      try{validated=completedPageForReview(result,pageSource(current,r.page_number));}catch{}
+      try{validated=completedPageForReview(result,pageSource(current,r.page_number),{contentType:current.contentType});}catch{}
       await db.runTransaction(async tx=>{
         const snap=await tx.get(ref),record=recordRef(job.jobId,r.page_number),existing=await tx.get(record),row=snap.data();
         const pages=row?.pages||[],at=pages.findIndex(p=>p.number===r.page_number),old=pages[at];
@@ -559,7 +561,8 @@ export function createBatchService({
           if(!existing.exists)tx.create(record,{uid:job.uid,jobId:job.jobId,pageNumber:r.page_number,page,review:null,reviewVersion:0,completedAt:time(),recoveredFromCheckpoint,verificationUnusable});
           else if(existing.data()?.uid!==job.uid)fail("JOB_NOT_FOUND");
           const saved=existing.exists?existing.data().page:page;
-          next[at]={...old,state:"completed",questionCount:saved.questions.length,figureCount:saved.questions.filter(q=>q.has_figure).length,
+          next[at]={...old,state:"completed",questionCount:saved.questions.length,
+            ...(!saved.questions.length?{reviewSaved:true,approvedCount:0}:{}),figureCount:saved.questions.filter(q=>q.has_figure).length,
             hasReconstruction:result.output?.nodes?.compile_png?.status==="completed",recoveredFromCheckpoint,verificationUnusable,
             stage:"output",stageStatus:"completed",error:null,retryAt:null};
         }
@@ -604,6 +607,11 @@ export function createBatchService({
     // Never replay an unknown delivery or a run requiring approval.
     if(!["failed","cancelled","completed"].includes(run.status))fail("JOB_NOT_READY");
     if(run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION")fail("JOB_NOT_READY");
+    if(run.status==="completed"){
+      let recovered=false;
+      try{completedPageForReview(run,pageSource(job,page.number),{contentType:job.contentType});recovered=true;}catch{}
+      if(recovered){await poll(job,page,"attention");return summarize((await ref.get()).data());}
+    }
     await db.runTransaction(async tx=>{
       const snap=await tx.get(ref),checkpoint=await tx.get(recordRef(job.jobId,page.number));
       const current=snap.data(),pages=current?.pages||[];
