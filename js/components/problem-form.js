@@ -142,6 +142,9 @@ export async function problemForm(
     clearMath(node);
     try {node.innerHTML = problemPreview(data.content, data.grading, images);void typeset(node);}catch(error){node.innerHTML="<p class=\"notice warning\">Preview unavailable. Edit the source and retry.</p><pre>"+e(data.content.statementLatex)+"</pre>";}
   }
+  let previewTimer;
+  const schedulePreview=()=>{clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if(root.isConnected)preview();},220);};
+  onLeave(()=>clearTimeout(previewTimer));
   const store = drafts(`problem.${initial.problemId ?? "new"}`);
   function changed() {
     dirty = true;
@@ -161,7 +164,7 @@ export async function problemForm(
             .map((n) => [n.name, n.value]),
         ),
       }));
-    preview();
+    schedulePreview();
   }
   function choiceRows() {
     root.querySelector(".choice-edit-list").innerHTML = choices

@@ -756,7 +756,7 @@ define(
     c.set(`jobs/${r.jobId}`, {
       ...job,
       status: "queued",
-      ...(job.input?.background===true?{retryCount:0}:{}),
+      retryCount:0,
       error: null,
       leaseOwner: null,
       leaseExpiresAt: null,

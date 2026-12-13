@@ -305,11 +305,14 @@ export function createSecureBundleAttemptService({
     assert(ids.length<=MAX_GRADING_BATCH,"INVALID_FIELDS",
       "Too many grading items.");
     const s=await source(a,true);
+    const answers=loadAnswers?await loadAnswers({attemptId,itemIds:ids}):null;
+    if(answers)assert(Array.isArray(answers)&&answers.length===ids.length,"RESOURCE_UNAVAILABLE","Answer snapshot unavailable.");
     const grades=[];
-    for(const itemId of ids){
+    for(let i=0;i<ids.length;i++){
+      const itemId=ids[i];
       const [item,key,answer]=await Promise.all([
         s.getItem(itemId),s.getKey(itemId),
-        loadAnswer({attemptId,itemId}),
+        answers?answers[i]:loadAnswer({attemptId,itemId}),
       ]);
       const g=gradeSnapshotAnswer(item,key,answer?.value??"",null,
         a.settingsSnapshot.penalty);
