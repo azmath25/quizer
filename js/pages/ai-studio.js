@@ -417,7 +417,7 @@ function drawMessages({preserveScroll=false}={}){
       const artifact=quizArtifact(m.content);
       if(artifact&&(m.capability!=="problem.generate"||artifact.count===1)){
         const box=node("section","","ai-artifact");
-        box.append(node("strong",artifact.title+" · "+artifact.count+" problems"));
+        box.append(node("strong",artifact.title+" · "+artifact.count+(artifact.count===1?" problem":" problems")));
         for(const bank of [false,true]){
           const b=node("button",bank?"Add to bank":"Preview quiz","mini-btn");b.type="button";
           b.onclick=()=>{
@@ -428,10 +428,29 @@ function drawMessages({preserveScroll=false}={}){
             }catch{status("Preview could not open. Download TeX instead.",true);}
           };box.append(b);
         }
+        const copyTex=node("button","Copy TeX","mini-btn");copyTex.type="button";
+        const feedback=node("span");feedback.setAttribute("role","status");
+        let manual;
+        copyTex.onclick=async()=>{
+          try{
+            await navigator.clipboard.writeText(artifact.source);
+            manual?.remove();manual=null;
+            feedback.textContent="TeX copied.";
+          }catch{
+            if(!manual){
+              manual=node("textarea");manual.readOnly=true;manual.value=artifact.source;
+              manual.setAttribute("aria-label","Generated TeX source");
+              manual.style.cssText="width:100%;min-width:0";box.append(manual);
+            }
+            feedback.textContent="Copy the selected TeX manually.";
+            manual.focus();manual.select();
+          }
+        };
+        box.append(copyTex);
         const save=node("button","Download TeX","mini-btn");save.type="button";
         save.onclick=()=>{const link=node("a");link.href=URL.createObjectURL(new Blob([artifact.source],{type:"text/plain"}));
           link.download="questions.tex";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);};
-        box.append(save);body.append(box);
+        box.append(save,feedback);body.append(box);
       }else body.append(node("p","Quiz validation failed. Check the source before importing.","ai-error"));
     }
     content.append(meta,body);

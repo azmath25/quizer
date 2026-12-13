@@ -28,3 +28,24 @@ Run the Firestore emulator with project demo-mathquiz-v2 and execute node script
 2. Check the existing 20261213 chat management migration, then apply db/migrations/20261214_chat_capabilities.sql in the target environment. Deploy and verify Firestore indexes before Functions. Confirm the existing QUIZER_PROD1_ENABLED setting, scheduler, compiler identity and secrets. Release the single frontend last.
 3. Test authenticated accounts, cross-device chat history, actual model replies, image and PDF quality, Neon-backed imports, real PDF downloads, released results and recovery. Verify the USD 1 document limit including retries against Mimo billing. Chat and memory ceilings are USD 0.05 and 0.003 per run. Single-page extraction defaults to USD 0.15.
 4. Measure cold and warm production latency including authentication, network, rendering and inference. Complete the 12 acceptance checks before claiming release readiness. Leave the separate Mimo redesign for later.
+
+## Status against the 12 acceptance criteria
+
+The revision is on the GitHub branch. Production acceptance remains open. This report groups the 195 proposed processes by outcome. It does not certify each process individually.
+
+| Area | Implemented or verified locally | Remaining work |
+|---|---|---|
+| 1. Unified application | Single build and navigation, compatibility links, AI access by role | Compare with current main and test existing links on the release host |
+| 2. Accounts, quizzes and problem bank | Role checks, draft reads, change-only saves, import and permission regression tests | Exercise the full teacher, admin and student journeys on connected services |
+| 3. Conversations | History, search, rename, pin, archive, restore, delete, export, edit, regenerate, stop, LaTeX diagnostics and Copy TeX | Verify cross-device history, edits and cancellation with real accounts |
+| 4. Workflow bindings | Ten teacher modes use a shared versioned workflow. Student explanations use released results only | Check live bindings, model quality and cost. Standalone diagram generation is disabled |
+| 5. Attachments | Text, TeX, images and selected PDF pages. Chat uses extracted content | Test real files, visual accuracy and error recovery. Direct visual conversation and generated image output are incomplete |
+| 6. Automatic private quiz | Replayed worker steps produced one editable quiz from extracted data | Run a real PDF through Mimo and Neon. Check figures, split questions, retry billing and the USD 1 limit |
+| 7. PDF downloads | Revision-based assembly, download controls and optional print preview | Verify real compiler output, including diagrams and fonts |
+| 8. Performance | Local preview benchmarks for 1 and 100 questions | Measure all cold and warm targets on the deployed application |
+| 9. Background jobs | Durable receipts, retry checks, chat switching and import replay | Check real scheduler recovery after disconnection, timeouts and reloads |
+| 10. Desktop and mobile | Selected Studio flows in Chromium at three widths | Verify remaining screens on physical devices and Safari |
+| 11. Data and permissions | Emulator checks for ownership, access revocation and released answers | Confirm backups, restore readiness and data consistency across the actual migration |
+| 12. Production release | Migration, indexes and single-build release workflow prepared | Apply approved changes, deploy, confirm serving revisions and run acceptance checks |
+
+Other open work includes AI spending and performance dashboards, independent visual and mathematical quality checks, and the later Mimo redesign. The admin view currently reports daily chat request counts.

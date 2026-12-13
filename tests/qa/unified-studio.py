@@ -22,8 +22,8 @@ if(x.action==="chat.get")return {thread:{id:threadId},messages:[
 if(x.schema){window.lastPayload=x;return {status:"running",threadId,requestId:x.request_id};}
 if(x.action==="chat.status"&&window.lastPayload?.capability==="latex.check")
  return {status:"completed",reply:"A\n😀}",saved:true,threadId};
-if(x.action==="chat.status")return {status:"completed",reply:String.raw`\quiztitle{Algebra}
-\begin{problem}Solve $x=2$.\answer{2}\end{problem}`,saved:true,threadId};
+if(x.action==="chat.status")return {status:"completed",reply:"```tex\n"+String.raw`\quiztitle{Algebra}
+\begin{problem}Solve $x=2$.\answer{2}\end{problem}`+"\n```",saved:true,threadId};
 if(name==="mimoBatchList")return {jobs:[{jobId:"a".repeat(64),target:"quiz",state:"ready_review",quizId:"cloud-001",draftStatus:"ready",autoDraft:true,fileName:"Test.pdf",createdAt:new Date().toISOString()}]};
 if(name==="mimoBatchStatus")return (await data("mimoBatchList",{})).jobs[0];
 if(name==="mimoExtractList")return {jobs:[]};
@@ -58,6 +58,21 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('#ai-send').click()
   page.get_by_text("Preview quiz",exact=True).wait_for()
   assert page.evaluate('lastPayload.capability')=='quiz.generate'
+  expected=r"\quiztitle{Algebra}"+"\n"+r"\begin{problem}Solve $x=2$.\answer{2}\end{problem}"
+  page.evaluate("""Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
+    if(window.denyCopy)throw Error('denied');
+    window.copied=text;
+  }}})""")
+  copy=page.get_by_role("button",name="Copy TeX",exact=True)
+  copy.click()
+  page.get_by_text("TeX copied.",exact=True).wait_for()
+  assert page.evaluate("window.copied")==expected
+  page.evaluate("window.denyCopy=true")
+  copy.click()
+  manual=page.get_by_label("Generated TeX source")
+  assert manual.input_value()==expected
+  assert manual.evaluate("(e)=>e.selectionStart===0 && e.selectionEnd===e.value.length")
+  assert page.evaluate("document.documentElement.scrollWidth")<=width
   page.get_by_text('Edit',exact=True).first.click()
   assert page.locator('#ai-prompt').input_value()=='Generate algebra'
   page.get_by_text('Cancel edit').click()
