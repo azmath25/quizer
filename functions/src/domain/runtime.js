@@ -200,6 +200,23 @@ export class Context {
       assert(value, "RESOURCE_UNAVAILABLE", "This content is unavailable.");
     return value;
   }
+  async getMany(paths,required=true){
+    const unique=[...new Set(paths)];
+    const missing=unique.filter(p=>!this.pending.has(p));
+    const values=new Map();
+    if(missing.length&&typeof this.tx.getAll==="function"){
+      const snaps=await this.tx.getAll(...missing.map(p=>this.db.doc(p)));
+      for(const snap of snaps)values.set(snap.ref.path,snap.exists?snap.data():null);
+    }else{
+      const rows=await Promise.all(missing.map(p=>this.get(p,false)));
+      missing.forEach((p,i)=>values.set(p,rows[i]));
+    }
+    return paths.map(p=>{
+      const value=this.pending.has(p)?this.pending.get(p):values.get(p)??null;
+      if(required)assert(value,"RESOURCE_UNAVAILABLE","This content is unavailable.");
+      return value;
+    });
+  }
   set(p, value) {
     bounded(value);
     this.pending.set(p, value);

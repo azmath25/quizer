@@ -7,12 +7,12 @@ import {requireRole} from "../domain/runtime.js";
 const ORIGINS=new Set(["private_bundle_v1","firestore_legacy"]);
 const ALLOWED=Object.freeze({
   startAttempt:["quizId","sourceAttemptId","requestId"],
-  getAttemptQuestions:["attemptId","itemIds"],
+  getAttemptQuestions:["attemptId","itemIds","cachedRevisionId","cachedItemIds"],
   saveAnswers:["attemptId","expectedAnswerVersion","changes","requestId"],
   navigateAttempt:["attemptId","targetIndex","requestId"],
-  getAttemptResult:["attemptId","offset","limit"],
-  getTeacherAttempt:["attemptId","offset","limit"],
-  getAdminAttempt:["attemptId","offset","limit"],
+  getAttemptResult:["attemptId","offset","limit","cachedRevisionId","cachedItemIds"],
+  getTeacherAttempt:["attemptId","offset","limit","cachedRevisionId","cachedItemIds"],
+  getAdminAttempt:["attemptId","offset","limit","cachedRevisionId","cachedItemIds"],
   getAssetLinks:["context","assetIds"],
   getExportLink:["jobId"],
   saveManualGrade:["attemptId","itemId","points","feedback","reason",
@@ -124,10 +124,10 @@ export function createQuizerPrivateIntegration({
       new Set(scope.itemIds).size===scope.itemIds.length,
       "RESOURCE_UNAVAILABLE","Image scope unavailable.");
     const allowed=new Set();
-    for(let offset=0;offset<scope.itemIds.length;offset+=20){
-      const subset=scope.itemIds.slice(offset,offset+20);
+    const stride=secureAttempts.fullAssetScope===true?scope.itemIds.length:20;
+    for(let offset=0;offset<scope.itemIds.length;offset+=stride){
       const found=await secureAttempts.allowedAssetIds({
-        firebaseAuth,attemptId,itemIds:subset,
+        firebaseAuth,attemptId,itemIds:scope.itemIds.slice(offset,offset+stride),
         result:context.kind==="result",
       });
       for(const imageId of found.assetIds)allowed.add(imageId);
@@ -228,13 +228,14 @@ export function createQuizerPrivateIntegration({
     const attemptId=request.attemptId;
     if(action==="getAttemptQuestions")
       return secureAttempts.questions({firebaseAuth,attemptId,
-        itemIds:request.itemIds});
+        itemIds:request.itemIds,cachedRevisionId:request.cachedRevisionId,cachedItemIds:request.cachedItemIds});
     if(action==="getAttemptResult"||action==="getTeacherAttempt"||
       action==="getAdminAttempt"){
       if(action==="getAdminAttempt")requireRole(actor,"admin");
       if(action==="getTeacherAttempt")requireRole(actor,"teacher");
       return secureAttempts.resultPage({firebaseAuth,attemptId,
         offset:request.offset??0,limit:request.limit??10,
+        cachedRevisionId:request.cachedRevisionId,cachedItemIds:request.cachedItemIds,
         staffOnly:action!=="getAttemptResult"});
     }
     if(action==="saveManualGrade"){

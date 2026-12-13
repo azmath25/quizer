@@ -1,3 +1,5 @@
+import {isHandwrittenAnswer} from "../../shared/handwriting.js";
+import {cachedItems} from "../domain/attempt-cache-hint.js";
 import { randomInt } from "node:crypto";
 import {
   define,
@@ -142,9 +144,10 @@ define(
   "verified",
   ["quizId", "sourceAttemptId"],
   async (c, r) => {
-    const quiz = await c.get(path("quizzes", r.quizId)),
-      pp = `quizzes/${r.quizId}/participants/${c.actor.uid}`;
-    let part = await c.get(pp, false);
+    const pp = `quizzes/${r.quizId}/participants/${c.actor.uid}`;
+    const [quiz, initialPart] = await c.getMany([path("quizzes", r.quizId), pp], false);
+    assert(quiz, "RESOURCE_UNAVAILABLE", "This quiz is unavailable.");
+    let part = initialPart;
     if (part?.activeAttemptId) {
       let existing = await c.get(`attempts/${part.activeAttemptId}`, false);
       if (existing) {
@@ -205,8 +208,11 @@ define(
       shuffleOptions:settings.shuffleOptions===true,
       retry:Boolean(r.sourceAttemptId),
     });
-    const itemDocs=new Map(await Promise.all(firstIds.map(async itemId=>
-      [itemId,await c.get(itemPath(itemId))])));
+    const [firstDocs, profile] = await Promise.all([
+      c.getMany(firstIds.map(itemPath)),
+      c.get(`users/${c.actor.uid}`, false),
+    ]);
+    const itemDocs = new Map(firstIds.map((itemId,i) => [itemId,firstDocs[i]]));
     if(total===null)
       total=selected.reduce((sum,itemId)=>sum+itemDocs.get(itemId).points,0);
     const optionOrder={};
@@ -215,8 +221,7 @@ define(
         const ids=itemDocs.get(itemId).options.map(o=>o.id);
         optionOrder[itemId]=settings.shuffleOptions?shuffle(ids):ids;
       }
-    const profile = await c.get(`users/${c.actor.uid}`, false),
-      attemptId = c.key("att_", r.quizId);
+    const attemptId = c.key("att_", r.quizId);
     const times = [
         settings.durationSeconds
           ? millis(c.now) + settings.durationSeconds * 1000
@@ -307,6 +312,9 @@ async function attemptItemRow(c, a, attemptId, itemId) {
     c.get(`quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`),
     c.get(`attempts/${attemptId}/answers/${itemId}`, false),
   ]);
+  return makeAttemptItemRow(item, answer);
+}
+function makeAttemptItemRow(item, answer) {
   return {
     ...studentItem(item),
     answer: answer
@@ -321,7 +329,7 @@ async function attemptItemRow(c, a, attemptId, itemId) {
 define(
   "getAttemptQuestions",
   "user",
-  ["attemptId", "itemIds"],
+  ["attemptId", "itemIds", "cachedRevisionId", "cachedItemIds"],
   async (c, r) => {
     let a = await c.get(path("attempts", r.attemptId));
     authorizeAttempt(c, a);
@@ -338,8 +346,7 @@ define(
       "INVALID_FIELDS",
       "Request 1–20 problems.",
     );
-    const items = [];
-    let bytes = 0;
+    // Validate the entire scope before touching any question content.
     for (const itemId of r.itemIds) {
       id(itemId);
       const index = a.order.indexOf(itemId);
@@ -351,7 +358,23 @@ define(
         "RESOURCE_UNAVAILABLE",
         "This problem is unavailable.",
       );
-      const row = await attemptItemRow(c, a, r.attemptId, itemId);
+    }
+    const known=cachedItems(a,r.cachedRevisionId,r.cachedItemIds,r.itemIds);
+    const missing=r.itemIds.filter(id=>!known.has(id));
+    const itemPaths = missing.map(itemId =>
+      `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`);
+    const answerPaths = r.itemIds.map(itemId =>
+      `attempts/${r.attemptId}/answers/${itemId}`);
+    const docs = await c.getMany([...itemPaths, ...answerPaths], false);
+    const contents=new Map(missing.map((id,j)=>[id,docs[j]]));
+    const items = [];
+    let bytes = 0;
+    for (let i = 0; i < r.itemIds.length; i++) {
+      const itemId=r.itemIds[i],answer=docs[missing.length+i];
+      if(!known.has(itemId))assert(contents.get(itemId), "RESOURCE_UNAVAILABLE", "This problem is unavailable.");
+      const row=known.has(itemId)?{itemId,contentCached:true,answer:answer?{
+        value:answer.value,revision:answer.revision,updatedAt:answer.updatedAt
+      }:{value:"",revision:0,updatedAt:null}}:makeAttemptItemRow(contents.get(itemId),answer);
       const size = byteSize(row);
       if (bytes + size > 1000000 && items.length) break;
       bytes += size;
@@ -393,6 +416,8 @@ define(
     let count = a.answeredCount,
       changed = false;
     const answeredIds = new Set(a.answeredItemIds ?? []);
+    // Authorize every requested item before batching its immutable content
+    // and mutable answer snapshot inside the same transaction.
     for (const change of r.changes) {
       fields(change, ["itemId", "value", "expectedRevision"], "answer");
       const itemId = id(change.itemId);
@@ -405,15 +430,21 @@ define(
         "INVALID_FIELDS",
         "You cannot change that problem now.",
       );
-      const item = await c.get(
-        `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`,
-      );
+    }
+    const changeIds = r.changes.map(change => change.itemId);
+    const rows = await c.getMany([
+      ...changeIds.map(itemId => `quizzes/${a.quizId}/revisions/${a.quizRevisionId}/items/${itemId}`),
+      ...changeIds.map(itemId => `${p}/answers/${itemId}`),
+    ], false);
+    for (let i = 0; i < r.changes.length; i++) {
+      const change = r.changes[i], itemId = change.itemId, item = rows[i];
+      assert(item, "RESOURCE_UNAVAILABLE", "This problem is unavailable.");
       text(
         change.value,
         "Response",
         item.type === "choice"
           ? 128
-          : item.answerMode === "manual"
+          : (item.answerMode === "manual" || isHandwrittenAnswer(change.value))
             ? 10000
             : 500,
       );
@@ -425,7 +456,7 @@ define(
         "Choose a valid option.",
       );
       const ap = `${p}/answers/${itemId}`,
-        old = await c.get(ap, false);
+        old = rows[i + r.changes.length];
       version(old?.revision ?? 0, change.expectedRevision);
       if ((old?.value ?? "") === change.value) {
         confirmed.push({
@@ -541,8 +572,12 @@ define(
       "ATTEMPT_EXPIRED",
       "Time has ended.",
     );
-    // Flags are last-write-wins and never move the current problem, so they cannot
-    // conflict with navigation that is still being saved.
+    // Unrestricted attempts may save their latest position together with flags.
+    // Strict no-back attempts still use the authorized navigateAttempt flow.
+    if(r.index!==undefined){
+      assert(a.settingsSnapshot.allowBack,"INVALID_FIELDS","Position must use strict navigation.");
+      number(r.index,"Problem number",0,a.order.length-1,true);
+    }
     assert(
       Array.isArray(r.flags) &&
         r.flags.length <= a.order.length &&
@@ -553,9 +588,10 @@ define(
     const uiState = {
       ...a.uiState,
       flaggedItemIds: [...new Set(r.flags)],
+      ...(r.index===undefined?{}:{currentIndex:r.index}),
       version: a.uiState.version + 1,
     };
-    c.set(p, { ...a, uiState });
+    c.set(p, { ...a, uiState, ...(r.index===undefined?{}:{currentFrontier:Math.max(a.currentFrontier,r.index)}) });
     return uiState;
   },
   { mutation: true },

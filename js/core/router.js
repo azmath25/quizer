@@ -147,7 +147,8 @@ export async function startRouter(renderPage) {
     const url = resolve(a.href);
     if (!url) return;
     const here = new URL(location.href);
-    if (fileOf(url) === fileOf(here) && url.search === here.search) return;
+    if (fileOf(url) === fileOf(here) && url.search === here.search &&
+        (url.hash === here.hash || fileOf(url)!=="activity.html")) return;
     lastHref = here.href;
     event.preventDefault();
     go(url.href);

@@ -65,7 +65,7 @@ export async function sweep(db, {runJobImpl=runJob}={}) {
   const ids = [
     ...new Set(
       [...queued.docs, ...abandoned.docs]
-        .filter((d) => d.data().kind !== "import")
+        .filter((d) => d.data().kind !== "import" || d.data().input?.background===true)
         .map((d) => d.id),
     ),
   ];

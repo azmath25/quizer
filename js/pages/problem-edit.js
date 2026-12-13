@@ -12,6 +12,7 @@ export async function mount(root, session) {
   let problemId = params.get("id"),
     data = problemId ? await api("getProblem", { problemId }) : null,
     expectedVersion = data?.problem.version;
+  const quizId=params.get("quiz"),slotId=params.get("slot");
   const own =
     !data ||
     data.problem.ownerId === session.user.uid ||
@@ -20,7 +21,7 @@ export async function mount(root, session) {
     pageHead(
       data ? data.problem.title : "New problem",
       "Save a reusable problem with its answer, points and images.",
-      linkButton("Problem bank", "problems.html", "secondary"),
+      linkButton(quizId?"Return to quiz editor":"Problem bank",quizId?"upload.html?id="+encodeURIComponent(quizId):"problems.html","secondary"),
     ) +
     (!own
       ? notice(
@@ -64,7 +65,8 @@ export async function mount(root, session) {
       );
       problemId = result.problemId;
       expectedVersion = result.version;
-      history.replaceState(null, "", `problem-edit.html?id=${problemId}`);
+      history.replaceState(null, "", `problem-edit.html?id=${problemId}`+(quizId&&slotId?"&quiz="+encodeURIComponent(quizId)+"&slot="+encodeURIComponent(slotId):""));
+      if(quizId&&slotId&&result.revisionId){try{const draft=await api("getQuizDraft",{quizId});const slot=draft.items.find(x=>x.itemId===slotId&&x.problemId===problemId);if(!slot)throw Error("The quiz slot changed.");if(slot.problemRevisionId!==result.revisionId)await api("saveQuizDraft",{quizId,expectedDraftVersion:draft.draft.version,upsertItems:[{itemId:slotId,problemId,problemRevisionId:result.revisionId,points:slot.points}]});}catch(error){const banner=document.createElement("p");banner.className="notice warning";banner.textContent="Problem saved, but quiz slot was not updated: "+error.message+". Return to the quiz editor and use the latest revision.";root.prepend(banner);}}
       if (params.get("returnTo")) {
         const banner = document.createElement("p");
         banner.className = "notice success";

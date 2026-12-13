@@ -1,3 +1,4 @@
+import {createBackgroundImportWorker} from "./background-import-worker.js";
 // PROD1: server-only factory. Unmounted until separately authorized release.
 // Cloud Functions must bind QUIZER_NEON_DATABASE_URL using defineSecret
 // and supply the secret only INSIDE an invocation, never module scope.
@@ -88,6 +89,7 @@ export async function createProd1LiveRuntime({
     const draftReader=createProd1DraftReader({
       enabled:true,db,resolveActor:ports.resolveFirebaseActor,
       resolveProblemOrigin:ports.resolveProblemOrigin,
+      resolveProblemOrigins:ports.resolveProblemOrigins,
       neonReader:bank.read});
     const draftMutations=createProd1DraftMutationGateway({
       enabled:true,db,resolveActor:ports.resolveFirebaseActor,
@@ -112,6 +114,9 @@ export async function createProd1LiveRuntime({
       bankRuntime:bank,legacyDispatch,
       legacyActions:[...handlers.keys()].filter(k=>!NONLEGACY.has(k)),
     });
+    const backgroundImport=createBackgroundImportWorker({db,authFor,
+      importBatch:(auth,request)=>bank.handle("importProblemBatch",auth,request),
+      finishImport:(auth,request)=>finisher.finish(auth,request)});
     const invokeTrustedJob=createProd1TrustedWorkerInvoker({
       firebaseProjectId,privateRuntime:runtime});
     return Object.freeze({
@@ -152,6 +157,7 @@ export async function createProd1LiveRuntime({
         return prod1CallableResponse(data);
       },
       runPrivateJob:invokeTrustedJob,
+      runBackgroundImport:jobId=>backgroundImport.runJob(jobId),
       // This adapter owns its lease and never calls the legacy worker for
       // private publish jobs. It is NOT registered in index.js yet.
       createWorker({runLegacy,now}={}){

@@ -92,6 +92,8 @@ export function createProd1EntrypointBridge({
       const snap=await db.doc("jobs/"+jobId).get();
       if(!snap.exists)return false;
       const job=snap.data();
+      if(job.kind==="import"&&job.input?.background===true)
+        return (await getRuntime()).runBackgroundImport(jobId);
       // Legacy publication and other jobs never allocate a Neon pool.
       // Private publication must never fall back when the runtime fails.
       if(classifyProd1Job(job)==="legacy"){

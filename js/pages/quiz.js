@@ -1,8 +1,9 @@
-import { mountMathAnswerEditor } from "../components/math-answer-editor.js";
+import {mountHandwriting,handwritingHTML} from "../components/handwriting.js";
+import {quizCache,cacheHints,storeQuestion,restoreQuestion,peekQuizImages,loadQuizImages} from "../services/quiz-cache.js";
 import { scrollBehavior } from "../core/device.js";
 import { go, onLeave, onLeaveGuard } from "../core/router.js";
 import { api } from "../services/api.js";
-import {prefetchQuestionBatches,saveBeforeNavigate}
+import {saveBeforeNavigate}
   from "../services/runner-scheduling.js";
 import {
   loadStars,
@@ -10,7 +11,7 @@ import {
   toggleStar,
   itemRef,
 } from "../services/stars.js";
-import { resolveImages } from "../services/assets.js";
+
 import { resolveAsset } from "../core.js";
 import {
   saveRecovery,
@@ -121,7 +122,11 @@ async function runner(root, initial, session) {
     conflict = false,
     lastSend = 0;
   const flagged = new Set(a.uiState.flaggedItemIds);
-  let flagChain = Promise.resolve();
+  const cursorKey="mathquiz.recovery.cursor."+uid+"."+attemptId;
+  if(a.settings.allowBack)try{const cursor=JSON.parse(sessionStorage.getItem(cursorKey)||"null");if(cursor?.revision===a.quizRevisionId&&Number.isInteger(cursor.index)&&cursor.index>=0&&cursor.index<a.order.length)index=cursor.index;}catch{}
+  function rememberCursor(){if(a.settings.allowBack)try{sessionStorage.setItem(cursorKey,JSON.stringify({revision:a.quizRevisionId,index}));}catch{}}
+  function clearCursor(){try{sessionStorage.removeItem(cursorKey);}catch{}}
+  let flagChain = Promise.resolve(),uiTimer=null,uiDirty=false;
   let serverBase = Date.parse(a._serverTime),
     basePerf = performance.now(),
     lastWarning = 0;
@@ -161,12 +166,13 @@ async function runner(root, initial, session) {
     basePerf = performance.now();
   }
   function remember() {
-    if (pending.size)
+    try {if (pending.size)
       saveRecovery(uid, attemptId, {
         answerVersion: a.answerVersion,
         changes: [...pending].map(([itemId, p]) => ({ itemId, ...p })),
       });
     else clearRecovery(uid, attemptId);
+    }catch{/* Storage quota or private browsing must not prevent server saves. */}
   }
   function grid() {
     root.querySelector("#answered-count").textContent =
@@ -211,9 +217,13 @@ async function runner(root, initial, session) {
     root.querySelector("#next").textContent =
       index === a.order.length - 1 ? "Review & submit" : "Next problem";
   }
+  const local=await quizCache(attemptId,a.quizRevisionId);
+  if(stopped||getSession().epoch!==epoch||!root.isConnected){mobileNavObserver?.disconnect();window.removeEventListener("resize",syncMobileClearance);window.visualViewport?.removeEventListener("resize",syncMobileClearance);return;}
+  local.persistImages=a.settings.allowBack;
   const itemCache = new Map(),
     ready = new Set();
   function seedItem(item) {
+    if(a.settings.allowBack)storeQuestion(local,item);
     itemCache.set(item.itemId, Promise.resolve(item));
     ready.add(item.itemId);
   }
@@ -222,21 +232,19 @@ async function runner(root, initial, session) {
   // Older backend revisions simply fall back to getAttemptQuestions.
   if (a.firstQuestion?.itemId === a.order[index])
     seedItem(a.firstQuestion);
+  if(a.settings.allowBack && Array.isArray(a.initialQuestions)){
+    const allowed=new Set(a.order);
+    for(const item of a.initialQuestions.slice(0,99))
+      if(item && allowed.has(item.itemId) && !itemCache.has(item.itemId))seedItem(item);
+  }
   function fetchItem(itemId) {
-    if (!itemCache.has(itemId))
-      itemCache.set(
-        itemId,
-        api("getAttemptQuestions", { attemptId, itemIds: [itemId] }).then(
-          (r) => {
-            ready.add(itemId);
-            return r.items[0];
-          },
-          (err) => {
-            itemCache.delete(itemId);
-            throw err;
-          },
-        ),
-      );
+    if (!itemCache.has(itemId)) {
+      // A missing foreground item gets priority. Reserve its immediate
+      // successor in the same call instead of making a second lookahead RPC.
+      const pos = a.order.indexOf(itemId);
+      const next = a.settings.allowBack && pos >= 0 ? a.order[pos + 1] : null;
+      fetchBatch([itemId, ...(next && !itemCache.has(next) ? [next] : [])]);
+    }
     return itemCache.get(itemId);
   }
   const ctx = { kind: "attempt", id: attemptId };
@@ -248,7 +256,7 @@ async function runner(root, initial, session) {
   function fillQuestionImages(bindings, version) {
     if (!Object.keys(bindings).length) return;
     const apply = async () => {
-      const urls = await resolveImages(bindings, ctx);
+      const urls = await loadQuizImages(local,bindings,ctx);
       if (stopped || version !== viewSequence || getSession().epoch !== epoch)
         return;
       const imgs = question.querySelectorAll("img[data-quiz-image-pending]");
@@ -284,72 +292,51 @@ async function runner(root, initial, session) {
     });
   }
   function fetchBatch(ids) {
-    const batch = api("getAttemptQuestions", { attemptId, itemIds: ids });
+    ids = [...new Set(ids)].filter(id => !itemCache.has(id));
+    if (!ids.length) return;
+    const hints=a.settings.allowBack?cacheHints(local,ids):{};
+    const batch=api("getAttemptQuestions",{attemptId,itemIds:ids,...hints}).catch(error=>{
+      if(!hints.cachedRevisionId||!/invalid.argument/i.test(error.code||""))throw error;
+      return api("getAttemptQuestions",{attemptId,itemIds:ids});
+    });
     batch.catch(() => {});
     for (const id of ids) {
       const p = batch.then((r) => {
         const item = r.items.find((i) => i.itemId === id);
         if (!item) throw new Error("Problem not returned.");
+        if (stopped || getSession().epoch !== epoch)
+          throw new Error("Quiz session changed.");
+        const full=restoreQuestion(local,item);
+        if(a.settings.allowBack)storeQuestion(local,full);
         ready.add(id);
-        return item;
+        return full;
       });
-      p.catch(() => itemCache.delete(id));
+      p.catch(() => {
+        if (itemCache.get(id) === p) itemCache.delete(id);
+      });
       itemCache.set(id, p);
     }
   }
-  // Prefetch only the immediate neighborhood, not an entire 500-item quiz.
-  // This protects the foreground request and avoids repeated storage/bundle
-  // reads for questions the student may never visit. Each request is ≤20 items
-  // (server limit is 20) and only one batch can warm at any given time.
-  let warming = false;
-  async function warmNearby() {
-    if (warming || !a.settings.allowBack || stopped) return;
-    // Chunk-aligned lookahead: avoid making one new request every time the
-    // student advances by a single problem. Begin the next 20-item batch
-    // four positions before the boundary, so navigation is usually instant.
-    const start = Math.floor((index + 4) / 20) * 20;
-    const missing = a.order.slice(start, start + 20)
-      .filter((id) => !itemCache.has(id));
-    if (!missing.length) return;
-    warming = true;
-    try {
-      await prefetchQuestionBatches(missing, async (ids) => {
-        fetchBatch(ids);
-        await Promise.allSettled(ids.map((id) => fetchItem(id)));
-      }, {
-        batchSize: 20,
-        concurrency: 1,
-        shouldStop: () => stopped || getSession().epoch !== epoch,
-      });
-    } finally {
-      warming = false;
-    }
-  }
-  // Only look ahead when the server permits revisiting future questions.
-  // Fetch the next problem's authorized signed links AND warm the actual
-  // image bytes while the current problem is being answered.
-  let diagramWarm = null;
-  function warmNextDiagrams() {
-    if (!a.settings.allowBack || stopped || getSession().epoch !== epoch) return;
-    const nextId = a.order[index + 1];
-    if (!nextId || diagramWarm?.id === nextId) return;
-    const ticket = {id:nextId};
-    diagramWarm = ticket;
-    void (async () => {
-      const next = await fetchItem(nextId);
-      if (stopped || diagramWarm !== ticket || getSession().epoch !== epoch) return;
-      const urls = await resolveImages(next.questionAssetBindings || {}, ctx);
-      if (stopped || diagramWarm !== ticket || getSession().epoch !== epoch) return;
-      // Retain the decoded images until the next lookahead. No additional
-      // permission bypass, no answer keys, no unbounded whole-quiz downloads.
-      ticket.images = Object.values(urls).filter(Boolean).map(url => {
-        const image = new Image();
-        image.referrerPolicy = "no-referrer";
-        image.src = url;
-        return image;
-      });
-      await Promise.allSettled(ticket.images.map(img => img.decode?.()));
-    })().catch(() => { if(diagramWarm === ticket) diagramWarm = null; });
+  // Prioritize the immediate upcoming problems, then warm the remaining
+  // authorized content in bounded batches while the student works.
+  let warming=false;
+  const warmed=new Set();
+  async function warmNearby(){
+    if(warming||!a.settings.allowBack||stopped)return;
+    warming=true;
+    try{
+      const ordered=[...a.order.slice(index+1),...a.order.slice(0,index+1)].slice(0,100).filter(id=>!warmed.has(id));
+      for(let i=0;i<ordered.length;i+=5){
+        if(stopped||getSession().epoch!==epoch)return;
+        const ids=ordered.slice(i,i+5);
+        fetchBatch(ordered.slice(i,i+20));
+        const items=await Promise.allSettled(ids.map(fetchItem));
+        const bindings={};
+        for(const entry of items)if(entry.status==="fulfilled")
+          for(const assetId of Object.values(entry.value.questionAssetBindings||{}))bindings[assetId]=assetId;
+        try{await loadQuizImages(local,bindings,ctx);items.forEach((entry,j)=>{if(entry.status==="fulfilled")warmed.add(ids[j]);});}catch{}
+      }
+    }finally{warming=false;}
   }
   async function showQuestion() {
     if (stopped) return;
@@ -357,8 +344,7 @@ async function runner(root, initial, session) {
     const itemId = a.order[index];
     if (!ready.has(itemId)) question.innerHTML = loading("Loading problem…");
     const item = await fetchItem(itemId);
-    if (getSession().epoch !== epoch) return;
-    warmNearby().catch(() => {});
+    if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
     if (!pending.has(itemId) && !answers.has(itemId))
       answers.set(itemId, item.answer);
     const current =
@@ -366,9 +352,7 @@ async function runner(root, initial, session) {
     // Render text and interactive answers immediately. Placeholder images are
     // replaced in place once signed URLs arrive, without rebuilding inputs.
     const bindings = item.questionAssetBindings || {};
-    const images = Object.fromEntries(
-      Object.keys(bindings).map((alias) => [alias, pendingImageURL])
-    );
+    const images = {...Object.fromEntries(Object.keys(bindings).map(alias=>[alias,pendingImageURL])),...peekQuizImages(local,bindings)};
     // On unshuffled attempts the server can omit 499 redundant option-order
     // arrays and avoid loading every question during start. Preserve exactly
     // the original pinned option order; shuffled attempts still honor their
@@ -380,15 +364,18 @@ async function runner(root, initial, session) {
     );
     if (view !== viewSequence || stopped) return;
     clearMath(question);
-    question.innerHTML = `<div class="question-meta"><strong>PROBLEM ${index + 1} OF ${a.order.length}</strong><div class="actions"><span>${points(item.points)} points</span><button class="button ghost small" id="star" type="button" aria-pressed="${isStarred(itemRef(a.quizId, itemId))}" aria-label="${isStarred(itemRef(a.quizId, itemId)) ? "Remove star from problem" : "Star problem"}">${starLabel(isStarred(itemRef(a.quizId, itemId)))}</button><button class="button ghost small" id="flag" type="button" aria-pressed="${flagged.has(itemId)}" aria-label="${flagged.has(itemId) ? "Remove flag from problem" : "Flag problem"}">${flagLabel(flagged.has(itemId))}</button></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<fieldset class="choices"><legend class="sr-only">Choose one answer</legend>${options.map((o, i) => `<label class="choice"><input name="answer" type="radio" value="${e(o.id)}" ${current === o.id ? "checked" : ""}><span class="choice-letter">${String.fromCharCode(65 + i)}</span><div class="math-content">${latexHTML(o.textLatex, images)}</div></label>`).join("")}<button class="button ghost small" type="button" id="clear-answer">Clear selection</button></fieldset>` : `<div class="answer-area"><label class="field"><span>${item.answerMode === "manual" ? "Your written response" : "Your answer"}</span>${item.answerMode === "manual" ? `<textarea id="answer-text" maxlength="10000" rows="6" placeholder="Write your reasoning. LaTeX is supported.">${e(current)}</textarea>` : `<input id="answer-text" value="${e(current)}" maxlength="500" autocomplete="off" placeholder="Enter a number, expression or short answer">`}</label><div class="answer-preview math-content" id="answer-preview"></div><p class="muted small">${item.answerMode === "manual" ? "This response is marked by your teacher." : "Fractions and arithmetic expressions are accepted."}</p></div>`}`;
+    question.innerHTML = `<div class="question-meta"><strong>PROBLEM ${index + 1} OF ${a.order.length}</strong><div class="actions"><span>${points(item.points)} points</span><button class="button ghost small" id="star" type="button" aria-pressed="${isStarred(itemRef(a.quizId, itemId))}" aria-label="${isStarred(itemRef(a.quizId, itemId)) ? "Remove star from problem" : "Star problem"}">${starLabel(isStarred(itemRef(a.quizId, itemId)))}</button><button class="button ghost small" id="flag" type="button" aria-pressed="${flagged.has(itemId)}" aria-label="${flagged.has(itemId) ? "Remove flag from problem" : "Flag problem"}">${flagLabel(flagged.has(itemId))}</button></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<fieldset class="choices"><legend class="sr-only">Choose one answer</legend>${options.map((o, i) => `<label class="choice"><input name="answer" type="radio" value="${e(o.id)}" ${current === o.id ? "checked" : ""}><span class="choice-letter">${String.fromCharCode(65 + i)}</span><div class="math-content">${latexHTML(o.textLatex, images)}</div></label>`).join("")}<button class="button ghost small" type="button" id="clear-answer">Clear selection</button></fieldset>` : `<div class="answer-area"><label class="field"><span>${item.answerMode === "manual" ? "Your written response" : "Your answer"}</span>${item.answerMode === "manual" ? `<textarea id="answer-text" maxlength="10000" rows="6" placeholder="Write your answer">${e(current)}</textarea>` : `<input id="answer-text" value="${e(current)}" maxlength="500" autocomplete="off" placeholder="Enter a number, expression or short answer">`}</label><p class="muted small">${item.answerMode === "manual" ? "This response is marked by your teacher." : "Typed answers are automatically graded; handwritten answers are teacher graded."}</p></div>`}`;
     for (const img of question.querySelectorAll("img")) {
+      img.loading="eager";
       if (img.getAttribute("src") === pendingImageURL)
         img.dataset.quizImagePending = "true";
     }
     fillQuestionImages(bindings, view);
-    warmNextDiagrams();
+    // Start foreground images before background prefetch so they get priority.
+    void warmNearby().catch(()=>{});
     function change(value) {
       const base = answers.get(itemId) ?? { revision: 0, value: "" };
+      const wasAnswered=Boolean((pending.get(itemId)?.value ?? base.value).trim());
       if (
         value === base.value &&
         !inflight?.payload.changes.some((c) => c.itemId === itemId)
@@ -397,7 +384,8 @@ async function runner(root, initial, session) {
       else pending.set(itemId, { value, expectedRevision: base.revision });
       remember();
       saveLabel(pending.size ? "Unsaved changes…" : "All changes saved");
-      grid();
+      // Rebuild the navigator only when the answered/unanswered state changes.
+      if (Boolean(value.trim()) !== wasAnswered) grid();
       clearTimeout(debounce);
       debounce = setTimeout(
         () => flush().catch(() => {}),
@@ -415,19 +403,9 @@ async function runner(root, initial, session) {
     });
     const input = question.querySelector("#answer-text");
     if (input) {
-      const preview = () => {
-        const node = question.querySelector("#answer-preview");
-        clearMath(node);
-        node.innerHTML = latexHTML(item.answerMode === "manual" ? input.value : (input.value ? "$" + input.value.replace(/^\$|\$/g, "") + "$" : ""));
-        typeset(node);
-      };
-      input.oninput = () => {
-        change(input.value);
-        preview();
-      };
-      input.onblur = () => flush().catch(() => {});
-      mountMathAnswerEditor(input, { attemptId, itemId });
-      preview();
+      input.oninput=()=>change(input.value);
+      input.onblur=()=>flush().catch(()=>{});
+      mountHandwriting(input,{value:current,manual:true,onChange:change,onSave:flush,attemptId,itemId,uid});
     }
     const flagBtn = question.querySelector("#flag");
     flagBtn.onclick = () => {
@@ -451,6 +429,7 @@ async function runner(root, initial, session) {
         saveLabel(error.message || "Could not update star.", true),
       );
     await typeset(question);
+    if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
     grid();
     if (!pending.size)
       saveLabel(
@@ -542,16 +521,26 @@ async function runner(root, initial, session) {
   // and the filled icon, never by changing the button's measured width.
   const flagLabel = () => icon("flag") + "Flag";
   const starLabel = () => icon("star") + "Star";
-  function queueFlags() {
-    flagChain = flagChain
-      .catch(() => {})
-      .then(() => api("saveAttemptUiState", { attemptId, flags: [...flagged] }))
-      .then((state) => {
-        a.uiState = { ...a.uiState, version: state.version };
-      })
-      .catch((error) =>
-        saveLabel(error.message || "Could not save the flag. Try again.", true),
-      );
+  function sendUiState(){
+    clearTimeout(uiTimer);uiTimer=null;
+    if(!uiDirty||getSession().epoch!==epoch)return flagChain;
+    uiDirty=false;
+    const payload={attemptId,flags:[...flagged],...(a.settings.allowBack?{index}:{})};
+    const task=flagChain.catch(()=>{}).then(()=>api("saveAttemptUiState",payload)).catch(error=>{
+      if(!stopped&&getSession().epoch===epoch){
+        uiDirty=true;
+        saveLabel(error.message||"Could not save position or flags.",true);
+      }
+      throw error;
+    });
+    flagChain=task.then(state=>{if(state&&!stopped)a.uiState={...a.uiState,version:state.version};});
+    flagChain.catch(()=>{});
+    return flagChain;
+  }
+  function queueFlags(){
+    uiDirty=true;clearTimeout(uiTimer);
+    if(a.settings.allowBack)uiTimer=setTimeout(()=>void sendUiState().catch(()=>{}),750);
+    else void sendUiState().catch(()=>{});
   }
   document.addEventListener("stars-changed", syncStar);
   function syncStar() {
@@ -567,6 +556,7 @@ async function runner(root, initial, session) {
   function syncNavigation(target) {
     const run = async () => {
       // Never permit server navigation to overtake an answer save.
+      await flagChain.catch(()=>{});
       const state = await saveBeforeNavigate(
         flush, () => api("navigateAttempt", { attemptId, targetIndex: target }),
       );
@@ -579,7 +569,13 @@ async function runner(root, initial, session) {
     return result;
   }
   async function navigate(target) {
-    if (target === index || navigating) return;
+    if(target===index||navigating||target<0||target>=a.order.length||stopped)return;
+    if(a.settings.allowBack){
+      index=target;rememberCursor();queueFlags();
+      void showQuestion().catch(error=>{if(!stopped&&index===target){question.innerHTML=notice(error.message||"Could not load problem.","warning")+'<button class="button secondary" id="retry-local-question">Retry</button>';question.querySelector("#retry-local-question").onclick=()=>void showQuestion().catch(err=>saveLabel(err.message,true));}});
+      question.scrollIntoView({block:"start",behavior:scrollBehavior()});
+      return;
+    }
     navigating = true;
     try {
       const sync = syncNavigation(target);
@@ -605,6 +601,7 @@ async function runner(root, initial, session) {
     }
   }
   async function submit() {
+    await syncChain.catch(()=>{});
     await flush();
     const remaining = a.order.length - a.answeredCount;
     const yes = await dialog({
@@ -613,7 +610,11 @@ async function runner(root, initial, session) {
       confirm: "Submit quiz",
     });
     if (!yes) return;
+    await syncChain.catch(()=>{});
+    await flush();
+    await sendUiState().catch(()=>{});
     const result = await api("submitAttempt", { attemptId });
+    clearCursor();
     stopped = true;
     clearInterval(timer);
     clearRecovery(uid, attemptId);
@@ -632,7 +633,7 @@ async function runner(root, initial, session) {
         clearInterval(timer);
         pending.clear();
         inflight = null;
-        clearRecovery(uid, attemptId);
+        clearRecovery(uid, attemptId);clearCursor();
         window.removeEventListener("beforeunload", unload);
         go(`results.html?id=${attemptId}`, { replace: true });
       }
@@ -682,14 +683,14 @@ async function runner(root, initial, session) {
     }
   };
   const visibility = () => {
-    if (document.hidden) flush().catch(() => {});
+    if (document.hidden) {flush().catch(()=>{});void sendUiState().catch(()=>{});}
     else checkExpiry().catch(() => {});
   };
   const sessionCleared = () => {
     stopped = true;
     clearInterval(timer);
     clearTimeout(debounce);
-    pending.clear();
+    clearTimeout(uiTimer);pending.clear();
   };
   window.addEventListener("beforeunload", unload);
   document.addEventListener("visibilitychange", visibility);
@@ -740,6 +741,8 @@ async function runner(root, initial, session) {
   panel.addEventListener("touchstart", swipeStart, { passive: true });
   panel.addEventListener("touchend", swipeEnd, { passive: true });
   onLeave(() => {
+    if(!stopped)void sendUiState().catch(()=>{});
+    clearTimeout(uiTimer);
     document.removeEventListener("keydown", keys);
     stopped = true;
     clearInterval(timer);
@@ -782,7 +785,7 @@ async function runner(root, initial, session) {
         changes
           .map(
             ([id, mine]) =>
-              `<h3>Problem ${a.order.indexOf(id) + 1}</h3><p class="muted small">Server response</p><pre>${e(savedAnswers.get(id)?.value || "(empty)")}</pre><p class="muted small">Your unsaved response</p><pre>${e(mine.value || "(empty)")}</pre>`,
+              `<h3>Problem ${a.order.indexOf(id) + 1}</h3><p class="muted small">Server response</p><pre>${handwritingHTML(savedAnswers.get(id)?.value)??e(savedAnswers.get(id)?.value || "(empty)")}</pre><p class="muted small">Your unsaved response</p><pre>${handwritingHTML(mine.value)??e(mine.value || "(empty)")}</pre>`,
           )
           .join("") +
         `<p>Keep my responses replaces these saved responses with your text. Cancel leaves both unchanged.</p>`,
@@ -813,6 +816,7 @@ async function runner(root, initial, session) {
       return;
     await flush();
     await api("abandonAttempt", { attemptId });
+    clearCursor();
     stopped = true;
     clearInterval(timer);
     pending.clear();

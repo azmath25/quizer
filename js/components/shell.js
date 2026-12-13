@@ -6,6 +6,7 @@ const AI_INTERFACE_ENABLED = false;
 const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
+  ["jobs", "activity.html#jobs", "Jobs"],
   ["teach", "teaching.html", "Teaching"],
   ...(AI_INTERFACE_ENABLED ? [["ai", "ai.html", "AI Studio"]] : []),
   ["admin", "admin.html", "Admin"],
@@ -111,13 +112,15 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   const compactNavQuery = window.matchMedia?.("(min-width: 761px) and (max-width: 1100px)");
   const header = document.querySelector("#site-header");
   header.innerHTML = `<div class="header-inner"><a class="brand" href="index.html"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M43 17H21l11 15-11 15h22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-orbit" cx="46" cy="46" r="5" fill="var(--accent)"/></svg></span><span class="logo-flip-container" role="img" aria-label="Math Quiz"><span class="flip-card logo-flip-card"><span class="flip-face flip-face--front logo-face--small logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span><span class="flip-face flip-face--back logo-face--big logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span></span></span></a><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details><a class="profile-link" href="profile.html" id="account-link">${icon("profile")}<span>Profile</span></a></div></div>`;
+  let assistantModule=null;
   const draw = (s) => {
     const page = document.body.dataset.page;
     const nav = links
       .filter(([key]) => key !== "teach" || s.capabilities.teach)
       .filter(([key]) => key !== "admin" || s.capabilities.admin)
       .filter(([key]) => key !== "ai" || s.capabilities.teach || s.capabilities.admin)
-      .filter(([key]) => key !== "activity" || !!s.user);
+      .filter(([key]) => key !== "activity" || !!s.user)
+      .filter(([key]) => key !== "jobs" || s.capabilities.teach || s.capabilities.admin);
     const active = (url) => {
       const sectionByPage = {
         home: "index.html",
@@ -137,6 +140,10 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
         profile: "profile.html",
         login: "login.html",
       };
+      if(page==="activity"){
+        if(url==="activity.html#jobs")return location.hash==="#jobs";
+        if(url==="activity.html")return location.hash!=="#jobs";
+      }
       return url === sectionByPage[page];
     };
     // At tablet widths keep the primary teacher destinations visible and
@@ -191,6 +198,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     const mobileExtra = teacher
       ? [["profile", "profile.html", "Profile"],
          ["activity", "activity.html", "My activity"],
+         ["jobs", "activity.html#jobs", "Jobs"],
          ...(s.capabilities.admin ? [["admin", "admin.html", "Admin"]] : [])]
       : [];
     mobileNav.style.setProperty("--mobile-items", String(mobileLinks.length + (mobileExtra.length ? 1 : 0)));
@@ -205,8 +213,10 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     const footer = document.querySelector("#site-footer");
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
-    if (AI_INTERFACE_ENABLED && showAssistant && s.authResolved)
-      import("./assistant.js?v=18").then((m) => m.mountAssistant(getSession())).catch(() => {});
+    if (AI_INTERFACE_ENABLED && showAssistant && s.roleResolved && s.user?.emailVerified &&
+        (s.capabilities.teach||s.capabilities.admin) && s.accountStatus==="active" && page!=="quiz")
+      import("./assistant.js?v=18").then(m=>{assistantModule=m;const now=getSession();if(document.body.dataset.page!=="quiz")m.mountAssistant(now);}).catch(()=>{});
+    else if(assistantModule)assistantModule.mountAssistant({...s,capabilities:{teach:false,admin:false}});
   };
   document.querySelector("#site-header").addEventListener("click", (event) => {
     const choice = event.target.closest("[data-theme-choice]");

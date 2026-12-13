@@ -1,3 +1,4 @@
+import {isHandwrittenAnswer} from "./handwriting.js";
 import { gradeQuestion } from "./legacy-core.js";
 export function gradeSnapshotAnswer(
   item,
@@ -10,7 +11,7 @@ export function gradeSnapshotAnswer(
     {
       id: item.itemId,
       type: item.type,
-      answerMode: item.answerMode,
+      answerMode: item.type==="open"&&isHandwrittenAnswer(value)?"manual":item.answerMode,
       prompt: item.statementLatex,
       points: item.points,
       options: item.options.map((o) => ({ id: o.id, text: o.textLatex })),

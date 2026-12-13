@@ -358,46 +358,64 @@ async function importPage(root) {
           go(bankOnly?"problems.html":`upload.html?id=${existing.result.quizId}`);
           return;
         }
-        if (existing.status!=="running")
+        if(existing.background && ["queued","running","failed"].includes(existing.status)){
+          clearImportRecovery(sessionStorage,uid,bankOnly);
+          announceJob(importState.jobId,"Quiz import");
+          progress("Import submitted — check Jobs for progress.");return;
+        }
+        if (!["running","staging"].includes(existing.status))
           throw new Error("This import can no longer be resumed.");
+        importState.background=existing.background===true;
         importState.sourceAssetId=existing.sourceAssetId;
         importedKeys=existing.processedKeys;
         progress(`Resuming import: ${importedKeys.length} of ${parsed.questions.length} saved`);
       }
       const pendingImages=[...files].filter(([alias])=>!importState.assets[alias]);
       let completedImages=0;
-      for(let i=0;i<pendingImages.length;i+=3){
-        // Wait for every started upload and persist each successful receipt,
-        // including when one sibling fails. No overlapping import retries.
-        const settled=await Promise.allSettled(pendingImages.slice(i,i+3).map(async ([alias,file])=>{
+      // Source and image transfers have no dependency on one another.
+      // Use one bounded queue (three total transfers), preserving every
+      // successful receipt before starting the durable intake.
+      const uploads=[];
+      if (!importState.sourceAssetId) {
+        const sourceText=input.value;
+        const original = sourceFile && /\.tex$/i.test(sourceFile.name) &&
+          (await sourceFile.text())===sourceText;
+        const json=sourceText.trimStart().startsWith("{");
+        const source=original ? sourceFile : new File(
+          [sourceText],json?"quiz.json":"quiz.tex",
+          {type:json?"application/json":"text/plain"});
+        uploads.push(async()=>{
+          importState.sourceAssetId=await uploadAsset(source,
+            (p)=>progress(`Source: ${p.stage}`),"source");
+          persist();
+        });
+      }
+      for(const [alias,file] of pendingImages)
+        uploads.push(async()=>{
           importState.assets[alias]=await uploadAsset(file,(p)=>
             progress(`Images ${completedImages}/${pendingImages.length} · ${alias}: ${p.stage} ${p.percent}%`));
           completedImages++;
           persist();
-        }));
-        const failure=settled.find(x=>x.status==="rejected");
-        if(failure)throw failure.reason;
-      }
-      if (!importState.sourceAssetId) {
-        // Preserve the real uploaded .tex bytes if the editor has not changed
-        // them. Edited/JSON source is explicitly uploaded as generated text,
-        // never misrepresented as unchanged original input.
-        const original = sourceFile && /\.tex$/i.test(sourceFile.name) &&
-          (await sourceFile.text())===input.value;
-        const json=input.value.trimStart().startsWith("{");
-        const source=original ? sourceFile : new File(
-          [input.value],json?"quiz.json":"quiz.tex",
-          {type:json?"application/json":"text/plain"});
-        importState.sourceAssetId=await uploadAsset(source,
-          (p)=>progress(`Source: ${p.stage}`),"source");
-        persist();
-      }
+        });
+      // Refill each worker as it completes rather than waiting for the
+      // slowest file in each group of three. Stop taking new tasks on error,
+      // but settle all active transfers before permitting a retry.
+      let cursor=0,failure=null;
+      const runUpload=async()=>{
+        while(!failure&&cursor<uploads.length){
+          const upload=uploads[cursor++];
+          try{await upload();}catch(error){failure??=error;}
+        }
+      };
+      await Promise.all(Array.from({length:Math.min(3,uploads.length)},runUpload));
+      if(failure)throw failure;
       if (!importState.jobId) {
         importState.jobId=(await api("createImportJob",{
           name:parsed.title,sourceAssetId:importState.sourceAssetId,
           itemCount:parsed.questions.length,bankOnly,
-          sourceFingerprint:fingerprint,
+          sourceFingerprint:fingerprint,background:true,
         },importState.importNonce)).jobId;
+        importState.background=true;
         persist();
       }
       // Construct each normalized record only once. Backend SQL receipts (and
@@ -415,6 +433,33 @@ async function importPage(root) {
         return {importItemKey:"problem_"+i,originalQuestionId:q.id,
           ...record,points:q.points};
       });
+      const finish={
+        jobId:importState.jobId,title:parsed.title,description:parsed.description,
+        settings:{
+          ...DEFAULT_SETTINGS,
+          ...(backupManifest?backupManifest.revision.settings:{}),
+          durationSeconds:parsed.durationMinutes*60,
+          shuffleQuestions:parsed.settings.shuffleQuestions,
+          shuffleOptions:parsed.settings.shuffleOptions,
+          allowBack:parsed.settings.allowBack,penalty:parsed.settings.penalty,
+        },
+        order:parsed.questions.map((_,i)=>"problem_"+i),
+      };
+      if(importState.background){
+        const batches=planImportBatches(records);
+        for(let i=0;i<batches.length;i++){
+          const records=batches[i],requestId="stage_"+(await sourceDigest(JSON.stringify({jobId:importState.jobId,i,records}))).slice(0,32);
+          await api("stageImportBatch",{jobId:importState.jobId,batchIndex:i,records},requestId);
+          progress(`Input received: batch ${i+1}/${batches.length}`);
+        }
+        const sealId="seal_"+(await sourceDigest(JSON.stringify(finish))).slice(0,32);
+        await api("sealImportJob",finish,sealId);
+        clearImportRecovery(sessionStorage,uid,bankOnly);
+        announceJob(importState.jobId,"Quiz import");
+        progress("Job created. You can continue working.");
+        return;
+      }
+      // Existing browser-controlled imports can still be resumed.
       const remaining=missingImportRecords(records,importedKeys);
       const batches=remaining.length ? planImportBatches(remaining):[];
       let done=importedKeys.length;
@@ -434,18 +479,7 @@ async function importPage(root) {
       if(checkpoint.processed!==parsed.questions.length ||
          missingImportRecords(records,checkpoint.processedKeys).length)
         throw new Error("Some items were not confirmed by the server. Retry import.");
-      const q=await api("finishImportJob",{
-        jobId:importState.jobId,title:parsed.title,description:parsed.description,
-        settings:{
-          ...DEFAULT_SETTINGS,
-          ...(backupManifest?backupManifest.revision.settings:{}),
-          durationSeconds:parsed.durationMinutes*60,
-          shuffleQuestions:parsed.settings.shuffleQuestions,
-          shuffleOptions:parsed.settings.shuffleOptions,
-          allowBack:parsed.settings.allowBack,penalty:parsed.settings.penalty,
-        },
-        order:parsed.questions.map((_,i)=>"problem_"+i),
-      });
+      const q=await api("finishImportJob",finish);
       clearImportRecovery(sessionStorage,uid,bankOnly);
       progress("Saved to Firebase");
       go(bankOnly?"problems.html":`upload.html?id=${q.quizId}`);
@@ -550,7 +584,7 @@ async function edit(root, quizId) {
         order
           .map((itemId, index) => {
             const slot = slots.find((i) => i.itemId === itemId);
-            return `<div class="slot-row" draggable="true" data-slot="${e(itemId)}"><span class="drag-handle" aria-hidden="true" title="Drag to reorder">⋮⋮</span><span class="number-tile">${index + 1}</span><div><a class="slot-title" href="problem-edit.html?id=${e(slot.problemId)}">Open problem</a><p class="slot-subtitle">${e(slot.problemId.slice(-8))} · saved revision</p></div><label class="field"><span class="sr-only">Points for problem ${index + 1}</span><input type="number" min="0.00000001" max="1000" step="any" value="${slot.points}" data-points="${e(itemId)}"></label><div class="slot-actions"><button type="button" class="icon-button" data-up="${e(itemId)}" aria-label="Move problem ${index + 1} up" ${index === 0 ? "disabled" : ""}>↑</button><button type="button" class="icon-button" data-down="${e(itemId)}" aria-label="Move problem ${index + 1} down" ${index === order.length - 1 ? "disabled" : ""}>↓</button><button type="button" class="icon-button" data-latest="${e(itemId)}" aria-label="Use latest problem revision">↻</button><button type="button" class="icon-button" data-duplicate-slot="${e(itemId)}" aria-label="Duplicate this slot">+</button><button type="button" class="icon-button" data-remove="${e(itemId)}" aria-label="Remove problem ${index + 1}">×</button></div></div>`;
+            return `<div class="slot-row" draggable="true" data-slot="${e(itemId)}"><span class="drag-handle" aria-hidden="true" title="Drag to reorder">⋮⋮</span><span class="number-tile">${index + 1}</span><div><a class="slot-title" href="problem-edit.html?id=${e(slot.problemId)}&amp;quiz=${e(quizId)}&amp;slot=${e(itemId)}">Edit problem</a><p class="slot-subtitle">${e(slot.problemId.slice(-8))} · saved revision</p></div><label class="field"><span class="sr-only">Points for problem ${index + 1}</span><input type="number" min="0.00000001" max="1000" step="any" value="${slot.points}" data-points="${e(itemId)}"></label><div class="slot-actions"><button type="button" class="icon-button" data-up="${e(itemId)}" aria-label="Move problem ${index + 1} up" ${index === 0 ? "disabled" : ""}>↑</button><button type="button" class="icon-button" data-down="${e(itemId)}" aria-label="Move problem ${index + 1} down" ${index === order.length - 1 ? "disabled" : ""}>↓</button><button type="button" class="icon-button" data-latest="${e(itemId)}" aria-label="Use latest problem revision">↻</button><button type="button" class="icon-button" data-duplicate-slot="${e(itemId)}" aria-label="Duplicate this slot">+</button><button type="button" class="icon-button" data-remove="${e(itemId)}" aria-label="Remove problem ${index + 1}">×</button></div></div>`;
           })
           .join("")
       : empty("No problems added", "Select problems from your bank.", linkButton("Open problem bank", "problems.html?quiz=" + encodeURIComponent(quizId), "primary"));

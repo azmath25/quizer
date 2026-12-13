@@ -36,7 +36,7 @@ document.addEventListener(
       const link = result.links[0];
       if (!link || old.epoch !== getSession().epoch || !img.isConnected) return;
       knownLinks.set(link.url, old);
-      cache.set(JSON.stringify(old.context) + old.assetId, {
+      cache.set(JSON.stringify([old.epoch, old.context, old.assetId]), {
         url: link.url,
         expires: Date.parse(link.expiresAt),
       });
@@ -106,50 +106,51 @@ async function sendAsset(file, onProgress, kind) {
     );
   return reservation.assetId;
 }
+// Coalesce by authorized scope AND individual asset, not the exact batch.
+// Current and lookahead questions often request overlapping sets of diagrams.
 export async function resolveImages(bindings = {}, context) {
   const ids = [...new Set(Object.values(bindings))];
   if (!ids.length) return {};
-  const scope = JSON.stringify(context),
-    needed = ids.filter(
-      (id) =>
-        !cache.has(scope + id) ||
-        cache.get(scope + id).expires < Date.now() + 15000,
-    );
-  await Promise.all(
-    Array.from({ length: Math.ceil(needed.length / 20) }, (_, n) => {
-      const batch = needed.slice(n * 20, n * 20 + 20),
-        key = scope + batch.join(",");
-      if (!inflight.has(key))
-        inflight.set(
-          key,
-          api("getAssetLinks", { context, assetIds: batch })
-            .then((result) => {
-              for (const link of result.links) {
-                knownLinks.set(link.url, {
-                  assetId: link.assetId,
-                  context,
-                  epoch: getSession().epoch,
-                });
-                cache.set(scope + link.assetId, {
-                  url: link.url,
-                  expires: Date.parse(link.expiresAt),
-                });
-                // Warm the browser cache so the image is ready when shown.
-                const warm = new Image();
-                warm.src = link.url;
-              }
-            })
-            .finally(() => inflight.delete(key)),
-        );
-      return inflight.get(key);
-    }),
-  );
-  return Object.fromEntries(
-    Object.entries(bindings).map(([alias, id]) => [
-      alias,
-      cache.get(scope + id)?.url,
-    ]),
-  );
+  const epoch = getSession().epoch;
+  const key = id => JSON.stringify([epoch, context, id]);
+  const waits = new Set();
+  const missing = [];
+  for (const id of ids) {
+    const k = key(id), entry = cache.get(k);
+    if (entry && entry.expires >= Date.now() + 15000) continue;
+    if (inflight.has(k)) waits.add(inflight.get(k));
+    else missing.push(id);
+  }
+  // Reserve all keys synchronously before any other caller can request them.
+  for (let i = 0; i < missing.length; i += 20) {
+    const batch = missing.slice(i, i + 20);
+    const requested = new Set(batch);
+    const task = Promise.resolve().then(async () => {
+      if (getSession().epoch !== epoch) throw new Error("Your account changed.");
+      const result = await api("getAssetLinks", {context, assetIds:batch});
+      if (getSession().epoch !== epoch) throw new Error("Your account changed.");
+      const links = new Map();
+      for (const link of result.links || []) {
+        if (!requested.has(link.assetId) || !link.url ||
+          !Number.isFinite(Date.parse(link.expiresAt))) continue;
+        links.set(link.assetId, link);
+      }
+      if (batch.some(id => !links.has(id)))
+        throw new Error("An authorized diagram link was not returned.");
+      for (const link of links.values()) {
+        knownLinks.set(link.url, {assetId:link.assetId,context,epoch});
+        cache.set(key(link.assetId), {url:link.url,expires:Date.parse(link.expiresAt)});
+      }
+    }).finally(() => {
+      for (const id of batch)
+        if (inflight.get(key(id)) === task) inflight.delete(key(id));
+    });
+    for (const id of batch) inflight.set(key(id),task);
+    waits.add(task);
+  }
+  await Promise.all(waits);
+  if (getSession().epoch !== epoch) throw new Error("Your account changed.");
+  return Object.fromEntries(Object.entries(bindings).map(([alias,id]) => [alias,cache.get(key(id))?.url]));
 }
 
 const withTimeout = (promise, ms) =>

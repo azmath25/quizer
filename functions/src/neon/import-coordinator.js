@@ -1,3 +1,4 @@
+import {assertImportWorker} from "../domain/import-worker-guard.js";
 // QN11.3: default-OFF, trusted Firestore import coordinator.
 // Every external SQL call MUST occur between these transaction callbacks.
 // Not mounted in active Firebase routing. Does not store question/answer text.
@@ -91,6 +92,7 @@ export function createQuizerImportCoordinator({
       await actor(tx,auth);
       const job=await get(tx,jobPath(jobId));
       checkJob(job,uid);
+      assertImportWorker(job,auth,now());
       const ref=db.doc(operationPath(jobId,requestId));
       const old=await get(tx,ref.path);
       if(old && (old.ownerId!==uid || old.payloadHash!==payloadHash ||
@@ -132,6 +134,7 @@ export function createQuizerImportCoordinator({
         job.importClaim?.token!==token ||
         job.importClaim?.until<=now() || op.until<=now())
         fail("VERSION_CONFLICT","Import fence expired or no longer owns this effect.");
+      assertImportWorker(job,auth,now());
       const rows=responseRows(result,op.items);
       if(op.status==="complete")return {alreadyRecorded:true};
       if(op.result && fingerprint(op.result)!==fingerprint(rows))
@@ -153,6 +156,7 @@ export function createQuizerImportCoordinator({
         fail("VERSION_CONFLICT","Operation fingerprint changed.");
       if(op.status==="complete")return op.reply;
       checkJob(job,uid);
+      assertImportWorker(job,auth,now());
       if(op.token!==token || job.importClaim?.token!==token ||
         job.importClaim?.until<=now() || op.until<=now())
         fail("VERSION_CONFLICT","Import operation fence expired or changed.");

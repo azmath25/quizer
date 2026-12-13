@@ -1,3 +1,5 @@
+import {isHandwrittenAnswer} from "../../shared/handwriting.js";
+import {cachedItems} from "../domain/attempt-cache-hint.js";
 // QN10.3 — private, server-only, DISABLED-BY-DEFAULT bundle attempt service.
 // NOT wired into active Firebase handlers. Browser data never provides actor,
 // pinned revision, quiz-owner status, grading keys, or a Storage object path.
@@ -50,9 +52,9 @@ function live(a,now) {
   assert(!a.deadlineAt || millis(now)<millis(a.deadlineAt),
     "ATTEMPT_EXPIRED","The saved attempt deadline has passed.");
 }
-function validateItems(itemIds,a,staff=false,{activeOnly=false}={}) {
+function validateItems(itemIds,a,staff=false,{activeOnly=false,maxItems=MAX_SLICE}={}) {
   assert(Array.isArray(itemIds) && itemIds.length>0 &&
-    itemIds.length<=MAX_SLICE,"INVALID_FIELDS","Request 1–20 questions.");
+    itemIds.length<=maxItems,"INVALID_FIELDS","Invalid question batch size.");
   const seen=new Set();
   return itemIds.map(itemId=>{
     const key=id(itemId,"item ID");
@@ -93,6 +95,7 @@ export function createSecureBundleAttemptService({
   enabled=false,
   resolveFirebaseActor, loadAttempt, loadRevision, readPrivateObject,
   loadLegacyItem, loadLegacyGrading, loadAnswer, loadGrade,
+  loadAnswers=null, verifiedCache=null,
   authorizeGradeJob, serverNow=()=>new Date(),
 }={}) {
   if(enabled!==true) return Object.freeze({
@@ -111,8 +114,9 @@ export function createSecureBundleAttemptService({
     "INVALID_FIELDS","Trusted Firebase/Storage authorization ports required.");
 
   async function caller(auth,attemptId,{staffOnly=false}={}) {
-    const actor=await resolveFirebaseActor(auth);
-    const a=await loadAttempt(id(attemptId,"attempt ID"));
+    // The trusted identity adapter verifies the supplied credential; the
+    // service does not assume a particular transport token representation.
+    const [actor,a]=await Promise.all([resolveFirebaseActor(auth),loadAttempt(id(attemptId,"attempt ID"))]);
     const staff=assertActor(actor,a,staffOnly);
     const now=serverNow();
     checkAttempt(a,now);
@@ -157,7 +161,7 @@ export function createSecureBundleAttemptService({
       authorizePinnedRead:async()=>({
         authorized:true,pinnedRevisionId:revisionId,
       }),
-      readObject:readPrivateObject,
+      readObject:readPrivateObject,verifiedCache,
     });
     assert(bundle.itemCount===revision.itemOrder.length &&
       bundle.itemOrder.every((i,index)=>i===revision.itemOrder[index]),
@@ -177,17 +181,20 @@ export function createSecureBundleAttemptService({
       },
     };
   }
-  async function questions({firebaseAuth,attemptId,itemIds}={}) {
+  async function questions({firebaseAuth,attemptId,itemIds,cachedRevisionId,cachedItemIds}={}) {
     const c=await caller(firebaseAuth,attemptId);
     live(c.a,c.now);
     const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:true});
-    const s=await source(c.a,true);
+    const known=cachedItems(c.a,cachedRevisionId,cachedItemIds,ids);
+    const [s,answers]=await Promise.all([known.size===ids.length?null:source(c.a,true),
+      loadAnswers?loadAnswers({attemptId:c.attemptId,itemIds:ids}):Promise.all(ids.map(itemId=>loadAnswer({attemptId:c.attemptId,itemId})))]);
+    assert(Array.isArray(answers)&&answers.length===ids.length,"RESOURCE_UNAVAILABLE","Answer snapshot unavailable.");
+    const contents=await Promise.all(ids.map(itemId=>known.has(itemId)?null:s.getItem(itemId)));
     let bytes=0;
     const items=[];
-    for(const itemId of ids){
-      const item=await s.getItem(itemId);
-      const answer=await loadAnswer({attemptId:c.attemptId,itemId});
-      const row={...studentItem(item),answer:sanitizedAnswer(answer)};
+    for(let i=0;i<ids.length;i++){
+      const item=contents[i],answer=answers[i];
+      const row={...(known.has(ids[i])?{itemId:ids[i],contentCached:true}:studentItem(item)),answer:sanitizedAnswer(answer)};
       const n=byteSize(row);
       assert(n<=MAX_RESPONSE_BYTES,"RESOURCE_UNAVAILABLE",
         "Single question exceeds the response size limit.");
@@ -213,7 +220,7 @@ export function createSecureBundleAttemptService({
         0,Number.MAX_SAFE_INTEGER,true);
       const item=await s.getItem(ids[i]);
       text(changes[i].value,"Response",
-        item.type==="choice"?128:item.answerMode==="manual"?10000:500);
+        item.type==="choice"?128:(item.answerMode==="manual"||isHandwrittenAnswer(changes[i].value))?10000:500);
       assert(item.type!=="choice" || changes[i].value==="" ||
         item.options.some(o=>o.id===changes[i].value),
       "INVALID_FIELDS","Choose a valid option.");
@@ -247,7 +254,7 @@ export function createSecureBundleAttemptService({
       expectedUiVersion:c.a.uiState?.version??0,item:student};
   }
   async function resultPage({firebaseAuth,attemptId,offset=0,limit=10,
-    staffOnly=false}={}) {
+    staffOnly=false,cachedRevisionId,cachedItemIds}={}) {
     const c=await caller(firebaseAuth,attemptId,{staffOnly});
     assert(c.a.status!=="active" || c.staff,
       "ATTEMPT_FROZEN","Submit before viewing a result.");
@@ -256,22 +263,24 @@ export function createSecureBundleAttemptService({
     const from=number(offset,"Offset",0,c.a.order.length,true),
       max=number(limit,"Page size",1,MAX_SLICE,true);
     const ids=c.a.order.slice(from,from+max);
-    const s=await source(c.a,true);
-    const items=[];
-    for(const itemId of ids){
+    const known=cachedItems(c.a,cachedRevisionId,cachedItemIds,ids);
+    const s=known.size===ids.length&&!solutions?null:await source(c.a,true);
+    const answers=loadAnswers?await loadAnswers({attemptId:c.attemptId,itemIds:ids}):null;
+    if(answers)assert(Array.isArray(answers)&&answers.length===ids.length,"RESOURCE_UNAVAILABLE","Answer snapshot unavailable.");
+    const items=await Promise.all(ids.map(async (itemId,index)=>{
       const [item,answer,grade,key]=await Promise.all([
-        s.getItem(itemId),loadAnswer({attemptId:c.attemptId,itemId}),
+        known.has(itemId)?null:s.getItem(itemId),answers?answers[index]:loadAnswer({attemptId:c.attemptId,itemId}),
         score?loadGrade({attemptId:c.attemptId,itemId}):null,
         solutions?s.getKey(itemId):null,
       ]);
-      items.push({...studentItem(item),answer:sanitizedAnswer(answer),
+      return {...(known.has(itemId)?{itemId,contentCached:true}:studentItem(item)),answer:sanitizedAnswer(answer),
         grade:grade?{
           status:grade.status,awarded:grade.awarded,possible:grade.possible,
           feedbackLatex:grade.feedbackLatex,version:grade.version,
           manualPoints:grade.manualPoints,
         }:null,
-        solution:key?solutionFor(key,c.staff):null});
-    }
+        solution:key?solutionFor(key,c.staff):null};
+    }));
     return {
       attempt:attemptDTO({actor:c.actor,now:c.now},c.a,c.attemptId),
       items,nextOffset:from+ids.length<c.a.order.length?from+ids.length:null,
@@ -333,7 +342,7 @@ export function createSecureBundleAttemptService({
       loadAnswer({attemptId,itemId:keyId}),
       loadGrade({attemptId,itemId:keyId}),
     ]);
-    assert(item?.answerMode==="manual",
+    assert(item?.answerMode==="manual"||(item?.type==="open"&&isHandwrittenAnswer(answer?.value)),
       "INVALID_FIELDS","This response is automatically marked.");
     assert(old && old.gradingVersion===1 &&
       Number.isInteger(old.version) && old.version>=1,
@@ -366,21 +375,20 @@ export function createSecureBundleAttemptService({
     if(!result)live(c.a,c.now);
     else assert(c.a.status!=="active" || c.staff,
       "ATTEMPT_FROZEN","Results unavailable.");
-    const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:!result});
+    const ids=validateItems(itemIds,c.a,c.staff,{activeOnly:!result,maxItems:500});
     const showSolutions=result&&(c.staff||released(c.a,"solutions",c.now));
     const s=await source(c.a,true), allowed=new Set();
-    for(const itemId of ids){
-      const item=await s.getItem(itemId);
-      for(const v of Object.values(item.questionAssetBindings??{}))allowed.add(v);
-      if(showSolutions){
-        const key=await s.getKey(itemId);
-        for(const v of Object.values(key.solutionAssetBindings??{}))allowed.add(v);
+    for(let offset=0;offset<ids.length;offset+=20){
+      const rows=await Promise.all(ids.slice(offset,offset+20).map(async itemId=>Promise.all([s.getItem(itemId),showSolutions?s.getKey(itemId):null])));
+      for(const [item,key] of rows){
+        for(const v of Object.values(item.questionAssetBindings??{}))allowed.add(v);
+        for(const v of Object.values(key?.solutionAssetBindings??{}))allowed.add(v);
       }
     }
     return {assetIds:[...allowed].sort()};
   }
   return Object.freeze({
     enabled:true,questions,validateAnswers,navigationPreview,
-    resultPage,gradeBatch,previewManualGrade,allowedAssetIds,
+    resultPage,gradeBatch,previewManualGrade,allowedAssetIds,fullAssetScope:true,
   });
 }

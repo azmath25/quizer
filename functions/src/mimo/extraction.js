@@ -5,8 +5,8 @@
  * are never automatically replayed.
  */
 import {safeMimoRunDiagnostic} from "./run-diagnostics.js";
+import {completedPageForReview} from "./completed-page.js";
 import { createHash } from "node:crypto";
-import { validateExtractedPage } from "../../shared/mimo-extraction.js";
 
 export const EXTRACTION_WORKFLOW = Object.freeze({
   origin: "https://mimo-execution-993130348924.europe-west1.run.app",
@@ -102,7 +102,12 @@ async function boundedResponse(response, limit, binary = false) {
     }
   } finally { reader.releaseLock(); }
   const data=Buffer.concat(parts);
-  if (binary) return data;
+  if (binary) {
+    const mediaType=(response.headers?.get("content-type")||"")
+      .split(";")[0].trim().toLowerCase();
+    if(mediaType!=="image/png") fail("MIMO_INVALID_RESPONSE");
+    return data;
+  }
   if (!(response.headers?.get("content-type") || "").toLowerCase().includes("application/json"))
     fail("MIMO_INVALID_RESPONSE");
   try { return JSON.parse(data.toString("utf8")); }
@@ -304,15 +309,15 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       const state=["failed","cancelled"].includes(run.status)?"failed":"running";
       return {jobId:data.jobId,state,runId:job.runId,stages:stageRows,error:state==="failed"?"MIMO_RUN_FAILED":null,...(state==="failed"?safeMimoRunDiagnostic(run.output):{})};
     }
-    let raw=run.output?.exports?.extracted_page_json;
-    if (typeof raw!=="string" || raw.length>250000) fail("MIMO_INVALID_RESPONSE");
-    let page;
-    try { page=validateExtractedPage(JSON.parse(raw),job.source); }
+    let page,recoveredFromCheckpoint,verificationUnusable;
+    try { ({page,recoveredFromCheckpoint,verificationUnusable}=
+      completedPageForReview(run,job.source)); }
     catch { fail("MIMO_INVALID_EXTRACTION"); }
     const decision=run.output?.exports?.diagram_decision_json;
     await ref.update({state:"completed"});
     return {jobId:data.jobId,state:"completed",runId:job.runId,stages:stageRows,
-      page,imageAssetId:job.imageAssetId??null,
+      page,recoveredFromCheckpoint,verificationUnusable,
+      imageAssetId:job.imageAssetId??null,
       diagramDecision:typeof decision==="string"?decision.slice(0,25000):null,
       hasReconstruction:stageRows.some(r=>r.id==="compile_png"&&r.status==="completed") ||
         (!!run.output?.nodes?.compile_png && run.output.nodes.compile_png.status==="completed")};

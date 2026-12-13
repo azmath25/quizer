@@ -47,14 +47,21 @@ function firestore(){
     records,doc,
     runTransaction:atomic,
     collection:name=>({
-      where:(key,op,val)=>({
-        limit:n=>({
-          get:async()=>({docs:[...records.entries()]
-            .filter(([k,v])=>k.startsWith(name+"/")&&k.split("/").length===2&&
-              (op==="in"?Array.isArray(val)&&val.includes(v[key]):op==="=="&&v[key]===val))
-            .slice(0,n).map(([k,v])=>({id:k.split("/").at(-1),data:()=>v}))}),
-        }),
-      }),
+      where:(key,op,val)=>{
+        const query=(orderField=null,direction="asc")=>({
+          orderBy:(field,dir="asc")=>query(field,dir),
+          limit:n=>({
+            get:async()=>({docs:[...records.entries()]
+              .filter(([k,v])=>k.startsWith(name+"/")&&k.split("/").length===2&&
+                (op==="in"?Array.isArray(val)&&val.includes(v[key]):op==="=="&&v[key]===val))
+              .sort((a,b)=>orderField
+                ?(direction==="desc"?-1:1)*String(a[1][orderField]||"").localeCompare(
+                  String(b[1][orderField]||"")):0)
+              .slice(0,n).map(([k,v])=>({id:k.split("/").at(-1),data:()=>v}))}),
+          }),
+        });
+        return query();
+      },
     }),
   };
 }
@@ -305,6 +312,8 @@ test("P1 diagram-bearing PDF yields authenticated compiled PNG preview without r
     data:{jobId:started.jobId,pageNumber:1}});
   assert.equal(compiled.contentType,"image/png");
   assert.deepEqual(Buffer.from(compiled.base64,"base64"),png);
+  assert.equal(compiled.byteLength,png.length);
+  assert.equal(compiled.sha256,digest(png));
   await assert.rejects(app.image({auth:auth(uid2),
     data:{jobId:started.jobId,pageNumber:1}}),{code:"JOB_NOT_FOUND"});
   const dispatched=requests.filter(x=>x.url.endsWith("/runs")&&x.options.method==="POST").length;
@@ -415,4 +424,328 @@ test("reconciliation reattaches an existing still-running job without dispatchin
   assert.equal(checked.pages[0].state,"submitted");
   assert.equal(checked.state,"running");
   assert.equal(calls.filter(x=>x.options?.method==="POST"&&x.url.endsWith("/runs")).length,1);
+});
+
+
+test("attention backlog cannot starve a newly runnable document",async()=>{
+  const db=firestore(),calls=[],app=service(db,upstream(calls));
+  for(let i=0;i<7;i++){
+    const id=digest(Buffer.from("old-attention-"+i));
+    db.records.set("mimoBatchJobs/"+id,{
+      jobId:id,state:"attention",updatedAt:"2026-11-07T01:00:00Z",
+      pages:[{number:1,state:"attention"}],needsAttentionPolling:false,
+    });
+  }
+  const job=await app.start({auth:auth(uid),data:request("fairness_new_job_20261108")});
+  const swept=await app.sweep();
+  const state=await app.status({auth:auth(uid),data:{jobId:job.jobId}});
+  assert.equal(swept.visited,1);
+  assert.equal(state.pages[0].state,"submitted");
+  assert.equal(calls.filter(c=>c.options?.method==="POST"&&c.url.endsWith("/runs")).length,1);
+});
+
+
+test("fair updatedAt rotation visits later runnable jobs without duplicate paid dispatch",async()=>{
+  let clock=Date.parse("2026-11-07T09:00:00Z");
+  const db=firestore(),calls=[],app=service(db,upstream(calls),()=>clock);
+  for(let i=0;i<8;i++){
+    const id=digest(Buffer.from("round-robin-"+i));
+    db.records.set("mimoBatchJobs/"+id,{
+      jobId:id,uid,artifactId:ART,documentPages:1,
+      contentType:"application/pdf",digest:digest(PDF),target:"quiz",
+      state:"running",perPageUsd:0.15,totalUsd:0.15,reservedUsd:0,
+      updatedAt:new Date(clock-8000+i*1000).toISOString(),
+      pages:[{number:1,state:"queued",runId:null}],
+      needsAttentionPolling:false,
+    });
+  }
+  clock+=20000;
+  assert.equal((await app.sweep(4)).visited,4);
+  clock+=60000;
+  assert.equal((await app.sweep(4)).visited,4);
+  const dispatched=[...db.records.entries()]
+    .filter(([name])=>name.startsWith("mimoBatchJobs/"))
+    .filter(([,job])=>job.pages[0].state==="submitted").length;
+  assert.equal(dispatched,8);
+  assert.equal(calls.filter(c=>c.options?.method==="POST"&&c.url.endsWith("/runs")).length,8);
+});
+
+
+test("rate-limited known run shows scheduled retry and never resubmits",async()=>{
+  const db=firestore(),calls=[],base=upstream(calls),app=service(db,async(url,options)=>{
+    if(url.endsWith("/v1/runs/"+runId(1)))return json({
+      id:runId(1),status:"queued",next_attempt_at:"2026-11-07T10:00:00Z",
+      rate_limit_deferrals:2,
+    });
+    return base(url,options);
+  });
+  const job=await app.start({auth:auth(uid),data:request("quota_wait_20261108_test")});
+  await app.sweep();
+  await app.sweep();
+  const state=await app.status({auth:auth(uid),data:{jobId:job.jobId}});
+  assert.equal(state.pages[0].state,"submitted");
+  assert.equal(state.pages[0].retryAt,"2026-11-07T10:00:00Z");
+  assert.equal(state.pages[0].retryCount,2);
+  assert.equal(calls.filter(c=>c.url.endsWith("/runs")&&c.options?.method==="POST").length,1);
+  assert.equal(calls.filter(c=>c.url.includes("/timeline")).length,0);
+});
+
+
+test("historical Mimo RPM review is classified safely without exposing raw errors",async()=>{
+  const db=firestore(),base=upstream(),app=service(db,async(url,options)=>{
+    if(url.endsWith("/v1/runs/"+runId(1)))return json({
+      id:runId(1),status:"waiting_for_review",
+      output:{status:"waiting_for_review",reason:"RPM deferral requires operator review"},
+    });
+    return base(url,options);
+  });
+  const job=await app.start({auth:auth(uid),data:request("legacy_quota_20261108_test")});
+  await app.sweep();await app.sweep();
+  const state=await app.status({auth:auth(uid),data:{jobId:job.jobId}});
+  assert.equal(state.state,"attention");
+  assert.equal(state.pages[0].diagnosticCode,"provider_rate_limited");
+  assert.equal(state.pages[1].state,"queued");
+});
+
+test("completed Mimo run with empty QA export is rescued for manual review without another paid run",async()=>{
+  const db=firestore(),calls=[],base=upstream(calls);
+  let statusUncertain=true;
+  const fetchImpl=async(url,options)=>{
+    if(url.endsWith("/v1/runs/"+runId(1))){
+      calls.push({url,options});
+      if(statusUncertain)throw Error("GET timed out after completed remote execution");
+      return json({
+        id:runId(1),status:"completed",
+        output:{
+          exports:{extracted_page_json:""},
+          nodes:{
+            extract:{status:"completed",result:{
+              kind:"text",content:JSON.stringify(extracted(1)),
+            }},
+            verify:{status:"completed",result:{kind:"text",content:""}},
+            compile_png:{status:"skipped"},
+          },
+        },
+      });
+    }
+    return base(url,options);
+  };
+  const app=service(db,fetchImpl);
+  const started=await app.start({auth:auth(uid),
+    data:request("recover_empty_verify_batch_20261108")});
+  await app.sweep(); // submit one paid run
+  await app.sweep(); // GET loses response, now needs action
+  let status=await app.status({auth:auth(uid),data:{jobId:started.jobId}});
+  assert.equal(status.pages[0].state,"attention");
+  statusUncertain=false;
+  const postsBefore=calls.filter(x=>x.url.endsWith("/runs")&&x.options.method==="POST").length;
+  const result=await app.reconcile({auth:auth(uid),data:{jobId:started.jobId}});
+  assert.equal(result.pages[0].state,"completed");
+  assert.equal(result.pages[0].recoveredFromCheckpoint,true);
+  assert.equal(result.pages[0].questionCount,1);
+  const recovered=await app.getPage({auth:auth(uid),data:{
+    jobId:started.jobId,pageNumber:1,
+  }});
+  assert.equal(recovered.page.quality_status,"review_required");
+  assert.equal(recovered.page.questions[0].review_required,true);
+  assert.match(recovered.page.questions[0].review_reasons.at(-1),
+    /Independent AI verification returned no visible output/);
+  assert.equal(result.neverStartedNewRuns,true);
+  assert.equal(calls.filter(x=>x.url.endsWith("/runs")&&x.options.method==="POST").length,
+    postsBefore,"reconciliation MUST NOT submit another paid run");
+});
+
+test("completed Mimo run with invalid final QA is NOT silently replaced by earlier extraction",async()=>{
+  const db=firestore(),calls=[],base=upstream(calls);
+  const app=service(db,async(url,options)=>{
+    if(url.endsWith("/v1/runs/"+runId(1)))return json({
+      id:runId(1),status:"completed",output:{
+        exports:{extracted_page_json:"this is not JSON"},
+        nodes:{
+          extract:{status:"completed",result:{
+            kind:"text",content:JSON.stringify(extracted(1)),
+          }},
+          verify:{status:"completed",result:{kind:"text",content:""}},
+        },
+      },
+    });
+    return base(url,options);
+  });
+  const started=await app.start({auth:auth(uid),
+    data:request("reject_invalid_verified_final_20261108")});
+  await app.sweep();
+  await app.sweep();
+  const status=await app.status({auth:auth(uid),data:{jobId:started.jobId}});
+  assert.equal(status.pages[0].state,"attention");
+  assert.equal(status.pages[0].error,"MIMO_INVALID_EXTRACTION");
+  assert.equal(calls.filter(x=>x.url.endsWith("/runs")&&x.options.method==="POST").length,
+    1);
+});
+
+test("new v1 export contract completes page review even if independent QA is empty",async()=>{
+  const db=firestore(),calls=[],fallback=upstream(calls);
+  const model=async(url,options)=>{
+    if(url.endsWith("/v1/runs/"+runId(2)))return json({
+      id:runId(2),status:"completed",
+      output:{
+        exports:{
+          extracted_page_json:JSON.stringify(extracted(6)),
+          verified_page_json:"",
+        },
+        nodes:{
+          extract:{status:"completed",result:{
+            kind:"text",content:JSON.stringify(extracted(6)),
+          }},
+          verify:{status:"completed",result:{kind:"text",content:""}},
+          compile_png:{status:"skipped"},
+        },
+      },
+    });
+    return fallback(url,options);
+  };
+  const app=service(db,model);
+  const job=await app.start({auth:auth(uid),data:request(
+    "new_version1_extract_export_20261108",{pageStart:2,pageEnd:2})});
+  await app.sweep();await app.sweep();
+  const state=await app.status({auth:auth(uid),data:{jobId:job.jobId}});
+  assert.equal(state.state,"ready_review");
+  assert.equal(state.completed,1);
+  assert.equal(state.pages[0].recoveredFromCheckpoint,false);
+  assert.equal(state.pages[0].verificationUnusable,true);
+  const result=await app.getPage({auth:auth(uid),data:{jobId:job.jobId,pageNumber:2}});
+  assert.equal(result.page.questions.length,1);
+  assert.equal(result.page.questions[0].printed_number,"6");
+  assert.equal(result.page.quality_status,"review_required");
+  assert.equal(result.verificationUnusable,true);
+  const posts=calls.filter(x=>x.url.endsWith("/runs")&&x.options?.method==="POST");
+  assert.equal(posts.length,1);
+  assert.equal(JSON.parse(posts[0].options.body).version,1);
+  await app.sweep();
+  assert.equal(calls.filter(x=>x.url.endsWith("/runs")&&x.options?.method==="POST").length,1,
+    "completed checkpoint must not trigger another provider call");
+});
+
+test("new v1 contract uses valid independent QA without changing original PDF records",async()=>{
+  const db=firestore(),calls=[],fallback=upstream(calls);
+  const first=extracted(1),verified=extracted(1);
+  verified.questions[0].statement_latex="Corrected formula $x^2+9x=36$";
+  const app=service(db,async(url,options)=>{
+    if(url.endsWith("/v1/runs/"+runId(1)))return json({
+      id:runId(1),status:"completed",
+      output:{
+        exports:{
+          extracted_page_json:JSON.stringify(first),
+          verified_page_json:JSON.stringify(verified),
+        },
+        nodes:{compile_png:{status:"skipped"}},
+      },
+    });
+    return fallback(url,options);
+  });
+  const job=await app.start({auth:auth(uid),data:request(
+    "new_version1_verified_20261108",{pageStart:1,pageEnd:1})});
+  await app.sweep();await app.sweep();
+  const done=await app.status({auth:auth(uid),data:{jobId:job.jobId}});
+  assert.equal(done.state,"ready_review");
+  assert.equal(done.pages[0].verificationUnusable,false);
+  const page=await app.getPage({auth:auth(uid),
+    data:{jobId:job.jobId,pageNumber:1}});
+  assert.equal(page.page.questions[0].statement_latex,
+    verified.questions[0].statement_latex);
+  assert.equal(page.review,null,"no automatic teacher approval");
+});
+
+test("duplicate completed-run polling cannot erase an existing teacher review",async()=>{
+  const db=firestore(),calls=[],app=service(db,upstream(calls));
+  const job=await app.start({auth:auth(uid),data:request(
+    "checkpoint_create_once_no_review_clobber_20261108",
+    {pageStart:1,pageEnd:1},
+  )});
+  await app.sweep();await app.sweep();
+  const parentKey="mimoBatchJobs/"+job.jobId;
+  const pageKey="mimoBatchPages/"+digest(Buffer.from(job.jobId+":1"));
+  const original=db.records.get(pageKey);
+  assert.ok(original);
+  const savedReview={schema:"test.review",edits:["preserve these notes"]};
+  db.records.set(pageKey,{...original,review:savedReview,reviewVersion:7});
+  const prior=db.records.get(parentKey);
+  db.records.set(parentKey,{
+    ...prior,state:"running",needsAttentionPolling:false,
+    pages:prior.pages.map(p=>({...p,state:"submitted"})),
+  });
+  const postsBefore=calls.filter(x=>x.url.endsWith("/runs")&&x.options?.method==="POST").length;
+  await app.sweep(); // same completed remote run, duplicated owner/scheduler poll
+  const record=db.records.get(pageKey);
+  assert.deepEqual(record.review,savedReview);
+  assert.equal(record.reviewVersion,7);
+  assert.equal((await app.status({auth:auth(uid),data:{jobId:job.jobId}})).state,
+    "ready_review");
+  assert.equal(calls.filter(x=>x.url.endsWith("/runs")&&x.options?.method==="POST").length,
+    postsBefore);
+});
+
+test("T1: PNG retrieval uses authenticated Mimo GET and never makes a new run",async()=>{
+  const db=firestore(),calls=[],fallback=upstream(calls);
+  const png=Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0,0,0,0,0]);
+  const fetchImpl=async(url,opts)=>{
+    if(url.endsWith("/artifacts/compile_png")){
+      calls.push({url,options:opts});
+      assert.match(url,/\/v1\/runs\/[a-f0-9-]{36}\/artifacts\/compile_png$/);
+      assert.equal(opts.method,"GET");
+      assert.equal(opts.headers.Accept,"image/png");
+      assert.equal(opts.headers.Authorization,"Bearer "+secret);
+      return new Response(png,{headers:{"content-type":"image/png"}});
+    }
+    const r=await fallback(url,opts);
+    if(/\/v1\/runs\/[a-f0-9-]{36}$/.test(url)){
+      const data=await r.json();
+      data.output.nodes.compile_png.status="completed";
+      return json(data);
+    }
+    return r;
+  };
+  const app=service(db,fetchImpl);
+  const started=await app.start({auth:auth(uid),
+    data:request("t1_artifact_scope_read_only_20261108",
+      {pageStart:2,pageEnd:2})});
+  await app.sweep();await app.sweep();
+  const before=calls.filter(v=>v.url.endsWith("/runs")&&v.options.method==="POST").length;
+  await assert.rejects(app.image({auth:auth(uid2),data:{
+    jobId:started.jobId,pageNumber:2}}),{code:"JOB_NOT_FOUND"});
+  const img=await app.image({auth:auth(uid),data:{
+    jobId:started.jobId,pageNumber:2}});
+  assert.equal(img.byteLength,png.length);
+  assert.equal(img.sha256,digest(png));
+  assert.equal(calls.filter(v=>v.url.endsWith("/runs")&&v.options.method==="POST").length,before);
+});
+
+test("T1: malformed Mimo media type and invalid PNG are rejected without replay",async()=>{
+  for(const invalid of ["content-type","magic"]){
+    const db=firestore(),calls=[],fallback=upstream(calls);
+    const fetchImpl=async(url,opts)=>{
+      if(url.endsWith("/artifacts/compile_png")){
+        calls.push({url,options:opts});
+        return new Response(invalid==="magic"?Buffer.from("not png"):
+          Buffer.from([137,80,78,71,13,10,26,10]),{
+          headers:{"content-type":invalid==="content-type"?"application/json":"image/png"}
+        });
+      }
+      const r=await fallback(url,opts);
+      if(/\/v1\/runs\/[a-f0-9-]{36}$/.test(url)){
+        const data=await r.json();
+        data.output.nodes.compile_png.status="completed";
+        return json(data);
+      }
+      return r;
+    };
+    const app=service(db,fetchImpl);
+    const started=await app.start({auth:auth(uid),
+      data:request("t1_reject_bad_png_"+invalid.replace("-","_")+"_20261108",
+        {pageStart:1,pageEnd:1})});
+    await app.sweep();await app.sweep();
+    const postCount=calls.filter(v=>v.url.endsWith("/runs")&&v.options.method==="POST").length;
+    await assert.rejects(app.image({auth:auth(uid),data:{
+      jobId:started.jobId,pageNumber:1}}),{code:"MIMO_INVALID_RESPONSE"});
+    assert.equal(calls.filter(v=>v.url.endsWith("/runs")&&v.options.method==="POST").length,postCount);
+  }
 });

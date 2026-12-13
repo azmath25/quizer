@@ -1,3 +1,4 @@
+import {assertImportWorker} from "../domain/import-worker-guard.js";
 // PROD1-P0: validate receipt-backed Neon imports before the existing
 // Firestore finishImportJob transaction creates a reusable quiz. The legacy
 // finish handler remains the only writer of the final quiz metadata.
@@ -34,6 +35,7 @@ export function createProd1ImportFinisher({
     // replay-safe. Preserve its result, even if the imported quiz exists.
     if(job.status==="succeeded")
       return (await legacyDispatch(db,auth,request)).data;
+    assertImportWorker(job,auth);
     assert(job.status==="running"&&
       Number.isInteger(job.input?.itemCount)&&
       job.input.itemCount>=1&&job.input.itemCount<=500&&

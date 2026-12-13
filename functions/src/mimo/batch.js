@@ -6,6 +6,7 @@
  */
 import {createHash, randomUUID} from "node:crypto";
 import {safeMimoRunDiagnostic} from "./run-diagnostics.js";
+import {completedPageForReview} from "./completed-page.js";
 import {validateExtractedPage,createExtractionReview,decideExtractionQuestion,prepareReviewedExtractionImport} from "../../shared/mimo-extraction.js";
 import {
   EXTRACTION_WORKFLOW,ExtractionError,authorizeExtractionRole,
@@ -119,6 +120,7 @@ export function createBatchService({
         reservedUsd:0,pageStart:file.start,pageEndRequested:file.end,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
+        needsAttentionPolling:false,
       });
     });
     if(existing)return summarize(existing);
@@ -141,7 +143,7 @@ export function createBatchService({
       if(pages.length>100)fail("INVALID_FIELDS");
       await ref.update({
         artifactId:artifact.id,documentPages:total,pages,
-        state:"running",error:null,updatedAt:time(),
+        state:"running",needsAttentionPolling:false,error:null,updatedAt:time(),
       });
       return {jobId,state:"running",pageCount:pages.length,documentPages:total,
         target:file.target,totalUsd:file.totalUsd,perPageUsd:file.perPageUsd};
@@ -175,8 +177,13 @@ export function createBatchService({
         number:p.number,state:p.state,runId:p.runId||null,
         questionCount:p.questionCount||0,figureCount:p.figureCount||0,
         ...(typeof p.reviewSaved==="boolean"?{reviewSaved:p.reviewSaved,approvedCount:p.approvedCount||0}:{}),
-        hasReconstruction:p.hasReconstruction===true,error:p.error||null,
+        hasReconstruction:p.hasReconstruction===true,
+        recoveredFromCheckpoint:p.recoveredFromCheckpoint===true,
+        verificationUnusable:p.verificationUnusable===true,
+        error:p.error||null,
         stage:p.stage||"queued",stageStatus:p.stageStatus||"pending",
+        retryAt:typeof p.retryAt==="string"&&p.retryAt.length<=35&&Number.isFinite(Date.parse(p.retryAt))?p.retryAt:null,
+        retryCount:Number.isInteger(p.retryCount)&&p.retryCount>=0&&p.retryCount<=100?p.retryCount:0,
         ...(p.diagnosticCode?{diagnosticCode:p.diagnosticCode,
           ...(p.diagnosticHttpStatus?{diagnosticHttpStatus:p.diagnosticHttpStatus}:{})}:{}),
       })),
@@ -229,7 +236,9 @@ export function createBatchService({
     return {jobId:job.jobId,pageNumber:n,
       page:snap.data().page,review:snap.data().review||null,
       reviewVersion:snap.data().reviewVersion||0,
-      hasReconstruction:job.pages.find(p=>p.number===n).hasReconstruction===true};
+      hasReconstruction:job.pages.find(p=>p.number===n).hasReconstruction===true,
+      recoveredFromCheckpoint:job.pages.find(p=>p.number===n).recoveredFromCheckpoint===true,
+      verificationUnusable:job.pages.find(p=>p.number===n).verificationUnusable===true};
   }
   async function image({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber"].includes(k)))
@@ -241,7 +250,8 @@ export function createBatchService({
     const bytes=await transport().png(p.runId);
     if(bytes.length>4*1024*1024||!bytes.subarray(0,8)
       .equals(Buffer.from([137,80,78,71,13,10,26,10])))fail("MIMO_INVALID_RESPONSE");
-    return {contentType:"image/png",base64:bytes.toString("base64")};
+    return {contentType:"image/png",base64:bytes.toString("base64"),
+      byteLength:bytes.length,sha256:hash(bytes)};
   }
 
 
@@ -363,7 +373,8 @@ export function createBatchService({
       // Reserve worst-case costs before starting; never count a failed run as free.
       const newReserved=Math.round((job.reservedUsd+job.perPageUsd)*100)/100;
       if(newReserved>job.totalUsd+0.0000001){
-        tx.update(ref,{state:"budget_exhausted",updatedAt:time()});return;
+        tx.update(ref,{state:"budget_exhausted",
+          needsAttentionPolling:pages.some(p=>p.state==="submitted"),updatedAt:time()});return;
       }
       const page={...pages[next],state:"claiming",
         claimId:randomUUID(),claimedAt:time()};
@@ -391,7 +402,9 @@ export function createBatchService({
       // conceal in-flight submissions or their independently saved results.
       const nextState=job.state==="budget_exhausted"?"budget_exhausted":
         hasAttention?"attention":complete?"ready_review":"running";
-      tx.update(ref,{pages:changed,state:nextState,updatedAt:time(),...jobPatch});
+      tx.update(ref,{pages:changed,state:nextState,
+        needsAttentionPolling:nextState!=="running"&&changed.some(p=>p.state==="submitted"),
+        updatedAt:time(),...jobPatch});
       updated=true;
     });
     return updated;
@@ -414,25 +427,36 @@ export function createBatchService({
     try{
       const mimo=transport(),run=await mimo.run(p.runId);
       if(run.status==="completed"){
-        const raw=run.output?.exports?.extracted_page_json;
-        if(typeof raw!=="string"||raw.length>250000)
-          fail("MIMO_INVALID_EXTRACTION");
-        let page;
-        try{page=validateExtractedPage(JSON.parse(raw),pageSource(job,p.number));}
-        catch{fail("MIMO_INVALID_EXTRACTION");}
+        let page,recoveredFromCheckpoint,verificationUnusable;
+        try{
+          ({page,recoveredFromCheckpoint,verificationUnusable}=completedPageForReview(
+            run,pageSource(job,p.number)));
+        }catch{fail("MIMO_INVALID_EXTRACTION");}
         const hasReconstruction=run.output?.nodes?.compile_png?.status==="completed";
-        await recordRef(job.jobId,p.number).set({
-          uid:job.uid,jobId:job.jobId,pageNumber:p.number,page,
-          review:null,completedAt:time(),
-        },{merge:true});
+        // Persist the validated result exactly once. Competing sweep and
+        // owner reconciliation calls must NEVER overwrite a teacher's review.
+        const checkpoint=recordRef(job.jobId,p.number);
+        await db.runTransaction(async tx=>{
+          const existing=await tx.get(checkpoint);
+          if(existing.exists){
+            if(existing.data()?.uid!==job.uid)fail("JOB_NOT_FOUND");
+            return;
+          }
+          tx.create(checkpoint,{
+            uid:job.uid,jobId:job.jobId,pageNumber:p.number,page,
+            review:null,reviewVersion:0,completedAt:time(),
+            recoveredFromCheckpoint,verificationUnusable,
+          });
+        });
         await mark(job.jobId,p.number,{state:fromState,runId:p.runId},{
           state:"completed",questionCount:page.questions.length,
           figureCount:page.questions.filter(q=>q.has_figure).length,
-          hasReconstruction,stage:"output",stageStatus:"completed",error:null,
+          hasReconstruction,recoveredFromCheckpoint,verificationUnusable,
+          stage:"output",stageStatus:"completed",retryAt:null,error:null,
         });
       }else if(["failed","cancelled","dispatch_failed","waiting_for_review"].includes(run.status)){
         await mark(job.jobId,p.number,{state:fromState,runId:p.runId},
-          {state:"attention",stageStatus:"failed",
+          {state:"attention",stageStatus:"failed",retryAt:null,
             error:"MIMO_RUN_"+run.status.toUpperCase(),
             ...safeMimoRunDiagnostic(run.output)});
       }
@@ -441,6 +465,22 @@ export function createBatchService({
         // reattached to normal polling: no additional /runs POST is needed.
         const reattached=fromState==="attention";
         const patch=reattached?{state:"submitted",error:null}:{};
+        const retryAt=run.status==="queued"&&typeof run.next_attempt_at==="string"&&
+          Number.isFinite(Date.parse(run.next_attempt_at))&&
+          Date.parse(run.next_attempt_at)>now()
+          ?run.next_attempt_at:null;
+        const retryCount=Number.isInteger(run.rate_limit_deferrals)?
+          Math.min(100,Math.max(0,run.rate_limit_deferrals)):0;
+        if(retryAt!==p.retryAt||retryCount!==(p.retryCount||0)){
+          patch.retryAt=retryAt;patch.retryCount=retryCount;
+          if(retryAt){patch.stage="processor";patch.stageStatus="pending";}
+        }
+        // A paused provider call should not trigger a supplemental timeline GET.
+        if(retryAt){
+          if(reattached||Object.keys(patch).length)
+            await mark(job.jobId,p.number,{state:fromState,runId:p.runId},patch);
+          return;
+        }
         try{
           const {id,status}=publicBatchStage(await mimo.timeline(p.runId));
           if(id!==p.stage||status!==p.stageStatus){
@@ -479,10 +519,19 @@ export function createBatchService({
 
   async function sweep(max=6){
     if(!Number.isInteger(max)||max<1||max>10)throw Error("Invalid sweep size");
-    const found=await db.collection("mimoBatchJobs")
-      .where("state","in",["running","budget_exhausted","attention"]).limit(max).get();
+    // Old attention/budget-exhausted jobs must never occupy the runnable
+    // dispatch slots. updatedAt rotates equally old jobs fairly.
+    // Requires Firestore composites (state,updatedAt) and
+    // (needsAttentionPolling,updatedAt), installed BEFORE this function.
+    const runnable=await db.collection("mimoBatchJobs")
+      .where("state","==","running").orderBy("updatedAt","asc").limit(max).get();
+    const unfinished=await db.collection("mimoBatchJobs")
+      .where("needsAttentionPolling","==",true)
+      .orderBy("updatedAt","asc").limit(Math.min(2,max)).get();
+    const jobs=new Map();
+    for(const doc of [...runnable.docs,...unfinished.docs])jobs.set(doc.id,doc);
     let visited=0;
-    for(const doc of found.docs){
+    for(const doc of jobs.values()){
       const job=doc.data();visited++;
       const stale=(job.pages||[]).find(p=>p.state==="claiming"&&
         now()-Date.parse(p.claimedAt)>180000);
@@ -491,19 +540,23 @@ export function createBatchService({
           {state:"attention",error:"MIMO_OUTCOME_UNKNOWN"});
         continue;
       }
-      // Poll at most one active page per document, without a database lock.
-      for(const page of (job.pages||[]).filter(p=>p.state==="submitted").slice(0,MAX_ACTIVE_PAGES_PER_DOCUMENT))
-        await poll(job,page);
-      // Dispatch one page at a time. Avoid three simultaneous vision bursts;
-      // provider token-per-minute admission remains a separate Mimo feature.
-      const claims=[];
-      for(let n=0;n<MAX_ACTIVE_PAGES_PER_DOCUMENT;n++){
-        const selection=await claim(job.jobId);
-        if(!selection)break;
-        claims.push(selection);
+      // Poll active *known* run IDs even when other pages require attention.
+      for(const page of (job.pages||[]).filter(p=>p.state==="submitted")
+        .slice(0,MAX_ACTIVE_PAGES_PER_DOCUMENT))await poll(job,page);
+      // Do not dispatch new paid work for paused or attention-required jobs.
+      if(job.state==="running"){
+        const claims=[];
+        for(let n=0;n<MAX_ACTIVE_PAGES_PER_DOCUMENT;n++){
+          const selection=await claim(job.jobId);
+          if(!selection)break;
+          claims.push(selection);
+        }
+        // Every claim reserves budget transactionally before any provider call.
+        await Promise.all(claims.map(selection=>dispatch(job.jobId,selection)));
       }
-      // Every claim reserves budget transactionally before any provider call.
-      await Promise.all(claims.map(selection=>dispatch(job.jobId,selection)));
+      // The sweep heartbeat rotates idle running/attention jobs; without it
+      // a long-lived provider wait can starve newer jobs behind limit(max).
+      await parentRef(job.jobId).update({updatedAt:time()});
     }
     return {visited};
   }
