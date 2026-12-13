@@ -53,6 +53,10 @@ const MODES={
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
 let documentView="library", jobsLoading=null, jobsLoaded=false, documentFilter="all", jobsLoadedAt=0;
 let documentEpoch=0;
+let libraryTimer=null,jobListError=false;
+const ACTIVE_DOCUMENT_STATES=new Set(["queued","running","submitted","accepted","pending","processing"]);
+const documentActive=job=>ACTIVE_DOCUMENT_STATES.has(job?.state);
+const documentLabel=state=>({attention:"Needs repair",ready_review:"Ready",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Preparing",pending:"Queued",processing:"Processing",budget_exhausted:"Budget paused",failed:"Failed",completed:"Completed",succeeded:"Completed",cancelled:"Cancelled"})[state]||"Status unavailable";
 const detailSnapshots=new Map();
 const isCurrentDocument=(id,epoch)=>selectedJob===id&&documentEpoch===epoch&&documentView==="detail"&&app.classList.contains("documents-mode");
 let PIN_STORAGE=null, ALIAS_STORAGE=null;
@@ -152,6 +156,7 @@ function safeError(err){
 function activeTab(tab){
   if(tab==="chat")++documentEpoch;
   const chat=tab==="chat";
+  clearTimeout(libraryTimer);clearTimeout(quizStatusTimer);
   $("ai-chat-panel").hidden=!chat;$("ai-jobs-panel").hidden=chat;
   $("ai-tab-chat").setAttribute("aria-selected",String(chat));
   $("ai-tab-jobs").setAttribute("aria-selected",String(!chat));
@@ -182,8 +187,12 @@ function setDocumentView(view){
   $("ai-view-jobs").hidden=view==="library";
   $("ai-library-refresh").hidden=view!=="library";
   $("ai-new-extraction").hidden=view==="new";
-  $("ai-doc-title").textContent=view==="new"?"Create quiz from PDF":view==="detail"?"Your quiz":"Documents";
-  $("ai-doc-description").textContent=view==="new"?"Upload a PDF or image. Quizer will prepare a private quiz.":view==="detail"?"Your saved document and quiz progress.":"Open a saved document or create a quiz.";
+  $("ai-doc-title").textContent=view==="new"?"Create quiz":view==="detail"?"Document":"Documents";
+  $("ai-doc-description").textContent=view==="new"?"Upload your source to prepare a private quiz.":view==="detail"?"":"Create and manage quizzes from PDFs and images.";
+  $("ai-doc-description").hidden=view==="detail";
+  $("ai-new-extraction").hidden=view!=="library";
+  clearTimeout(libraryTimer);clearTimeout(quizStatusTimer);
+  if(view==="library")scheduleLibraryRefresh();
   inspectorVisible=false;applyStudioLayout();
 }
 function openDocuments(){
@@ -418,7 +427,6 @@ async function chatSubmit(event){
     finally{busyChat=false;$("ai-send").disabled=false;}
     return;
   }
-  if(/^retry$/i.test(prompt.trim())&&selectedJob){await retryQuizDocument(selectedJob);$("ai-prompt").value="";return;}
   const modeContext=studioMode==="chat"?"":("Workspace: "+MODES[studioMode].name+". "+MODES[studioMode].desc);
   const confirmed=await sendText(prompt,[modeContext,imageContext].filter(Boolean).join("\n"));
   if(confirmed)imageContext="";
@@ -448,26 +456,34 @@ function drawJobs(){
       text.append(node("strong",job.fileName||job.jobId),
         node("small",(job.kind==="batch"?"Document · ":"Image / page · ")+
           humanTime(job.createdAt)+(job.kind==="batch"&&job.pageCount?" · "+(job.completed||0)+"/"+job.pageCount+" pages":"")));
-      const label=({attention:"Needs action",ready_review:"Ready for review",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Accepted",budget_exhausted:"Paused",failed:"Failed",completed:"Completed",succeeded:"Completed"})[job.state]||String(job.state||"Queued");
+      const label=documentLabel(job.state);
       const state=node("span",label,"document-state");
       b.append(text,state,icon("chevron",true));
       b.onclick=()=>void selectJob(job.jobId,job);target.append(b);
     }
-    if(!visible.length)target.append(node("p",search?"No matching documents.":jobsLoaded?"No saved extraction jobs yet.":jobsLoading?"Loading saved documents…":"Open Documents to load saved jobs.","ai-muted"));
+    if(!visible.length){const empty=node("div","","ai-library-empty");empty.append(node("p",search?"No matching documents.":jobListError?"Documents could not be loaded.":jobsLoading?"Loading documents…":jobsLoaded?"No documents yet.":"Loading documents…","ai-muted"));if(!search&&jobsLoaded&&!jobListError){const create=node("button","Create quiz","ai-primary");create.type="button";create.onclick=openNewExtraction;empty.append(create);}else if(jobListError){const refresh=node("button","Refresh","ai-secondary");refresh.onclick=()=>void loadJobs().catch(e=>status(safeError(e),true));empty.append(refresh);}target.append(empty);}
   }
+}
+function scheduleLibraryRefresh(){
+  clearTimeout(libraryTimer);
+  if(documentView==="library"&&app.classList.contains("documents-mode")&&!document.hidden&&jobs.some(documentActive))libraryTimer=setTimeout(()=>{void loadJobs().catch(()=>{});},12000);
 }
 async function loadJobs(){
   if(jobsLoading)return jobsLoading;
   jobsLoading=(async()=>{
-    const [single,batches]=await Promise.all([listMimoExtractions(),listMimoBatches()]);
-    jobs=[
-      ...(Array.isArray(single?.jobs)?single.jobs.map(x=>({...x,kind:"single"})):[]),
-      ...(Array.isArray(batches?.jobs)?batches.jobs.map(x=>({...x,kind:"batch"})):[]),
-    ].sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
-    jobsLoaded=true;jobsLoadedAt=Date.now();drawJobs();
+    const [single,batches]=await Promise.allSettled([listMimoExtractions(),listMimoBatches()]);
+    if(single.status==="rejected"&&batches.status==="rejected"){jobListError=true;drawJobs();throw batches.reason;}
+    const previous=jobs.slice();
+    const next=(result,kind)=>result.status==="fulfilled"&&Array.isArray(result.value?.jobs)?result.value.jobs.map(x=>({...x,kind})):previous.filter(x=>x.kind===kind);
+    const combined=[...next(single,"single"),...next(batches,"batch")];
+    // Preserve the optimistic receipt while the list catches up.
+    for(const item of previous)if(item.localReceipt&&!combined.some(x=>x.jobId===item.jobId))combined.push(item);
+    jobs=combined.sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    jobListError=batches.status==="rejected";jobsLoaded=true;jobsLoadedAt=Date.now();drawJobs();
+    if(jobListError)status("Some document history could not refresh. Existing documents are retained.",true);
   })();
   drawJobs();
-  try{return await jobsLoading;}finally{jobsLoading=null;}
+  try{return await jobsLoading;}finally{jobsLoading=null;drawJobs();scheduleLibraryRefresh();}
 }
 function addStage(container,title,complete){
   const li=node("li",title);if(complete)li.prepend(node("span","✓ "));
@@ -787,11 +803,11 @@ function documentTaskLabel(page,jobState){
   if(page.state==="claiming")return "Dispatching";
   return String(page.state||"Unknown");
 }
-async function selectBatch(id,summary){
+async function selectBatch(id,summary,{silent=false}={}){
   const epoch=++documentEpoch,target=$("ai-job-result");
   const snapshot=detailSnapshots.get(id);
-  if(snapshot?.pages){renderBatch(id,snapshot,{stale:true});}
-  else target.replaceChildren(documentPlaceholder(id,summary||jobs.find(x=>x.jobId===id),"Refreshing detailed page status…"));
+  if(!silent){if(snapshot?.pages){renderBatch(id,snapshot,{stale:true});}
+  else target.replaceChildren(documentPlaceholder(id,summary||jobs.find(x=>x.jobId===id),"Loading document…"));}
   try{
     const job=await readMimoBatch(id);
     if(!isCurrentDocument(id,epoch))return;
@@ -801,7 +817,7 @@ async function selectBatch(id,summary){
     const index=jobs.findIndex(item=>item.jobId===id);
     if(index>=0){const {pages,...metadata}=job;jobs[index]={...jobs[index],...metadata};drawJobs();}
     renderBatch(id,job);
-  }catch(e){detailFailure(id,epoch,safeError(e),()=>void selectBatch(id));}
+  }catch(e){if(silent&&isCurrentDocument(id,epoch)&&snapshot){status("Connection interrupted. Last known progress is retained.",true);quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden)void selectBatch(id,undefined,{silent:true});},15000);}else detailFailure(id,epoch,safeError(e),()=>void selectBatch(id));}
 }
 
 let quizStatusTimer=null;
@@ -823,31 +839,29 @@ async function retryQuizDocument(id){
 function renderSimpleQuizJob(id,job,stale){
   clearTimeout(quizStatusTimer);
   const target=$("ai-job-result"),epoch=documentEpoch;
-  const card=node("section","","ai-card");
-  card.append(node("h2",job.fileName||"Your quiz"));
-  const ready=job.state==="ready_review";
-  card.append(node("p",ready?"Your questions are ready. Open the private draft, check it and publish.":job.state==="attention"?"Some content needs repair. Retry this document; completed work is kept.":job.state==="budget_exhausted"?"Processing paused by spending limits.":job.state==="failed"?"Document could not be processed.":"Preparing your quiz…","ai-muted"));
-  const progress=node("progress");progress.max=Math.max(1,job.pageCount||1);progress.value=job.completed||0;card.append(progress,node("p",(job.completed||0)+" of "+(job.pageCount||0)+" pages"));
+  const card=node("section","","ai-status ai-document-detail");
+  const head=node("div","","ai-document-detail-head");
+  const symbol=node("span","","ai-upload-symbol");symbol.append(icon("doc"));
+  const title=node("div","","ai-document-detail-title");title.append(node("h2",job.fileName||"Your quiz"),node("p",documentLabel(job.state),"ai-muted"));
+  head.append(symbol,title);card.append(head);
+  const ready=job.state==="ready_review",active=documentActive(job);
+  const done=Math.max(0,Number(job.completed)||0),total=Math.max(0,Number(job.pageCount)||0);
+  if(total){const progress=node("progress");progress.max=total;progress.value=Math.min(done,total);progress.setAttribute("aria-label","Document progress");
+    card.append(node("p",done+" of "+total+" pages completed","ai-progress-label"),progress);}
+  const message=ready?"Your private quiz is ready to open and review.":job.state==="attention"?"Some content needs repair. Retry the document to let Mimo fix the remaining work.":job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
+  card.append(node("p",message,"ai-document-message"));
   if(stale){target.replaceChildren(card);return;}
-  if(ready){
-    const open=node("button","Open quiz","ai-primary");open.type="button";
-    open.onclick=()=>void openSimpleDraft(id,job,epoch,open);card.append(open);
-  }
-  if(job.state==="attention"||ready){
-    const failed=job.pages.filter(p=>p.state==="attention");
-    if(failed.length)card.append(node("p","Affected pages: "+failed.map(p=>p.number).join(", "),"ai-muted"));
-    const retry=node("button","Retry","ai-secondary");retry.type="button";
-    retry.onclick=async()=>{retry.disabled=true;try{await retryQuizDocument(id);}finally{retry.disabled=false;}};card.append(retry);
-  }
-  const refresh=node("button","Refresh","ai-secondary");refresh.onclick=()=>void selectBatch(id);card.append(refresh);
-  target.replaceChildren(card);
-  if(!ready&&["accepted","running","queued","submitted"].includes(job.state))
-    quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden)void selectBatch(id);},8000);
+  const actions=node("div","","ai-buttons ai-document-primary-actions");
+  if(ready){const open=node("button","Open quiz","ai-primary");open.type="button";open.onclick=()=>void openSimpleDraft(id,job,epoch,open);actions.append(open);}
+  if(job.state==="attention"||job.state==="failed"||ready){const retry=node("button","Retry","ai-secondary");retry.type="button";retry.onclick=async()=>{retry.disabled=true;retry.textContent="Requesting…";try{await retryQuizDocument(id);}finally{retry.disabled=false;retry.textContent="Retry";}};actions.append(retry);}
+  const refresh=node("button","","ai-secondary ai-refresh-button");refresh.type="button";refresh.title="Refresh status";refresh.setAttribute("aria-label","Refresh status");refresh.append(icon("retry",true));refresh.onclick=()=>void selectBatch(id,undefined,{silent:true});actions.append(refresh);
+  card.append(actions);target.replaceChildren(card);
+  if(active)quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},10000);
 }
 async function openSimpleDraft(id,job,epoch,button){
   if(quizDraftFlights.has(id))return;
   const target=$("ai-job-result");
-  button.disabled=true;
+  button.disabled=true;button.textContent="Preparing quiz…";
   const task=(async()=>{
     const title=(job.fileName||"Imported mathematics quiz").replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N} ._-]/gu," ").trim().slice(0,120)||"Imported mathematics quiz";
     let data=draftCache.get(id);
@@ -946,7 +960,7 @@ async function openSimpleDraft(id,job,epoch,button){
   })();
   quizDraftFlights.set(id,task);
   try{await task;}catch(e){status(safeError(e),true);}
-  finally{quizDraftFlights.delete(id);button.disabled=false;}
+  finally{quizDraftFlights.delete(id);button.disabled=false;button.textContent="Open quiz";}
 }
 
 function renderBatch(id,job,{stale=false}={}){
@@ -1173,20 +1187,22 @@ async function newJob(event){
   event.preventDefault();if(busyJob)return;
   const file=sourcePreview?.getFile()??null,page=1,lastPage=0;
   if(!file){status("Select and inspect a valid PDF or image (8 MiB maximum).",true);return;}
-  busyJob=true;$("ai-start-job").disabled=true;
+  if(!$("ai-upload-consent").checked){status("Authorize the private upload before continuing.",true);return;}
+  const startButton=$("ai-start-job");busyJob=true;startButton.disabled=true;startButton.textContent="Uploading…";$("ai-job-file").disabled=true;
   try{
     const job=await submitMimoBatch(file,{
       target:"quiz",pageStart:page,pageEnd:lastPage,
     });
     originalSources.set(job.jobId,file);
-    if(!jobs.some(item=>item.jobId===job.jobId))jobs.unshift({...job,kind:"batch",fileName:file.name,createdAt:new Date().toISOString()});
+    if(!jobs.some(item=>item.jobId===job.jobId))jobs.unshift({...job,kind:"batch",target:"quiz",localReceipt:true,fileName:file.name,createdAt:new Date().toISOString()});
+    $("ai-job-form").reset();void sourcePreview?.refresh();
     drawJobs();
     status("Job created. You can continue working or open Documents to check progress.");
     // Do not pull the user into a blocking progress view after submission.
     openDocuments();
     void loadJobs().catch(e=>status(safeError(e),true));
   }catch(e){status(extractionError(e),true);}
-  finally{busyJob=false;$("ai-start-job").disabled=false;}
+  finally{busyJob=false;startButton.disabled=false;startButton.textContent="Create quiz";$("ai-job-file").disabled=false;}
 }
 const STUDIO_COMMANDS=[
   {name:"New exploration",hint:"Start a new AI conversation",icon:"plus",run:()=> $("type-dialog").showModal()},
@@ -1379,6 +1395,8 @@ async function boot(){
     listen("ai-tab-jobs","click",openDocuments);
 
     listen("ai-new-extraction","click",openNewExtraction);
+    listen("ai-cancel-upload","click",openDocuments);
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)return;if(!app.classList.contains("documents-mode"))return;if(documentView==="library"){void loadJobs().catch(()=>{});}else if(documentView==="detail"&&selectedJob&&documentActive(detailSnapshots.get(selectedJob))&&!busyJob&&!quizDraftFlights.has(selectedJob)){void selectBatch(selectedJob,undefined,{silent:true});}});
     listen("ai-view-jobs","click",openDocuments);
     listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));
     listen("ai-document-search","input",drawJobs);

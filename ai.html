@@ -110,11 +110,11 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 <link rel="stylesheet" href="assets/css/ai-studio-production.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-axiom-p1.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-native-m1.css?v=m1-20261108">
-<script type="module" src="js/pages/ai-studio.js?v=20261213-preferences"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261213-document-flow"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
 <link rel="stylesheet" href="assets/css/ai-studio-atlas-v2.css?v=20261212-critical">
 <link rel="stylesheet" href="assets/css/ai-workspace.css?v=20261213-preferences">
-<link rel="stylesheet" href="assets/css/ai-release-layout.css?v=20261213">
+<link rel="stylesheet" href="assets/css/ai-release-layout.css?v=20261213-document-flow">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -184,7 +184,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
         <div class="tools axiom-toolbar">
           <button class="icon-btn" data-act="commands" type="button" title="Commands · Ctrl/⌘ K" aria-label="Search commands"><svg class="ico" aria-hidden="true"><use href="#ic-search"/></svg></button>
           <button class="icon-btn" data-act="settings" type="button" aria-label="Studio preferences" title="Preferences"><svg class="ico" aria-hidden="true"><use href="#ic-settings"/></svg></button>
-          <button class="icon-btn axiom-toggle" data-act="open-jobs" type="button" aria-label="Open document jobs" title="Document jobs"><svg class="ico" aria-hidden="true"><use href="#ic-clock"/></svg><span id="ai-active-job-badge" class="ai-active-job-count" hidden></span></button>
+          <span id="ai-active-job-badge" hidden></span>
         </div>
       </header>
       <main class="stage axiom-stage" id="workspace">
@@ -216,7 +216,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
           <div class="studio-jobs-content axiom-docs">
             <header class="ai-doc-header">
               <div><h1 id="ai-doc-title">Documents</h1>
-                <p id="ai-doc-description">Open a saved document or start a new extraction.</p>
+                <p id="ai-doc-description">Create and manage quizzes from PDFs and images.</p>
               </div>
               <div class="ai-doc-actions">
                 <button class="mini-btn" id="ai-view-jobs" type="button" hidden>All documents</button>
@@ -226,20 +226,18 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
               <button class="mini-btn" id="ai-return-chat" type="button" hidden>Back to chat</button>
             </header>
             <section id="ai-document-library" aria-label="Saved documents">
-              <div class="ai-library-toolbar"><h2>Saved documents <small id="ai-library-count"></small></h2><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
-              <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs review</button><a class="mini-btn" href="activity.html#jobs">All Quizer jobs</a></div><div id="ai-library-list" aria-live="polite"></div>
+              <div class="ai-library-toolbar"><span class="ai-library-count" id="ai-library-count"></span><label><span class="sr-only">Search saved documents</span><input id="ai-document-search" type="search" placeholder="Search documents"></label></div>
+              <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs review</button></div><div id="ai-library-list" aria-live="polite"></div>
             </section>
             <section class="axiom-doc-form" id="ai-extraction-panel" aria-label="New extraction" hidden>
               <form id="ai-job-form" class="ai-job-form">
-                <label class="ai-file-field">PDF or image (up to 8 MiB)
-                  <input id="ai-job-file" type="file" required accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
-                </label>
+                <label class="ai-file-field"><span class="ai-upload-symbol"><svg class="ico lg" aria-hidden="true"><use href="#ic-doc"/></svg></span><strong>Choose a PDF or image</strong><span class="ai-muted">PDF, PNG or JPEG · up to 8 MiB</span><input id="ai-job-file" type="file" required accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"></label>
                 
                 <section id="ai-local-source-preview" class="axiom-local-preview" aria-label="Local source inspection" hidden></section>
                 
-                <p class="ai-default-cost-note">A private quiz is prepared automatically. Check and publish it when ready.</p>
+                <p class="ai-default-cost-note">Your quiz stays private until you publish it.</p>
                 <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> I authorize sending this source to Mimo for processing.</label>
-                <button id="ai-start-job" class="ai-primary" type="submit">Create quiz</button>
+                <div class="ai-upload-actions"><button id="ai-cancel-upload" class="ai-secondary" type="button">Cancel</button><button id="ai-start-job" class="ai-primary" type="submit">Create quiz</button></div>
               </form>
             </section>
             <div id="ai-job-result" class="ai-job-view" aria-live="polite" hidden></div>

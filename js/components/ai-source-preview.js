@@ -118,10 +118,11 @@ export function mountLocalSourcePreview({input,container,onSourceChange=()=>{}})
       valid=true;
       url=URL.createObjectURL(file);
       if(meta.kind==="pdf"){
-        const preview=make("iframe","axiom-preview-pdf");
-        preview.title="Local PDF preview — "+file.name;
-        preview.src=url;container.append(preview);
-        feedback("PDF preview is local. Select pages and budget below; nothing uploads until consent.");
+        const details=make("details","ai-local-pdf-details");
+        details.append(make("summary","","Preview PDF"));
+        details.addEventListener("toggle",()=>{if(!details.open||details.querySelector("iframe"))return;const preview=make("iframe","axiom-preview-pdf");preview.title="Local PDF preview — "+file.name;preview.src=url;details.append(preview);});
+        container.append(details);
+        feedback("The entire PDF will be processed after you authorize upload.");
       }else await addImage(file,token);
     }catch(error){
       valid=false;
