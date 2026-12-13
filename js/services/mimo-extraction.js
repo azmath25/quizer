@@ -100,6 +100,7 @@ export const readMimoBatchPrepared=jobId=>
   invoke("mimoBatchPrepared",{jobId},60000);
 
 export const readMimoExtraction=jobId=>invoke("mimoExtractStatus",{jobId});
+export const retryMimoExtraction=(jobId,expectedRunId)=>invoke("mimoExtractRetry",{jobId,expectedRunId},120000);
 export const listMimoExtractions=()=>invoke("mimoExtractList",{limit:30},30000);
 export const readMimoPng=jobId=>invoke("mimoExtractImage",{jobId});
 export function buildTeacherReview(page) {

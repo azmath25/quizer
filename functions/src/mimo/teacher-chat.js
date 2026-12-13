@@ -11,7 +11,6 @@ export const MIMO_CHAT_CONFIG = Object.freeze({
   origin: "https://mimo-execution-993130348924.europe-west1.run.app",
   workflowId: "c_mw4j0tz4_mpyp7v",
   version: 1,
-  costLimitUsd: 0.05,
 });
 const REQUEST_ID = /^[a-zA-Z0-9_-]{16,100}$/;
 const MAX_PER_MINUTE = 4;

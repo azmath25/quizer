@@ -37,7 +37,6 @@ export function createMemoryCompactor({store,projectKey,fetchImpl=globalThis.fet
     throw new Error("Compact memory requires a durable store");
   const client=createMimoClient({
     ...MIMO_CHAT_CONFIG,projectKey,fetchImpl,timeoutMs:45000,
-    costLimitUsd:0.003,
   });
   return async function compactOne() {
     const task=await store.claimMemoryTask();
