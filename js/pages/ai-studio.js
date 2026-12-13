@@ -132,6 +132,31 @@ async function exportConversation(entry){
     throw Error("Conversation is too large to export in one file.");
   }catch(e){status(safeError(e),true);}
 }
+// Search message source, including TeX, without modifying rendered mathematics.
+let foundMessage=null;
+function findMessage(step=0){
+  const query=$("ai-find").value.trim().toLowerCase();
+  const hits=query?messages.filter(m=>String(m.content||"").toLowerCase().includes(query)):[];
+  const current=hits.indexOf(foundMessage);
+  const index=hits.length?(current<0?0:(current+step+hits.length)%hits.length):-1;
+  foundMessage=hits[index]??null;
+  $("ai-find-count").textContent=query?(hits.length?(index+1)+" / "+hits.length:"No matches"):"";
+  $("ai-find-prev").disabled=$("ai-find-next").disabled=hits.length<2;
+  $("ai-find-note").hidden=!hasOlder;
+  $("ai-messages").querySelector(".ai-found")?.classList.remove("ai-found");
+  if(foundMessage){
+    const article=$("ai-messages").children[messages.indexOf(foundMessage)];
+    article?.classList.add("ai-found");
+    article?.scrollIntoView({block:"nearest",inline:"nearest"});
+  }
+}
+function closeFind(restoreFocus=false){
+  $("ai-find-bar").hidden=true;
+  $("ai-find").value="";
+  $("ai-find-toggle")?.setAttribute("aria-expanded","false");
+  findMessage();
+  if(restoreFocus)$("ai-find-toggle")?.focus();
+}
 function studioHead(){
   const current=threads.find(t=>t.id===threadId)||(currentThreadMeta?.id===threadId?currentThreadMeta:null),mode=MODES[studioMode]||MODES.chat;
   const head=$("conversation-head");head.replaceChildren();
@@ -144,6 +169,17 @@ function studioHead(){
   copy.append(node("h1",current?displayTitle(current):"Conversation"));
   title.append(symbol,copy);head.append(title);
   const actions=node("div","","head-tools");
+  const toggle=node("button","","icon-btn");
+  toggle.type="button";toggle.id="ai-find-toggle";toggle.append(icon("search",true));
+  toggle.title="Find in conversation";toggle.setAttribute("aria-label",toggle.title);
+  toggle.setAttribute("aria-controls","ai-find-bar");
+  toggle.setAttribute("aria-expanded",String(!$("ai-find-bar").hidden));
+  toggle.onclick=()=>{
+    if(!$("ai-find-bar").hidden)return closeFind(true);
+    $("ai-find-bar").hidden=false;toggle.setAttribute("aria-expanded","true");
+    findMessage();$("ai-find").focus();
+  };
+  actions.append(toggle);
   const more=node("details","","chat-options");
   const summary=node("summary","More ⋯");
   summary.setAttribute("aria-label","Conversation actions");
@@ -502,7 +538,8 @@ function drawMessages({preserveScroll=false}={}){
     }
     content.append(loading);pending.append(avatar,content);target.append(pending);
   }
-  scroller.scrollTop=preserveScroll?Math.max(0,beforeTop+scroller.scrollHeight-beforeHeight):scroller.scrollHeight;
+  if(!$("ai-find-bar").hidden)findMessage();
+  if(!foundMessage)scroller.scrollTop=preserveScroll?Math.max(0,beforeTop+scroller.scrollHeight-beforeHeight):scroller.scrollHeight;
   studioHead();
 }
 async function loadThreads({append=false}={}){
@@ -544,6 +581,7 @@ async function loadThreads({append=false}={}){
 // clear a newer prompt, cancel its polling or unlock its send button.
 let threadNavigation=0;
 function detachChat(){
+  closeFind();
   chatViewEpoch++;
   pendingRequest=null;pendingReply=false;busyChat=false;
   $("ai-send").disabled=false;
@@ -1703,6 +1741,15 @@ async function boot(){
     listen("ai-new-chat","click",()=>{studioMode="chat";pinnedOnly=false;const wasArchived=archivedOnly;archivedOnly=false;newThread();if(wasArchived)void loadThreads();});
     listen("ai-choose-mode","click",()=>$("type-dialog").showModal());
     listen("ai-load-older","click",()=>void loadOlder());
+    listen("ai-find","input",()=>{foundMessage=null;findMessage();});
+    listen("ai-find-next","click",()=>findMessage(1));
+    listen("ai-find-prev","click",()=>findMessage(-1));
+    listen("ai-find-close","click",()=>closeFind(true));
+    listen("ai-find-older","click",()=>{if(!$("ai-load-older").disabled)void loadOlder();});
+    listen("ai-find-bar","keydown",event=>{
+      if(event.key==="Escape"){event.preventDefault();closeFind(true);}
+      if(event.target===$("ai-find")&&event.key==="Enter"){event.preventDefault();findMessage(event.shiftKey?-1:1);}
+    });
     listen("ai-chat-search","input",()=>{drawThreads();if(chatManagement){clearTimeout(chatSearchTimer);chatSearchTimer=setTimeout(()=>void loadThreads(),250);}});
     listen("ai-more-chats","click",()=>void loadThreads({append:true}));
     listen("ai-archive-chats","click",()=>{archivedOnly=!archivedOnly;pinnedOnly=false;$("ai-chat-search").value="";void loadThreads();});

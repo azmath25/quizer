@@ -242,3 +242,13 @@ body[data-page="ai"] #types{max-height:62dvh;overflow-y:auto}
 
 .axiom-studio .ai-latex-report li button { padding:6px 0; max-width:100%; background:none; border:0; font:inherit; color:inherit; text-align:start; text-decoration:underline dotted; text-underline-offset:3px; cursor:pointer; }
 .axiom-studio .ai-latex-report mark { background:#ffe18c; color:#302000; outline:2px solid #ce8400; border-radius:2px; }
+
+.axiom-studio .head-tools { display:flex; align-items:center; flex:none; }
+#ai-find-bar:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:3px; padding:6px 10px; border-bottom:1px solid var(--border); }
+#ai-find { flex:1; min-width:0; width:0; font-size:16px; padding:6px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; }
+#ai-find-count,#ai-find-note { font-size:12px; color:var(--muted); }
+#ai-find-note { flex-basis:100%; }
+#ai-find-bar button { min-width:34px; min-height:34px; color:inherit; background:transparent; border:0; font-size:18px; cursor:pointer; }
+#ai-find-bar button:disabled { opacity:.4; cursor:default; }
+#ai-find-note button { text-decoration:underline; font-size:inherit; }
+#ai-messages .ai-found { outline:2px solid var(--primary); outline-offset:-2px; border-radius:8px; background:color-mix(in srgb,var(--primary) 8%,transparent); }

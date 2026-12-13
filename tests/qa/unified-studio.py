@@ -93,6 +93,21 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('.ai-latex-report:not([open]) summary').click()
   page.get_by_text("$x^2$",exact=True).last.wait_for()
   assert page.evaluate('document.documentElement.scrollWidth')<=width
+  page.get_by_role("button",name="Find in conversation").click()
+  search=page.locator("#ai-find")
+  search.fill("E")
+  assert page.locator("#ai-find-count").text_content()=="1 / 2"
+  search.press("Enter")
+  assert "Not checked" in page.locator(".ai-found").inner_text()
+  search.press("Shift+Enter")
+  assert "Saved" in page.locator(".ai-found").inner_text()
+  search.fill(r"\frac")
+  assert page.locator("#ai-find-count").text_content()=="1 / 1"
+  search.fill("absent")
+  assert page.locator("#ai-find-count").text_content()=="No matches"
+  assert page.evaluate("document.documentElement.scrollWidth")<=width
+  search.press("Escape")
+  assert not search.is_visible()
   page.locator('#ai-tab-history').click()
   page.get_by_text('Quiz imports and exports').wait_for()
   page.locator('#ai-tab-jobs').click()

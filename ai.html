@@ -96,6 +96,14 @@
       <main class="stage axiom-stage" id="workspace">
         <section id="ai-chat-panel" class="studio-chat-panel" aria-label="AI assistant conversation">
           <div class="conversation-head axiom-conversation-head" id="conversation-head"></div>
+          <div id="ai-find-bar" role="search" aria-label="Current conversation" hidden>
+            <input id="ai-find" type="search" aria-label="Find in loaded messages" placeholder="Find in chat" autocomplete="off" maxlength="160">
+            <span id="ai-find-count" role="status"></span>
+            <button type="button" id="ai-find-prev" aria-label="Previous match" title="Previous · Shift+Enter">↑</button>
+            <button type="button" id="ai-find-next" aria-label="Next match" title="Next · Enter">↓</button>
+            <button type="button" id="ai-find-close" aria-label="Close message search" title="Close · Esc">×</button>
+            <small id="ai-find-note" hidden>Searching loaded messages only. <button type="button" id="ai-find-older">Load earlier</button></small>
+          </div>
           <div class="conversation axiom-thread" id="conversation" aria-label="Conversation messages">
             <button id="ai-load-older" class="mini-btn" type="button" hidden>Load earlier messages</button>
             <div id="ai-empty-state" class="ai-empty-state" hidden><h1>How can I help?</h1><p>Ask about mathematics, paste LaTeX, or attach an image.</p></div>
