@@ -12,7 +12,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "chat.send","chat.list","chat.get","chat.update","chat.delete","document.create_text","document.list","document.get",
+  "chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -62,7 +62,7 @@ export function createAiHub({
       return sendMimo({auth,data});
     object(data,["action","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before",
-      "imageAssetId","imageJobId","archived","pinned","search"]);
+      "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
     if (data.action === "chat.list") {
@@ -82,6 +82,22 @@ export function createAiHub({
     if (data.action === "chat.delete") {
       object(data,["action","threadId"]);
       return await store().deleteThread(uid,uuid(data.threadId));
+    }
+    if (data.action === "job.update") {
+      object(data,["action","jobId","kind","title","archived","removed"]);
+      if(!["single","batch"].includes(data.kind)||typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId))fail("INVALID_FIELDS");
+      const patch={};
+      if(Object.hasOwn(data,"title"))patch.displayName=string(data.title,160);
+      for(const key of ["archived","removed"])if(Object.hasOwn(data,key)){if(typeof data[key]!=="boolean")fail("INVALID_FIELDS");patch[key]=data[key];}
+      if(!Object.keys(patch).length)fail("INVALID_FIELDS");
+      const ref=db.doc((data.kind==="batch"?"mimoBatchJobs/":"mimoExtractionJobs/")+data.jobId);
+      return db.runTransaction(async tx=>{
+        const row=await tx.get(ref);
+        if(!row.exists||row.data()?.uid!==uid)fail("JOB_NOT_FOUND");
+        if(patch.removed===true&&["queued","running","submitted","accepted","pending","processing"].includes(row.data().state))fail("JOB_ACTIVE");
+        tx.update(ref,patch);
+        return {updated:true};
+      });
     }
     if (data.action === "document.list") {
       object(data,["action","limit"]);

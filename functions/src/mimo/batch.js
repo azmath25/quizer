@@ -193,7 +193,7 @@ export function createBatchService({
   function summarize(job){
     return {
       jobId:job.jobId,state:job.state,error:job.error||null,
-      fileName:job.fileName,target:job.target,
+      fileName:job.fileName,target:job.target,displayName:job.displayName||null,archived:job.archived===true,removed:job.removed===true,
       createdAt:job.createdAt,updatedAt:job.updatedAt,
       documentPages:job.documentPages||0,pageCount:job.pages?.length||0,
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,

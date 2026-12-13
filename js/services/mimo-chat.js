@@ -125,7 +125,7 @@ export function mimoHistoryErrorMessage(error) {
 
 /** Owner-scoped, server-authenticated history shared by AI Studio and Ask AI popups. */
 export async function teacherChatHistory(action, options = {}) {
-  if (!["chat.list", "chat.get", "chat.update", "chat.delete"].includes(action)) throw new Error("Unknown history operation");
+  if (!["chat.list", "chat.get", "chat.update", "chat.delete", "job.update"].includes(action)) throw new Error("Unknown history operation");
   const before = getSession();
   if (!canUseMimoTeacherChat(before)) throw new Error("Verified teacher access is required.");
   const services = await getFirebaseServices();

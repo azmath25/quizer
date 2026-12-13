@@ -52,7 +52,7 @@ const MODES={
     prompts:[["Find ambiguity","Flag ambiguity and missing assumptions"],["Improve grammar","Polish wording without changing the math"],["Check consistency","Check numbering, formulas and notation"],["Proof referee","Identify unproved steps and possible counterexamples"]]},
 };
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
-let chatManagement=false,archivedOnly=false,chatHasMore=false,threadListEpoch=0,renameId=null,chatSearchTimer=null;
+let chatManagement=false,archivedOnly=false,chatHasMore=false,threadListEpoch=0,renameId=null,chatSearchTimer=null,currentThreadMeta=null,documentsArchived=false;
 const threadMutations=new Set();
 let documentView="library", jobsLoading=null, jobsLoaded=false, documentFilter="all", jobsLoadedAt=0;
 let documentEpoch=0;
@@ -81,7 +81,8 @@ async function manageThread(entry,action,patch={}){
   if(action==="chat.delete"&&!confirm("Delete this conversation and its saved messages? This cannot be undone."))return;
   threadMutations.add(entry.id);
   try{
-    await teacherChatHistory(action,{threadId:entry.id,...patch});
+    const result=await teacherChatHistory(action,{threadId:entry.id,...patch});
+    if(result.thread?.id===threadId)currentThreadMeta=result.thread;
     if((action==="chat.delete"||patch.archived===true)&&threadId===entry.id)newThread();
     await loadThreads();
     status(action==="chat.delete"?"Conversation deleted.":patch.archived===true?"Conversation archived.":patch.archived===false?"Conversation restored.":"Conversation updated.");
@@ -96,11 +97,28 @@ function conversationMenu(entry){
   add("Rename",()=>{renameId=entry.id;$("rename-input").value=displayTitle(entry);$("rename-dialog").showModal();});
   add(isPinned(entry)?"Unpin":"Pin",()=>void manageThread(entry,"chat.update",{pinned:!isPinned(entry)}));
   add(entry.archived?"Restore":"Archive",()=>void manageThread(entry,"chat.update",{archived:!entry.archived}));
+  add("Export conversation",()=>void exportConversation(entry));
   add("Delete",()=>void manageThread(entry,"chat.delete"),true);
   more.append(actions);more.addEventListener("toggle",()=>{if(!more.open)return;for(const other of document.querySelectorAll(".thread-menu[open]"))if(other!==more)other.open=false;const r=summary.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-185))+"px";});return more;
 }
+async function exportConversation(entry){
+  const epoch=getSession().epoch,rows=[],seen=new Set();
+  try{
+    let before=null;
+    for(let i=0;i<200;i++){
+      const data=await teacherChatHistory("chat.get",{threadId:entry.id,...(before?{before}:{})});
+      if(getSession().epoch!==epoch)return;
+      const batch=Array.isArray(data.messages)?data.messages:[];
+      rows.unshift(...batch.filter(m=>{if(seen.has(m.id))return false;seen.add(m.id);return true;}));
+      if(!data.hasMore){const url=URL.createObjectURL(new Blob([JSON.stringify({title:displayTitle(entry),messages:rows.map(m=>({role:m.role,content:m.content,createdAt:m.createdAt}))},null,2)],{type:"application/json"}));const link=node("a");link.href=url;link.download="conversation.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;}
+      if(!batch[0]?.id||batch[0].id===before)throw Error("Conversation pagination stopped.");
+      before=batch[0].id;
+    }
+    throw Error("Conversation is too large to export in one file.");
+  }catch(e){status(safeError(e),true);}
+}
 function studioHead(){
-  const current=threads.find(t=>t.id===threadId),mode=MODES[studioMode]||MODES.chat;
+  const current=threads.find(t=>t.id===threadId)||(currentThreadMeta?.id===threadId?currentThreadMeta:null),mode=MODES[studioMode]||MODES.chat;
   const head=$("conversation-head");head.replaceChildren();
   // Empty chat has one entry point: the composer. No duplicate "New conversation"
   // heading, large welcome banner, or suggested-prompt tiles.
@@ -139,7 +157,7 @@ function studioHead(){
     const link=node("a");link.href=url;link.download="ai-studio-conversation.json";
     link.click();setTimeout(()=>URL.revokeObjectURL(url),0);more.open=false;
   };
-  if(chatManagement&&current){actions.append(conversationMenu(current));menu.append(exportButton);}else menu.append(pin,rename,exportButton);more.append(menu);actions.append(more);head.append(actions);
+  if(chatManagement&&current){actions.append(conversationMenu(current));}else {menu.append(pin,rename,exportButton);more.append(menu);actions.append(more);}head.append(actions);
   $("ai-prompt").readOnly=!!(chatManagement&&current?.archived);
   $("ai-send").disabled=busyChat||!!(chatManagement&&current?.archived);
   const route=$("ai-route-name");if(route)route.textContent=displayTitle(current);
@@ -245,6 +263,7 @@ function drawThreads(){
   $("chat-count").textContent=String(threads.length);
   $("history-count").textContent=String(visible.length);
   $("history-label").textContent=archivedOnly?"Archived":pinnedOnly?"Pinned":"Recent";
+  $("ai-document-archive").hidden=!chatManagement;
   $("ai-archive-chats").hidden=!chatManagement;$("ai-archive-chats").querySelector("span").textContent=archivedOnly?"Back to recent chats":"Archived chats";$("ai-more-chats").hidden=!chatHasMore;
   $("ai-pin-filter").setAttribute("aria-pressed",String(pinnedOnly));
   for(const entry of visible){
@@ -360,7 +379,7 @@ async function openThread(id){
   const view=++chatViewEpoch;
   const data=await teacherChatHistory("chat.get",{threadId:id});
   if(view!==chatViewEpoch)return;
-  threadId=id;selectedImage=null;messages=Array.isArray(data?.messages)?data.messages:[];
+  threadId=id;currentThreadMeta=data.thread||null;selectedImage=null;messages=Array.isArray(data?.messages)?data.messages:[];
   hasOlder=data?.hasMore===true;
   history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
   activeTab("chat");drawThreads();drawMessages();
@@ -382,14 +401,14 @@ async function loadOlder(){
 }
 function newThread(){
   chatViewEpoch++;
-  threadId=null;messages=[];hasOlder=false;imageContext="";selectedImage=null;
+  threadId=null;currentThreadMeta=null;messages=[];hasOlder=false;imageContext="";selectedImage=null;
   history.replaceState(null,"","ai.html");
   drawThreads();drawMessages();$("ai-prompt").value="";
   $("ai-chat-photo").value="";$("pending").replaceChildren();activeTab("chat");
   $("ai-prompt").focus();
 }
 async function sendText(message,context=""){
-  if(busyChat||!message.trim()||threads.find(t=>t.id===threadId)?.archived)return;
+  if(busyChat||!message.trim()||(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived)return;
   busyChat=true;$("ai-send").disabled=true;
   pendingReply=true;pendingViewEpoch=chatViewEpoch;
   const snapshot=messages.slice();
@@ -433,7 +452,7 @@ async function sendText(message,context=""){
   finally{
     pendingReply=false;busyChat=false;
     $("ai-pending-reply")?.remove();
-    $("ai-send").disabled=!!threads.find(t=>t.id===threadId)?.archived;
+    $("ai-send").disabled=!!(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived;
   }
 }
 async function chatSubmit(event){
@@ -449,6 +468,8 @@ async function chatSubmit(event){
     if(!Number.isInteger(pageNumber)||pageNumber<1||pageNumber>100){status("Choose a page from 1 to 100.",true);return;}
     if(!confirm("Send the selected source to Mimo for private mathematics extraction?"))return;
     pendingImageQuestion=prompt||"Explain the mathematics in this source page.";
+    const attachmentPrompt=pendingImageQuestion,attachmentView=chatViewEpoch,attachmentEpoch=getSession().epoch;
+    const sameChat=()=>attachmentView===chatViewEpoch&&attachmentEpoch===getSession().epoch&&!app.classList.contains("documents-mode");
     busyChat=true;$("ai-send").disabled=true;
     try {
       status("Submitting the selected source privately…");
@@ -458,10 +479,21 @@ async function chatSubmit(event){
       });
       originalSources.set(result.jobId,file);
       $("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();
-      status("Attachment job created. Continue working, or open the completed job to discuss the extracted page.");
+      status("Reading your attachment…");
       if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
-      openDocuments();drawJobs();
-      void loadJobs().catch(e=>status(safeError(e),true));
+      drawJobs();
+      const deadline=Date.now()+180000;
+      while(sameChat()&&Date.now()<deadline){
+        const receipt=await readMimoExtraction(result.jobId);
+        if(!sameChat())break;
+        if(receipt.state==="completed"&&receipt.page){
+          selectedImage={jobId:result.jobId,assetId:imageAssetId};pendingImageQuestion="";busyChat=false;
+          status("");await sendText(attachmentPrompt);return;
+        }
+        if(["failed","attention","cancelled"].includes(receipt.state))break;
+        await new Promise(resolve=>setTimeout(resolve,5000));
+      }
+      status("Attachment processing is saved in Documents. You can reopen it without submitting the file again.");
     }catch(error){status(extractionError(error),true);}
     finally{busyChat=false;$("ai-send").disabled=false;}
     return;
@@ -470,8 +502,23 @@ async function chatSubmit(event){
   const confirmed=await sendText(prompt,[modeContext,imageContext].filter(Boolean).join("\n"));
   if(confirmed)imageContext="";
 }
+async function manageDocument(entry,patch){
+  try{await teacherChatHistory("job.update",{kind:entry.kind,jobId:entry.jobId,...patch});await loadJobs();status("Document library updated.");}
+  catch(e){status(safeError(e),true);}
+}
+function documentMenu(entry){
+  const menu=node("details","","chat-options thread-menu");
+  const summary=node("summary","⋯");summary.setAttribute("aria-label","Document actions");menu.append(summary);
+  const actions=node("div","","chat-actions");
+  const add=(label,fn)=>{const b=node("button",label);b.type="button";b.onclick=()=>{menu.open=false;fn();};actions.append(b);};
+  add("Rename",()=>{const title=prompt("Document name",entry.displayName||entry.fileName||"");if(title?.trim())void manageDocument(entry,{title:title.trim().slice(0,160)});});
+  add(entry.archived?"Restore":"Archive",()=>void manageDocument(entry,{archived:!entry.archived}));
+  if(!documentActive(entry))add("Remove from library",()=>{if(confirm("Remove this document from your library? Its source, processing record and any created quiz will be retained."))void manageDocument(entry,{removed:true});});
+  menu.append(actions);menu.addEventListener("toggle",()=>{if(!menu.open)return;const r=summary.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-150))+"px";});
+  return menu;
+}
 function drawJobs(){
-  const activeCount=jobs.filter(j=>["running","submitted","accepted","queued","pending","processing"].includes(j.state)).length;
+  const activeCount=jobs.filter(j=>!j.removed&&documentActive(j)).length;
   $("job-count").textContent=String(activeCount);
   const badge=$("ai-active-job-badge");badge.hidden=!activeCount;badge.textContent=String(activeCount);
   const search=$("ai-document-search").value.trim().toLowerCase();
@@ -480,7 +527,7 @@ function drawJobs(){
     const active=new Set(["queued","running","submitted","accepted","pending","processing"]);
     const attention=new Set(["attention","failed","budget_exhausted"]);
     const visible=target.id==="ai-library-list"?jobs.filter(j=>
-      (!search||String(j.fileName||j.jobId).toLowerCase().includes(search))&&
+      !j.removed&&!!j.archived===documentsArchived&&(!search||String(j.displayName||j.fileName||j.jobId).toLowerCase().includes(search))&&
       (documentFilter==="all"||(documentFilter==="active"?active.has(j.state):attention.has(j.state)))):jobs;
     for(const b of document.querySelectorAll("[data-document-filter]"))
       b.setAttribute("aria-pressed",String(b.dataset.documentFilter===documentFilter));
@@ -492,13 +539,13 @@ function drawJobs(){
       b.append(icon(job.kind==="batch"?"doc":"clock"));
       const text=node("span");
       text.className="document-name";
-      text.append(node("strong",job.fileName||job.jobId),
+      text.append(node("strong",job.displayName||job.fileName||job.jobId),
         node("small",(job.kind==="batch"?"Document · ":"Image / page · ")+
           humanTime(job.createdAt)+(job.kind==="batch"&&job.pageCount?" · "+(job.completed||0)+"/"+job.pageCount+" pages":"")));
       const label=documentLabel(job.state);
       const state=node("span",label,"document-state");
       b.append(text,state,icon("chevron",true));
-      b.onclick=()=>void selectJob(job.jobId,job);target.append(b);
+      b.onclick=()=>void selectJob(job.jobId,job);const row=node("div","","document-list-row");row.append(b);if(chatManagement)row.append(documentMenu(job));target.append(row);
     }
     if(!visible.length){const empty=node("div","","ai-library-empty");empty.append(node("p",search?"No matching documents.":jobListError?"Documents could not be loaded.":jobsLoading?"Loading documents…":jobsLoaded?"No documents yet.":"Loading documents…","ai-muted"));if(!search&&jobsLoaded&&!jobListError){const create=node("button","Create quiz","ai-primary");create.type="button";create.onclick=openNewExtraction;empty.append(create);}else if(jobListError){const refresh=node("button","Refresh","ai-secondary");refresh.onclick=()=>void loadJobs().catch(e=>status(safeError(e),true));empty.append(refresh);}target.append(empty);}
   }
@@ -882,7 +929,7 @@ function renderSimpleQuizJob(id,job,stale){
   const card=node("section","","ai-status ai-document-detail");
   const head=node("div","","ai-document-detail-head");
   const symbol=node("span","","ai-upload-symbol");symbol.append(icon("doc"));
-  const title=node("div","","ai-document-detail-title");title.append(node("h2",job.fileName||"Your quiz"),node("p",documentLabel(job.state),"ai-muted"));
+  const title=node("div","","ai-document-detail-title");title.append(node("h2",job.displayName||job.fileName||"Your quiz"),node("p",documentLabel(job.state),"ai-muted"));
   head.append(symbol,title);card.append(head);
   const ready=job.state==="ready_review",active=documentActive(job);
   const done=Math.max(0,Number(job.completed)||0),total=Math.max(0,Number(job.pageCount)||0);
@@ -1326,7 +1373,7 @@ function wireOriginalChrome(){
   listen("rename-form","submit",event=>{
     event.preventDefault();
     const id=renameId||threadId,name=$("rename-input").value.trim();
-    const entry=threads.find(t=>t.id===id);
+    const entry=threads.find(t=>t.id===id)||(currentThreadMeta?.id===id?currentThreadMeta:null);
     if(!entry||!name)return;
     renameId=null;$("rename-dialog").close();
     if(chatManagement)void manageThread(entry,"chat.update",{title:name});
@@ -1455,6 +1502,7 @@ async function boot(){
     listen("ai-view-jobs","click",openDocuments);
     listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));
     listen("ai-document-search","input",drawJobs);
+    listen("ai-document-archive","click",()=>{documentsArchived=!documentsArchived;$("ai-document-archive").textContent=documentsArchived?"Recent documents":"Archived documents";drawJobs();});
     for(const b of document.querySelectorAll("[data-document-filter]"))b.onclick=()=>{documentFilter=b.dataset.documentFilter;drawJobs();};
     listen("ai-chat-form","submit",e=>void chatSubmit(e));
     listen("ai-snip-math","click",async()=>{
@@ -1538,7 +1586,7 @@ async function boot(){
     const artifactJob=params.get("artifact");
     // Failure of history must never block the assistant or the job UI.
     // Avoid two document-list calls on every chat entry.
-    const historyLoad=params.get("mode")==="job"&&!initialThread?Promise.resolve(true):loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
+    const historyLoad=loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
     if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
       await historyLoad;
       try{await openThread(initialThread);}catch(e){status("Saved chat is unavailable for this account.",true);newThread();}

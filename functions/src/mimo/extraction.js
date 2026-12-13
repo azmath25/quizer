@@ -281,7 +281,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       .sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")))
       .slice(0,limit);
     return {jobs:rows.map(item=>({
-      jobId:item.id,state:item.state,fileName:item.fileName,
+      jobId:item.id,state:item.state,fileName:item.fileName,displayName:item.displayName||null,archived:item.archived===true,removed:item.removed===true,
       pageNumber:item.pageNumber,createdAt:item.createdAt,
       target:item.target??"quiz",budgetAuthority:"mimo",
       imageAssetId:item.imageAssetId??null,

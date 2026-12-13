@@ -213,3 +213,5 @@ body[data-page="ai"] #snip{display:none}
 @media(prefers-reduced-motion:reduce){.axiom-studio .ai-reply-dots i{animation:none}}
 
 .axiom-studio .thread-menu{flex:none;margin-left:auto}.axiom-studio .thread-menu summary{min-width:32px;text-align:center;padding:7px;font-size:20px;line-height:1}.axiom-studio .thread-menu .chat-actions{position:fixed;inset:auto;z-index:35;min-width:140px;max-width:200px}.axiom-studio .thread-menu .danger-text{color:var(--danger)}.axiom-studio #ai-archive-chats{justify-content:flex-start}.axiom-studio #ai-more-chats{width:100%}
+
+.axiom-studio .document-list-row{display:flex;align-items:center;border-bottom:1px solid var(--border);padding-right:8px}.axiom-studio .document-list-row:last-child{border-bottom:0}.axiom-studio .document-list-row .document-card{border:0;flex:1;min-width:0}.axiom-studio .document-list-row .thread-menu{margin-left:0}.axiom-studio .thread-menu .chat-actions{box-shadow:var(--shadow-lift)}
