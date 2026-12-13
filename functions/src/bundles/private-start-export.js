@@ -22,8 +22,10 @@ export function createQuizerPrivateStartAndExport({
       "AUTH_REQUIRED","Verified Firebase callable identity required.");
     // This trusted Firebase preflight MUST check admission, participant,
     // attempt count, role, visibility, deadline and retry eligibility.
+    const started=performance.now();
     const proof=await preflightStart({
       firebaseAuth,quizId,sourceAttemptId,requestId});
+    const preflightDone=performance.now();
     // Resume an already-active attempt without unnecessarily downloading a
     // protected bundle. The transaction rechecks ownership/status/deadline.
     if(proof?.authorized===true && proof.actorUid===firebaseAuth.uid &&
@@ -40,7 +42,9 @@ export function createQuizerPrivateStartAndExport({
       new Set(proof.selectedItemIds).size===proof.selectedItemIds.length,
       "RESOURCE_UNAVAILABLE","Authorized pinned attempt plan unavailable.");
     const revisionId=id(proof.revisionId,"pinned revision ID");
-    const revision=await loadRevision({quizId,revisionId});
+    // Reuse the trusted preflight snapshot; older injected ports can still load it.
+    // No client-supplied snapshot is accepted and the commit rechecks it.
+    const revision=proof.revisionSnapshot??await loadRevision({quizId,revisionId});
     assert(revision?.state==="ready" && revision.bundle &&
       Array.isArray(revision.itemOrder) &&
       proof.selectedItemIds.every(key=>revision.itemOrder.includes(key)),
@@ -55,6 +59,7 @@ export function createQuizerPrivateStartAndExport({
     assert(bundle.itemCount===revision.itemOrder.length &&
       bundle.itemOrder.every((key,i)=>key===revision.itemOrder[i]),
       "VERSION_CONFLICT","Published question order changed.");
+    const bundleDone=performance.now();
     const byItem=new Map(bundle.items.map(x=>[x.itemId,x]));
     const selected=proof.selectedItemIds.map(key=>{
       const item=byItem.get(id(key));
@@ -74,6 +79,7 @@ export function createQuizerPrivateStartAndExport({
         itemOrder:revision.itemOrder,selected,
         settings:proof.settingsSnapshot??revision.settings},
     });
+    const commitDone=performance.now();
     assert(result?.attemptId && result.quizRevisionId===revisionId,
       "FAILED_PRECONDITION","Attempt commit did not confirm pinned revision.");
     // The authorized, SHA-verified private bundle is already in memory.
@@ -109,6 +115,15 @@ export function createQuizerPrivateStartAndExport({
         initialQuestions.push(row);bytes+=size;
       }
     }
+    console.info("quizer_start_timing",{
+      preflightMs:Math.round(preflightDone-started),
+      revisionAndBundleMs:Math.round(bundleDone-preflightDone),
+      planAndCommitMs:Math.round(commitDone-bundleDone),
+      responseBuildMs:Math.round(performance.now()-commitDone),
+      totalMs:Math.round(performance.now()-started),
+      reusedRevision:Boolean(proof.revisionSnapshot),questionCount:result.order.length,
+      deliveredQuestions:1+initialQuestions.length,
+    });
     return {...result,firstQuestion,...(initialQuestions.length?{initialQuestions}:{})};
 
   }
