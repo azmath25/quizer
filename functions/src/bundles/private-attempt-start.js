@@ -65,9 +65,8 @@ async function sourceSelection(c,quizId,sourceAttemptId){
 }
 async function snapshot(c,quizId,sourceAttemptId,{allowExisting=true}={}){
   requireRole(c.actor,"verified");
-  const quiz=await c.get(`quizzes/${quizId}`);
   const pp=pPart(quizId,c.actor.uid);
-  const part=await c.get(pp,false);
+  const [quiz,part]=await Promise.all([c.get(`quizzes/${quizId}`),c.get(pp,false)]);
   if(allowExisting && part?.activeAttemptId){
     const existing=await c.get(`attempts/${part.activeAttemptId}`,false);
     if(existing?.status==="active" && !hasDeadlinePassed(existing,c.now)){
@@ -196,9 +195,9 @@ export function createFirestorePrivateAttemptStart({
           "RESOURCE_UNAVAILABLE","Previous start request unavailable.");
         return attemptDTO(c,original,priorReceipt.attemptId);
       }
-      const quiz=await c.get(`quizzes/${quizId}`);
       const pp=pPart(quizId,c.actor.uid);
-      let part=await c.get(pp,false);
+      const [quiz,initialPart]=await Promise.all([c.get(`quizzes/${quizId}`),c.get(pp,false)]);
+      let part=initialPart;
       const initialParticipantVersion=part?.version??0;
       if(part?.activeAttemptId){
         let existing=await c.get(`attempts/${part.activeAttemptId}`,false);

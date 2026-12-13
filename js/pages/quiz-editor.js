@@ -7,6 +7,7 @@ import { readLegacyDeviceQuizzes } from "../migration/legacy-device.js";
 import { drafts, draftBanner } from "../services/drafts.js";
 import { api, waitForJob } from "../services/api.js";
 import { getSession } from "../firebase-client.js";
+import { resolveAsset } from "../core.js";
 import {
   planImportBatches, missingImportRecords, sourceDigest, fileDigests,
   readImportRecovery, saveImportRecovery, clearImportRecovery, recoveryMatches,
@@ -893,16 +894,45 @@ async function edit(root, quizId) {
     for (const row of result.items)
       for (const id of Object.values({...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings}))
         bindings[id] = id;
-    const urls = await resolveImages(bindings, {kind:"quiz_draft",id:quizId});
-    if (!preview.isConnected) return;
+    const epoch=getSession().epoch;
+    const placeholder="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" rx="8" fill="#e6eff5"/><text x="200" y="56" font-family="sans-serif" font-size="15" text-anchor="middle" fill="#33516a">Loading diagram…</text></svg>');
     const part = document.createElement("div");
+    const rowBindings=result.items.map(row=>({...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings}));
     part.innerHTML = result.items.map((row,i)=>{
-      const images = Object.fromEntries(Object.entries({...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings}).map(([alias,id])=>[alias,urls[id]]));
+      const images = Object.fromEntries(Object.keys(rowBindings[i]).map(alias=>[alias,placeholder]));
       return problemPreview(row.content,row.grading,images,previewOffset+i,row.points);
     }).join("");
     preview.append(part);
     previewOffset += result.items.length;
-    void typeset(part);
+    void typeset(part).catch(()=>{});
+    // Math and text render immediately. Resolve private image links only
+    // afterwards and update the existing DOM without resetting the preview.
+    if(Object.keys(bindings).length){
+      const current=()=>part.isConnected&&getSession().epoch===epoch;
+      const loadImages=async()=>{
+        try{
+          const urls=await resolveImages(bindings,{kind:"quiz_draft",id:quizId});
+          if(!current())return;
+          let missing=false;
+          [...part.querySelectorAll(".preview-question")].forEach((article,i)=>{
+            const images=Object.fromEntries(Object.entries(rowBindings[i]||{}).map(([alias,id])=>[alias,urls[id]]));
+            for(const img of article.querySelectorAll("img")){
+              if(img.getAttribute("src")!==placeholder)continue;
+              const url=resolveAsset(images,img.alt);
+              if(url){img.src=url;img.removeAttribute("title");}else{img.title="Diagram unavailable";missing=true;}
+            }
+          });
+          if(missing)throw Error("Some diagrams could not be loaded.");
+        }catch(error){
+          if(!current())return;
+          if(!part.querySelector("[data-preview-retry]")){
+            const retry=document.createElement("button");retry.type="button";retry.className="button secondary small";retry.dataset.previewRetry="true";retry.textContent="Retry missing diagrams";
+            retry.onclick=()=>{retry.remove();void loadImages();};part.append(retry);
+          }
+        }
+      };
+      void loadImages();
+    }
     root.querySelector("#more-preview").hidden =
       previewOffset >= draft.itemOrder.length;
   }

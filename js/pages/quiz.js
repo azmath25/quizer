@@ -217,7 +217,7 @@ async function runner(root, initial, session) {
     root.querySelector("#next").textContent =
       index === a.order.length - 1 ? "Review & submit" : "Next problem";
   }
-  const local=await quizCache(attemptId,a.quizRevisionId);
+  const local=await quizCache(attemptId,a.quizRevisionId,{immediate:true,hydrate:a.settings.allowBack});
   if(stopped||getSession().epoch!==epoch||!root.isConnected){mobileNavObserver?.disconnect();window.removeEventListener("resize",syncMobileClearance);window.visualViewport?.removeEventListener("resize",syncMobileClearance);return;}
   local.persistImages=a.settings.allowBack;
   const itemCache = new Map(),
@@ -434,9 +434,11 @@ async function runner(root, initial, session) {
       }).catch((error) =>
         saveLabel(error.message || "Could not update star.", true),
       );
+    // Navigation controls must reflect the new question immediately, not
+    // after the MathJax queue completes.
+    grid();
     await typeset(question);
     if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
-    grid();
     if (!pending.size)
       saveLabel(
         a.lastSavedAt
