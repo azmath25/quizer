@@ -54,7 +54,7 @@ const errorCodes = {
   QUOTA_EXCEEDED: "resource-exhausted",
   RATE_LIMITED: "resource-exhausted",
 };
-const timedActions=new Set(["getSession","getQuizOverview","getAttempt","startAttempt",
+const timedActions=new Set(["getSessionInfo","getQuizOverview","getAttempt","startAttempt",
   "getAttemptQuestions","navigateAttempt","getQuizDraft","getQuizDraftItems",
   "saveQuizDraft","createImportJob","stageImportBatch","sealImportJob","finishImportJob"]);
 export const api = onCall(
