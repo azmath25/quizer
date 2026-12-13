@@ -44,14 +44,5 @@ npm run build
 # Previous api and compiler bridge are already deployed; update only new quiz
 # PDF and changed batch entry points, reconciliation and scheduled worker.
 ./node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --only 'functions:mathquiz:mimoQuizPdf,functions:mathquiz:mimoBatchStart,functions:mathquiz:mimoBatchStatus,functions:mathquiz:mimoBatchGetPage,functions:mathquiz:mimoBatchImage,functions:mathquiz:mimoBatchRetryFigure,functions:mathquiz:mimoBatchReconcile,functions:mathquiz:mimoBatchRetryPage,functions:mathquiz:mimoBatchSweep'
-git clone --quiet --single-branch --branch perf/quizer-latency-20261213 https://github.com/azmath25/quizer.git "$WORK/core"
-git -C "$WORK/core" checkout --quiet --detach c096ec6296fb3be05febf430643396cb741c1cb3
-(cd "$WORK/core" && node scripts/build.mjs)
-mkdir -p "$WORK/site/ai"
-cp -a "$WORK/core/dist/." "$WORK/site/"
-cp -a dist/. "$WORK/site/ai/"
-printf 'Core: %s\nAI: %s\nMimo: %s\n' "$(git -C "$WORK/core" rev-parse HEAD)" "$(git rev-parse HEAD)" "$MIMO_PIN" > "$WORK/site/release.txt"
-printf '{"hosting":{"site":"sat-quiz-fd317","public":"site","ignore":["firebase.json","**/.*","**/node_modules/**"]}}\n' > "$WORK/firebase.json"
-export FIREBASE_HOSTING_UPLOAD_CONCURRENCY=3
-./node_modules/.bin/firebase deploy --project "$PROJECT" --config "$WORK/firebase.json" --only hosting --non-interactive
-printf '\nQuizer AI: https://sat-quiz-fd317.web.app/ai/\nCore: https://sat-quiz-fd317.web.app/\n'
+# GitHub Pages publishes the frontend separately.
+printf '\nQuizer: https://azmath25.github.io/quizer/ai/\nMimo: https://azmath25.github.io/mimo/\n'
