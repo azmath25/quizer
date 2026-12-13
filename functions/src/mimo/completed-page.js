@@ -24,10 +24,37 @@ function invalid(){
   throw new ExtractionContractError("Completed run has no usable extraction");
 }
 
+function decodePage(content){
+  if(typeof content!=="string"||!content.trim()||content.length>MAX_EXPORT_CHARS)invalid();
+  const wrapped=content.match(/^\s*\x60\x60\x60(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60\s*$/i);
+  const obj=JSON.parse(wrapped?wrapped[1]:content);
+  if(!obj||typeof obj!=="object"||Array.isArray(obj))invalid();
+  return obj;
+}
+function answerKey(value){
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const rows=Object.entries(value);
+  if(!rows.length||rows.length>100||rows.some(([n,v])=>!(/^[1-9]\d{0,2}$/.test(n))||!(v===null||typeof v==="string"&&/^[A-L]$/.test(v))))return null;
+  return Object.fromEntries(rows);
+}
+function existingPrintedKey(output){
+  const note=output?.nodes?.input?.result?.content;
+  if(typeof note!=="string")return null;
+  const title=note.match(/^\s*(?:cavab\s+açar[ıi]|answer\s+key|answers)\s*$/im);
+  if(!title)return null;
+  const suffix=note.slice(title.index+title[0].length);
+  if(/^\s*[A-E]\)/m.test(suffix))return null;
+  const rows=[...suffix.matchAll(/(?:^|\s)([1-9]\d{0,2})\s*[.)]\s*([A-L]|—|–|-|\?)(?=\s|$)/g)];
+  if(rows.length<3||new Set(rows.map(x=>x[1])).size!==rows.length)return null;
+  return answerKey(Object.fromEntries(rows.map(x=>[x[1],/^[A-L]$/.test(x[2])?x[2]:null])));
+}
 function validatedPage(content,source){
   if(typeof content!=="string"||!content.trim()||
     content.length>MAX_EXPORT_CHARS)invalid();
-  const page=validateExtractedPage(JSON.parse(content),source);
+  const obj=decodePage(content);
+  const {answer_key,...raw}=obj;
+  if(answer_key!==undefined&&(!answerKey(answer_key)||raw.questions?.length!==0))invalid();
+  const page=validateExtractedPage(raw,source);
   if(page.quality_status==="fail")invalid();
   // Some model outputs encode a visual newline as the *literal* characters
   // backslash+n (e.g. "$x=2$\\nWhat..."). Convert that narrow prose
@@ -64,6 +91,16 @@ export function completedPageForReview(run,source,{contentType=null}={}){
   if(run?.status!=="completed")invalid();
   const output=run.output;
   const final=output?.exports?.extracted_page_json;
+  // A printed answer key is document metadata, not a set of bogus questions.
+  // Recover the old key-only page from its original embedded-text checkpoint.
+  if(contentType==="application/pdf"){
+    let key=existingPrintedKey(output);
+    if(!key){try{const raw=decodePage(final);if(raw.questions?.length===0)key=answerKey(raw.answer_key);}catch{}}
+    if(key){
+      const page=validateExtractedPage({schema:"mimo.extracted_page.v1",quality_status:"pass",questions:[]},source);
+      return {page,answerKey:key,recoveredFromCheckpoint:true,verificationUnusable:false};
+    }
+  }
   if(typeof final!=="string"||final.length>MAX_EXPORT_CHARS)invalid();
 
   // Historical broken v1 runs used verify as the export source.
@@ -82,12 +119,20 @@ export function completedPageForReview(run,source,{contentType=null}={}){
     return reviewOnly(recovered,EMPTY_VERIFY_REVIEW_REASON,true);
   }
 
-  const first=validatedPage(final,source);
   const exports=output?.exports||{};
+  let first;
+  try{first=validatedPage(final,source);}catch(error){
+    // A schema-valid verifier can rescue a malformed or incomplete first pass.
+    // Missing math/empty choices are not repaired with invented placeholders.
+    const recovered=validatedPage(exports.verified_page_json,source);
+    if(!recovered.questions.length)throw error;
+    return reviewOnly(recovered,INVALID_VERIFY_REVIEW_REASON,true);
+  }
   // Only a matching explicit pass from BOTH passes may establish an empty page.
   // Standalone images must actually have a compiled PNG, never a fabricated question.
   if(!first.questions.length){
     const verified=validatedPage(exports.verified_page_json,source);
+    if(verified.questions.length)return reviewOnly(verified,INVALID_VERIFY_REVIEW_REASON,true);
     if(first.quality_status!=="pass"||verified.quality_status!=="pass"||verified.questions.length)invalid();
     const diagram=output?.nodes?.compile_png?.status==="completed";
     if(contentType!=="application/pdf"&&!diagram)invalid();

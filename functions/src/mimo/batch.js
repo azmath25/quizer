@@ -262,7 +262,7 @@ export function createBatchService({
     if(!snap.exists||snap.data().uid!==job.uid)fail("JOB_NOT_READY");
     return {jobId:job.jobId,pageNumber:n,
       page:snap.data().page,review:snap.data().review||null,
-      figures:snap.data().figures??null,
+      figures:snap.data().figures??null,answerKey:snap.data().answerKey||null,
       reviewVersion:snap.data().reviewVersion||0,
       hasReconstruction:job.pages.find(p=>p.number===n).hasReconstruction===true,
       recoveredFromCheckpoint:job.pages.find(p=>p.number===n).recoveredFromCheckpoint===true,
@@ -486,9 +486,9 @@ export function createBatchService({
     try{
       const mimo=transport(),run=await mimo.run(p.runId);
       if(run.status==="completed"){
-        let page,recoveredFromCheckpoint,verificationUnusable;
+        let page,recoveredFromCheckpoint,verificationUnusable,answerKey;
         try{
-          ({page,recoveredFromCheckpoint,verificationUnusable}=completedPageForReview(
+          ({page,recoveredFromCheckpoint,verificationUnusable,answerKey}=completedPageForReview(
             run,pageSource(job,p.number),{contentType:job.contentType}));
         }catch{fail("MIMO_INVALID_EXTRACTION");}
         const figures=figureManifest(run,page);
@@ -503,7 +503,7 @@ export function createBatchService({
             return;
           }
           tx.create(checkpoint,{
-            uid:job.uid,jobId:job.jobId,pageNumber:p.number,page,figures,
+            uid:job.uid,jobId:job.jobId,pageNumber:p.number,page,figures,answerKey:answerKey||null,
             review:null,reviewVersion:0,completedAt:time(),
             recoveredFromCheckpoint,verificationUnusable,
           });
@@ -585,7 +585,7 @@ export function createBatchService({
       const pages=remotePages.map(r=>{
         const before=old.get(r.page_number);
         if(before?.state==="completed"||(before?.attempt||1)>r.revision)return before;
-        if(before?.state==="attention"&&before.error==="MIMO_INVALID_EXTRACTION"&&before.runId===r.run_id&&(before.attempt||1)===r.revision)return before;
+        if(before?.state==="attention"&&before.error==="MIMO_INVALID_EXTRACTION"&&before.runId===r.run_id&&(before.attempt||1)===r.revision&&before.recoveryAdapter===2)return before;
         const status=r.status;
         const terminal=["failed","cancelled","waiting_for_review","quality_failed","missing_run"].includes(status);
         return {...(before||{}),number:r.page_number,attempt:r.revision,runId:r.run_id||null,priorRunIds:r.prior_run_ids||[],
@@ -616,11 +616,11 @@ export function createBatchService({
         if(!old||old.runId!==r.run_id||old.attempt!==r.revision||old.state!=="submitted")return;
         const next=pages.slice();
         if(!validated){
-          next[at]={...old,state:"attention",error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed"};
+          next[at]={...old,state:"attention",error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed",recoveryAdapter:2};
         }else{
-          const {page,recoveredFromCheckpoint,verificationUnusable}=validated;
+          const {page,recoveredFromCheckpoint,verificationUnusable,answerKey}=validated;
           const figures=figureManifest(result,page);
-          if(!existing.exists)tx.create(record,{uid:job.uid,jobId:job.jobId,pageNumber:r.page_number,page,figures,review:null,reviewVersion:0,completedAt:time(),recoveredFromCheckpoint,verificationUnusable});
+          if(!existing.exists)tx.create(record,{uid:job.uid,jobId:job.jobId,pageNumber:r.page_number,page,figures,answerKey:answerKey||null,review:null,reviewVersion:0,completedAt:time(),recoveredFromCheckpoint,verificationUnusable});
           else if(existing.data()?.uid!==job.uid)fail("JOB_NOT_FOUND");
           const saved=existing.exists?existing.data().page:page;
           next[at]={...old,state:"completed",questionCount:saved.questions.length,

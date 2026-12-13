@@ -4,7 +4,7 @@ set -Eeuo pipefail
 umask 077
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
-MIMO_PIN=a9c9c8e71582fb9f7ad146100d87f4b5767a2338
+MIMO_PIN=aa939b34b4aef7a61d0cdba7db3adbfdaff2f473
 MODE="${1:-full}"
 [[ "$MODE" == full || "$MODE" == --quizer-only || "$MODE" == --mimo-only ]] || { echo "Usage: $0 [--quizer-only | --mimo-only]"; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -43,7 +43,7 @@ npm run prepare:backend
 npm run build
 # Previous api and compiler bridge are already deployed; update only new quiz
 # PDF and changed batch entry points, reconciliation and scheduled worker.
-./node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --only 'functions:mathquiz:mimoQuizPdf,functions:mathquiz:mimoBatchStart,functions:mathquiz:mimoBatchGetPage,functions:mathquiz:mimoBatchImage,functions:mathquiz:mimoBatchRetryFigure,functions:mathquiz:mimoBatchReconcile,functions:mathquiz:mimoBatchRetryPage,functions:mathquiz:mimoBatchSweep'
+./node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --only 'functions:mathquiz:mimoQuizPdf,functions:mathquiz:mimoBatchStart,functions:mathquiz:mimoBatchStatus,functions:mathquiz:mimoBatchGetPage,functions:mathquiz:mimoBatchImage,functions:mathquiz:mimoBatchRetryFigure,functions:mathquiz:mimoBatchReconcile,functions:mathquiz:mimoBatchRetryPage,functions:mathquiz:mimoBatchSweep'
 git clone --quiet --single-branch --branch perf/quizer-latency-20261213 https://github.com/azmath25/quizer.git "$WORK/core"
 git -C "$WORK/core" checkout --quiet --detach c096ec6296fb3be05febf430643396cb741c1cb3
 (cd "$WORK/core" && node scripts/build.mjs)

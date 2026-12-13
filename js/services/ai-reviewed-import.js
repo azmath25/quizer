@@ -31,7 +31,7 @@ export async function importApprovedExtraction(prepared,{
   const description=provisional?"AI-generated private draft — check questions and answers before publishing.":"Imported from teacher-reviewed Mimo extraction";
   if(typeof prepared.latex!=="string"||!prepared.latex.trim())
     throw Error("Missing verified LaTeX source.");
-  const fingerprint=await sourceDigest(prepared.latex);
+  const fingerprint=await sourceDigest(JSON.stringify([prepared.latex,records.map(r=>({content:r.content,grading:r.grading}))]));
   const checkpointKey=recoveryKey(actor.user.uid,sourceJobId,target);
   let recovery=null;
   try {

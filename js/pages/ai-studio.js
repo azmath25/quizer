@@ -836,6 +836,7 @@ async function retryQuizCommand(id,message){
       }
       status("No confirmed failed page or stored figure eligible for retry. Existing results are preserved.");return;
     }
+    if(!match?.[1]&&pages.length>1){status("Several pages need attention. Use retry page "+pages[0].number+" to recover one page without repeating the entire document.");return;}
     for(const p of pages)await retryMimoBatchPage(id,p.number,p.attempt||1);
     status("Retry requested for "+pages.length+" failed page(s). Completed pages are unchanged.");
     if(selectedJob===id&&documentView==="detail"&&app.classList.contains("documents-mode"))await selectBatch(id);
@@ -848,7 +849,7 @@ function renderSimpleQuizJob(id,job,stale){
   const card=node("section","","ai-card");
   card.append(node("h2",job.fileName||"Your quiz"));
   const ready=job.state==="ready_review";
-  card.append(node("p",ready?"Your questions are ready. Open the private draft, check it and publish.":job.state==="attention"?"Some pages need another attempt.":job.state==="budget_exhausted"?"Processing paused by spending limits.":job.state==="failed"?"Document could not be processed.":"Preparing your quiz…","ai-muted"));
+  card.append(node("p",ready?"Your questions are ready. Open the private draft, check it and publish.":job.state==="attention"?"Some pages contain incomplete mathematics or unreadable choices. Existing results are kept; retry only the affected page.":job.state==="budget_exhausted"?"Processing paused by spending limits.":job.state==="failed"?"Document could not be processed.":"Preparing your quiz…","ai-muted"));
   const progress=node("progress");progress.max=Math.max(1,job.pageCount||1);progress.value=job.completed||0;card.append(progress,node("p",(job.completed||0)+" of "+(job.pageCount||0)+" pages"));
   if(stale){target.replaceChildren(card);return;}
   if(ready){
@@ -875,12 +876,17 @@ async function openSimpleDraft(id,job,epoch,button){
     let data=draftCache.get(id);
     if(!data){
       const results=[];
-      const pages=job.pages.filter(p=>p.questionCount>0);
+      const pages=job.pages.filter(p=>p.state==="completed");
       for(let i=0;i<pages.length;i+=4){
         results.push(...await Promise.all(pages.slice(i,i+4).map(p=>readMimoBatchPage(id,p.number))));
         if(!isCurrentDocument(id,epoch))return;
       }
       data=results.map(r=>({page:r.page,edits:r.page.questions.map(()=>({edits:{},figure_assets:{}}))}));
+      // Only use a printed key when the question number is unique and the
+      // answer is an existing label. Key metadata is not teacher approval.
+      const key=new Map(),counts=new Map();
+      for(const r of results){for(const [n,v] of Object.entries(r.answerKey||{})){if(key.has(n)&&key.get(n)!==v)key.set(n,null);else if(!key.has(n))key.set(n,v);}for(const q of r.page.questions)counts.set(q.printed_number,(counts.get(q.printed_number)||0)+1);}
+      for(const entry of data)entry.page.questions.forEach((q,k)=>{const v=key.get(q.printed_number);if(q.question_type==="multiple_choice"&&counts.get(q.printed_number)===1&&v&&q.options.some(o=>o.label===v)&&q.answer===null)entry.edits[k].edits.answer=v;});
       for(let i=0;i<results.length;i++){
         const r=results[i],entry=data[i];
         if(Array.isArray(r.figures)){
