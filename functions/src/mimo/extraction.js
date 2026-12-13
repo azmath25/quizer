@@ -332,6 +332,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.runId===job.runId)tx.update(ref,{state:"completed"});});
     return {jobId:data.jobId,state:"completed",runId:job.runId,stages:stageRows,
       page,recoveredFromCheckpoint,verificationUnusable,
+      contentType:job.contentType,
       imageAssetId:job.imageAssetId??null,
       diagramDecision:typeof decision==="string"?decision.slice(0,25000):null,
       hasReconstruction:stageRows.some(r=>r.id==="compile_png"&&r.status==="completed") ||

@@ -347,9 +347,13 @@ async function runner(root, initial, session) {
   async function showQuestion() {
     if (stopped) return;
     const view = ++viewSequence;
+    const started=performance.now();
+    let diagnostic=false;try{diagnostic=sessionStorage.getItem('quizer:perf')==='1';}catch{}
     const itemId = a.order[index];
+    const cacheReady=ready.has(itemId);
     if (!ready.has(itemId)) question.innerHTML = loading("Loading problem…");
     const item = await fetchItem(itemId);
+    const fetched=performance.now();
     if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
     if (!pending.has(itemId) && !answers.has(itemId))
       answers.set(itemId, item.answer);
@@ -437,8 +441,14 @@ async function runner(root, initial, session) {
     // Navigation controls must reflect the new question immediately, not
     // after the MathJax queue completes.
     grid();
+    const rendered=performance.now();
     await typeset(question);
     if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
+    if(diagnostic)console.debug('[Quizer timing] questionRender',{
+      questionCount:a.order.length,position:index+1,cacheReady,
+      fetchMs:Math.round(fetched-started),domMs:Math.round(rendered-fetched),
+      mathMs:Math.round(performance.now()-rendered),totalMs:Math.round(performance.now()-started),
+    });
     if (!pending.size)
       saveLabel(
         a.lastSavedAt

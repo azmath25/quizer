@@ -392,19 +392,24 @@ async function chatSubmit(event){
   if(busyChat)return;
   const prompt=$("ai-prompt").value.trim(),file=$("ai-chat-photo").files?.[0];
   if(file){
-    if(!["image/png","image/jpeg"].includes(file.type)){status("Select a PNG or JPEG image.",true);return;}
-    if(!confirm("Send this photo to Mimo for private mathematics extraction?"))return;
-    pendingImageQuestion=prompt||"Explain the mathematics in this photo.";
+    const pdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
+    if(!pdf&&!["image/png","image/jpeg"].includes(file.type)){status("Select a PDF, PNG or JPEG.",true);return;}
+    const pageText=pdf?window.prompt("PDF page to discuss (1–100). For the entire document, use Documents.","1"):"1";
+    if(pageText===null)return;
+    const pageNumber=Number(pageText);
+    if(!Number.isInteger(pageNumber)||pageNumber<1||pageNumber>100){status("Choose a page from 1 to 100.",true);return;}
+    if(!confirm("Send the selected source to Mimo for private mathematics extraction?"))return;
+    pendingImageQuestion=prompt||"Explain the mathematics in this source page.";
     busyChat=true;$("ai-send").disabled=true;
     try {
-      status("Saving the attached photo privately…");
-      const imageAssetId=await uploadAsset(file,()=>{},"image");
-      const result=await submitMimoExtraction(file,1,{
+      status("Submitting the selected source privately…");
+      const imageAssetId=pdf?null:await uploadAsset(file,()=>{},"image");
+      const result=await submitMimoExtraction(file,pageNumber,{
         target:"chat",imageAssetId,
       });
       originalSources.set(result.jobId,file);
       $("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();
-      status("Photo accepted as background vision job. Select it after completion to discuss the extracted mathematics.");
+      status("Attachment job created. Continue working, or open the completed job to discuss the extracted page.");
       if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
       openDocuments();drawJobs();
       void loadJobs().catch(e=>status(safeError(e),true));
@@ -501,11 +506,15 @@ function field(parent,label,initial,tag="textarea"){
   if(tag==="textarea"){el.rows=3;el.spellcheck=false;}
   wrap.append(el);parent.append(wrap);return el;
 }
-function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion=0}={}){
+function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion=0,initialReview=review,documentMode=false}={}){
+  let review=initialReview;
   if(!review||!result.page)return;
+  const prepareRows=[];
   const head=node("section","","ai-review");
   head.append(node("h2","Teacher review · "+review.items.length+" questions"));
-  head.append(node("p","Inspect the original file, correct LaTeX/answers, then approve or reject EVERY question. Figure problems need verified Quizer-owned PNG assets.","ai-muted"));
+  head.append(node("p","Inspect the original source and correct LaTeX/answers. Approve the inspected page in one action. Figures still require verified Quizer-owned PNG assets.","ai-muted"));
+  const verifiedPage=node("input");verifiedPage.type="checkbox";verifiedPage.disabled=!sourceVerified;
+  const pageLabel=node("label"," I have inspected all questions on this page against the original.");pageLabel.prepend(verifiedPage);head.append(pageLabel);
   if(!sourceVerified){
     head.append(node("p","Re-select the exact original source below to enable review. Its SHA-256 must match this job.","ai-alert"));
     const source=node("input");source.type="file";source.accept=".pdf,.png,.jpg,.jpeg";
@@ -541,6 +550,14 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
     const manual=node("input");manual.type="checkbox";manual.disabled=!sourceVerified||q.question_type==="multiple_choice";
     const manualLabel=node("label"," Teacher will mark this open-ended answer manually");
     manualLabel.prepend(manual);card.append(manualLabel);
+    const makeDecision=(action,verified)=>({action,edits:{statement_latex:statement.value,answer:answer.value.trim()||null,
+      ...(options?{options:JSON.parse(options.value)}:{}),...(figure?{figure_description:figure.value.trim()||null}:{})},
+      figure_assets:assets?JSON.parse(assets.value||"{}"):{},verified_against_source:verified,
+      manual_marking_confirmed:manual.checked,reason:action==="reject"?"Teacher rejected during review":null});
+    const excluded=node("input");excluded.type="checkbox";excluded.checked=item.decision==="reject";excluded.disabled=!sourceVerified;
+    const excludeLabel=node("label"," Exclude this question");excludeLabel.prepend(excluded);card.append(excludeLabel);
+    manual.checked=Boolean(item.review?.manual_marking_confirmed);
+    prepareRows.push({id:item.id,makeDecision,excluded,card});
     const actions=node("div","","ai-buttons");
     for(const action of ["approve","reject"]){
       const button=node("button",action==="approve"?"Approve":"Reject","ai-secondary");
@@ -556,14 +573,28 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
             manual_marking_confirmed:manual.checked,
             reason:action==="reject"?"Teacher rejected during review":null};
           review=decideTeacherReview(review,item.id,decision,getSession().user.uid);
+          excluded.checked=action==="reject";
           status("Question "+item.original.printed_number+" "+action+"d.");
           card.querySelector("h3").textContent="Question "+item.original.printed_number+" · "+action;
         }catch(e){status(String(e.message||"Invalid review"),true);}
       };
       actions.append(button);
     }
-    card.append(actions);head.append(card);
+    if(!documentMode)card.append(actions);head.append(card);
   }
+  function preparePage(){
+    if(!sourceVerified||!verifiedPage.checked)throw Error("Confirm that you inspected this page before approving it.");
+    let next=review;
+    for(const row of prepareRows)next=decideTeacherReview(next,row.id,row.makeDecision(row.excluded.checked?"reject":"approve",true),getSession().user.uid);
+    return next;
+  }
+  function decisionsFor(value){return value.items.map(item=>({itemId:item.id,action:item.decision,
+    edits:{statement_latex:item.review.edited.statement_latex,options:item.review.edited.options,answer:item.review.edited.answer,figure_description:item.review.edited.figure_description},
+    figure_assets:item.review.figure_assets,verified_against_source:item.review.verified_against_source,manual_marking_confirmed:item.review.manual_marking_confirmed,reason:item.review.reason}));}
+  const savePage=value=>saveMimoBatchReview(batchJobId,result.page.source.page_number,result.page.source.sha256,reviewVersion,decisionsFor(value));
+  if(documentMode){container.append(head);return {prepare:preparePage,save:savePage};}
+  const bulk=node("button","Approve inspected page","ai-secondary");bulk.type="button";bulk.disabled=!sourceVerified;
+  bulk.onclick=()=>{try{review=preparePage();for(const row of prepareRows)row.card.querySelector("h3").textContent="Question "+review.items.find(i=>i.id===row.id).original.printed_number+" · "+(row.excluded.checked?"reject":"approve");status("Page decisions ready. Save or import below.");}catch(e){status(safeError(e),true);}};head.append(bulk);
   const importButtons=node("div","","ai-buttons");
   const title=field(head,"Private draft / import name","Reviewed mathematics page "+result.page.source.page_number,"input");
   if(batchJobId){
@@ -863,7 +894,8 @@ function renderBatch(id,job,{stale=false}={}){
       if(pages.length===job.pageCount&&pages.every(p=>typeof p.reviewSaved==="boolean")){
         const reviewed=pages.filter(p=>p.reviewSaved).length;
         const approved=pages.reduce((n,p)=>n+(p.approvedCount||0),0);
-        if(reviewed!==job.pageCount){target.append(node("p",reviewed+" of "+job.pageCount+" pages reviewed. Save the remaining page reviews before preparing the draft.","ai-muted"));return;}
+        if(reviewed!==job.pageCount){target.append(node("p",reviewed+" of "+job.pageCount+" pages reviewed.","ai-muted"));
+          const all=node("button","Review entire document","ai-primary");all.type="button";all.onclick=()=>void openDocumentReview(id,job,epoch);target.append(all);return;}
         if(!approved){target.append(node("p","No approved questions. Review the document before importing.","ai-muted"));return;}
       }
       const button=node("button",job.target==="bank"
@@ -889,6 +921,29 @@ function renderBatch(id,job,{stale=false}={}){
       };
       target.append(button);
     }
+}
+async function openDocumentReview(id,job,epoch){
+  const target=$("ai-job-result"),file=originalSources.get(id);
+  if(!file){const pick=node("input");pick.type="file";pick.accept=".pdf,.png,.jpg,.jpeg";pick.onchange=()=>{if(pick.files[0]){originalSources.set(id,pick.files[0]);void openDocumentReview(id,job,epoch);}};target.append(node("p","Select the original document to verify its checksum."),pick);return;}
+  const back=node("button","Back to document","ai-secondary");back.onclick=()=>void selectJob(id);
+  target.replaceChildren(back,node("h2","Document review"),node("p","Loading pages…"));
+  const panels=[];
+  try{
+    const pages=job.pages.filter(p=>p.questionCount>0);
+    const results=[];
+    for(let i=0;i<pages.length;i+=4){results.push(...await Promise.all(pages.slice(i,i+4).map(p=>readMimoBatchPage(id,p.number))));if(!isCurrentDocument(id,epoch))return;}
+    target.replaceChildren(back,node("h2","Document review"));
+    for(const result of results){
+      const page=result.page,verified=await verifySource(file,page);
+      if(!isCurrentDocument(id,epoch))return;
+      if(!verified)throw Error("Original source checksum does not match.");
+      const section=node("section","","ai-document-review-page");section.append(node("h3","Page "+page.source.page_number));target.append(section);
+      if(result.hasReconstruction){section.append(makeBatchPngViewer(id,page.source.page_number).panel);}
+      panels.push(reviewUI(section,{jobId:id,page},true,{batchJobId:id,reviewVersion:result.reviewVersion,initialReview:result.review||buildTeacherReview(page),documentMode:true}));
+    }
+    const save=node("button","Save entire reviewed document","ai-primary");save.type="button";target.append(save);
+    save.onclick=async()=>{save.disabled=true;try{const plans=panels.map(panel=>panel.prepare());for(let i=0;i<panels.length;i++){await panels[i].save(plans[i]);status("Saved "+(i+1)+" of "+panels.length+" reviewed pages.");}await selectJob(id);}catch(e){status(safeError(e)+" Reload the document before retrying any partially saved reviews.",true);save.disabled=false;}};
+  }catch(e){if(isCurrentDocument(id,epoch))status(safeError(e),true);}
 }
 async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
   selectedJob=id;drawJobs();activeTab("jobs");setDocumentView("detail");
@@ -947,13 +1002,13 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
           selectedImage={jobId:id,assetId:result.imageAssetId||
             jobs.find(x=>x.jobId===id)?.imageAssetId};
           imageContext="";
-          if(!selectedImage.assetId){
+          if(!selectedImage.assetId&&result.contentType!=="application/pdf"&&!/\.pdf$/i.test(jobs.find(x=>x.jobId===id)?.fileName||"")){
             status("Reattach the original image to discuss this older job.",true);
             selectedImage=null;return;
           }
-          $("ai-prompt").value=pendingImageQuestion||"Explain the mathematics in the attached photo.";
+          $("ai-prompt").value=pendingImageQuestion||"Explain the mathematics in the attached source page.";
           pendingImageQuestion="";activeTab("chat");$("ai-prompt").focus();
-          status("This photo is attached to your next chat message. Mimo will use its verified image extraction, and the photo reference will remain in saved history.");
+          status("The extracted source page is attached to your next message. The chat receives extracted mathematics, not raw pixels or the full PDF.");
         };target.append(use);
       }
     }else if(result.state==="failed"&&result.runId){

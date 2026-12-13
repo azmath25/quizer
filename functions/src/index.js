@@ -54,6 +54,9 @@ const errorCodes = {
   QUOTA_EXCEEDED: "resource-exhausted",
   RATE_LIMITED: "resource-exhausted",
 };
+const timedActions=new Set(["getSessionInfo","getQuizOverview","getAttempt","startAttempt",
+  "getAttemptQuestions","navigateAttempt","getQuizDraft","getQuizDraftItems",
+  "saveQuizDraft","createImportJob","stageImportBatch","sealImportJob","finishImportJob"]);
 export const api = onCall(
   {
     region: REGION,
@@ -64,8 +67,13 @@ export const api = onCall(
     secrets: PROD1_BOUND_SECRETS,
   },
   async (request) => {
+    const started=performance.now();
+    const action=request.data?.action;
+    let ok=false;
     try {
-      return await prod1.dispatch(request.auth, request.data);
+      const result=await prod1.dispatch(request.auth, request.data);
+      ok=true;
+      return result;
     } catch (error) {
       if (error.reason)
         throw new HttpsError(
@@ -82,6 +90,10 @@ export const api = onCall(
         "internal",
         "The request could not be completed. Please retry.",
       );
+    } finally {
+      if(timedActions.has(action))console.info("quizer_api_timing",{
+        action,ok,durationMs:Math.round(performance.now()-started),
+      });
     }
   },
 );

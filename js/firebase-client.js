@@ -77,11 +77,14 @@ export function refreshSession({force=false}={}) {
   return flight.promise;
 }
 async function readSession(uid,epoch,flight){
+  const started=performance.now();
+  let diagnostic=false,ok=false;try{diagnostic=sessionStorage.getItem('quizer:perf')==='1';}catch{}
   try {
     const reply = await services.functionsSDK.httpsCallable(
       services.functions,
       "api",
     )({ apiVersion: 2, action: "getSessionInfo" });
+    ok=true;
     if (sessionFlight!==flight || epoch !== state.epoch || services.auth.currentUser?.uid !== uid) return;
     const data = reply.data.data;
     try {
@@ -112,6 +115,8 @@ async function readSession(uid,epoch,flight){
         roleResolved: false,
         error: errorMessage(error),
       });
+  } finally {
+    if(diagnostic)console.debug("[Quizer timing] getSessionInfo",{ok,totalMs:Math.round(performance.now()-started)});
   }
 }
 export function initFirebase() {

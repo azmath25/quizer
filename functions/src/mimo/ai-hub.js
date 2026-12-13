@@ -130,7 +130,7 @@ export function createAiHub({
         statement:q.statement_latex,options:q.options,
         figure:q.figure_description,answer:q.answer,
       }))).slice(0,3200);
-      context=(context+"\nVisible mathematics extracted from the user-attached image:\n"+
+      context=(context+"\nVisible mathematics extracted from the user-attached source page:\n"+
         description).slice(0,4000);
     }
 

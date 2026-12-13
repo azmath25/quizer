@@ -31,7 +31,10 @@ export function createProd1DraftReader({
     return {quiz,draft};
   };
   const loadSlots=async({actor,quizId,itemIds})=>{
-    await loadOwnedDraft({actor,quizId});
+    // Called only by the compatibility reader, after its authorized context
+    // loads quiz and draft; verifyFresh rechecks role, ownership and exact pins.
+    // Do not repeat the same two Firestore reads on this request.
+    requireTeacher(actor);
     const paths=itemIds.map(itemId=>"quizzes/"+id(quizId)+"/draftItems/"+id(itemId));
     if(!paths.length)return [];
     const snapshots=typeof db.getAll==="function"?await db.getAll(...paths.map(p=>db.doc(p))):null;

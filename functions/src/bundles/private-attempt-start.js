@@ -107,6 +107,9 @@ function proofOf(state,actor,quizId){
   return {authorized:true,actorUid:actor.uid,quizId,
     revisionId:state.revisionId,selectedItemIds:state.selected,
     settingsSnapshot:state.settings,
+    // Server-only snapshot already read in the authorized preflight transaction.
+    // commitStart independently rechecks the complete revision fingerprint.
+    revisionSnapshot:state.revision,
     sourceGradeVersion:state.sourceGradeVersion,
     sourceAttemptId:state.sourceAttemptId,
     sourceRevisionId:state.sourceRevisionId,

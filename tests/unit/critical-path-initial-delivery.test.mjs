@@ -4,7 +4,7 @@ import {validateProblem,byteSize} from "../../shared/schema.js";
 import {createQuizerPrivateStartAndExport} from "../../functions/src/bundles/private-start-export.js";
 import {preparePublishedBundle,makePublishedBundleManifest,BUNDLE_FORMAT,BUNDLE_CONTENT_TYPE} from "../../functions/src/bundles/published-bundle.js";
 const auth={uid:"student_1",token:{email_verified:true}};
-function fixture(n,{allowBack=true,attemptAllowBack=allowBack,large=false,resume=false,deny=false}={}){
+function fixture(n,{allowBack=true,attemptAllowBack=allowBack,large=false,resume=false,deny=false,snapshot=false}={}){
   const settings={durationSeconds:1200,shuffleQuestions:false,shuffleOptions:false,allowBack,penalty:0,scoreRelease:"immediate",solutionRelease:"manual"};
   const normalized=validateProblem({type:"open",answerMode:"auto",statementLatex:large?"x".repeat(12000):"Compute 2+2",options:[],defaultPoints:1,questionAssetBindings:{}},
     {correctOptionId:null,acceptedAnswers:["SECRET_ANSWER"],tolerance:0,explanationLatex:"SECRET_SOLUTION",rubricLatex:"",solutionAssetBindings:{}});
@@ -12,15 +12,15 @@ function fixture(n,{allowBack=true,attemptAllowBack=allowBack,large=false,resume
   const order=items.map(i=>i.itemId);
   const packed=preparePublishedBundle({format:BUNDLE_FORMAT,quizId:"quiz_1",revisionId:"qrv_1",revisionNumber:1,title:"Quiz",description:"",subject:"Math",difficulty:"",settings,itemOrder:order,itemCount:n,totalPoints:n,items});
   const revision={state:"ready",itemOrder:order,settings,bundle:makePublishedBundleManifest(packed,"901")};
-  let reads=0,commits=0;
+  let reads=0,commits=0,revisionReads=0;
   const attempt={attemptId:"att_1",quizRevisionId:"qrv_1",status:"active",order:[...order].reverse(),currentFrontier:0,answeredCount:0,settings:{...settings,allowBack:attemptAllowBack}};
   const svc=createQuizerPrivateStartAndExport({enabled:true,
-    preflightStart:async()=>({authorized:!deny,actorUid:auth.uid,quizId:"quiz_1",revisionId:"qrv_1",selectedItemIds:order,settingsSnapshot:settings,...(resume?{existingAttemptId:"att_1"}:{})}),
+    preflightStart:async()=>({authorized:!deny,actorUid:auth.uid,quizId:"quiz_1",revisionId:"qrv_1",selectedItemIds:order,settingsSnapshot:settings,...(snapshot?{revisionSnapshot:revision}:{}),...(resume?{existingAttemptId:"att_1"}:{})}),
     commitStart:async({plan})=>{commits++;if(resume)assert.equal(plan,null);else assert.equal(plan.selected.length,n);return attempt;},
-    loadRevision:async()=>revision,
+    loadRevision:async()=>{revisionReads++;return revision;},
     readPrivateObject:async({generation})=>{reads++;return {bytes:packed.bytes,generation,contentType:BUNDLE_CONTENT_TYPE};},
     authorizeExport:async()=>null,verifyExportAssets:async()=>false});
-  return {start:()=>svc.start({firebaseAuth:auth,quizId:"quiz_1"}),attempt,get reads(){return reads},get commits(){return commits}};
+  return {start:()=>svc.start({firebaseAuth:auth,quizId:"quiz_1"}),attempt,get reads(){return reads},get commits(){return commits},get revisionReads(){return revisionReads}};
 }
 const questions=r=>[r.firstQuestion,...(r.initialQuestions??[])];
 for(const n of [1,20,100,120])test("new backtracking attempt seeds "+Math.min(n,100)+" of "+n+" items with one object read",async()=>{
@@ -46,4 +46,12 @@ test("resume does not redownload protected content and denied start reads nothin
   assert.equal(resume.reads,0);assert.equal(resume.commits,1);
   const denied=fixture(20,{deny:true});await assert.rejects(denied.start(),/Authorized pinned attempt/);
   assert.equal(denied.reads,0);assert.equal(denied.commits,0);
+});
+
+
+test("trusted preflight snapshot skips the duplicate revision read without skipping commit",async()=>{
+  const f=fixture(1,{snapshot:true}),r=await f.start();
+  assert.equal(questions(r).length,1);assert.equal(f.revisionReads,0);
+  assert.equal(f.commits,1);assert.equal(f.reads,1);
+  const old=fixture(1);await old.start();assert.equal(old.revisionReads,1);
 });
