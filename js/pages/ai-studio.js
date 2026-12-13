@@ -77,7 +77,7 @@ const persistAliases=()=>{try{if(ALIAS_STORAGE)localStorage.setItem(ALIAS_STORAG
 function isPinned(t){return chatManagement?t?.pinned===true:pins.has(t?.id);}
 async function manageThread(entry,action,patch={}){
   if(!chatManagement||threadMutations.has(entry.id))return;
-  if(action==="chat.delete"&&busyChat&&threadId===entry.id){status("Wait for this reply to finish before deleting the conversation.",true);return;}
+  if((action==="chat.delete"||patch.archived===true)&&busyChat&&threadId===entry.id){status("Wait for this reply to finish before deleting the conversation.",true);return;}
   if(action==="chat.delete"&&!confirm("Delete this conversation and its saved messages? This cannot be undone."))return;
   threadMutations.add(entry.id);
   try{
@@ -353,11 +353,13 @@ async function loadThreads({append=false}={}){
     const search=$("ai-chat-search").value.trim().slice(0,120);
     const result=await teacherChatHistory("chat.list",chatManagement?{limit:100,archived:archivedOnly,search,...(append&&threads.length?{before:threads.at(-1).id}:{})}:{limit:100});
     if(epoch!==threadListEpoch)return false;
+    const managementChanged=chatManagement!==(result?.managementVersion===1);
     chatManagement=result?.managementVersion===1;
     const rows=Array.isArray(result?.threads)?result.threads:[];
     chatHasMore=chatManagement&&rows.length===100;
     threads=append?[...new Map([...threads,...rows].map(t=>[t.id,t])).values()]:rows;
-    drawThreads();
+    if(threadId&&rows.some(t=>t.id===threadId))currentThreadMeta=rows.find(t=>t.id===threadId);
+    drawThreads();if(managementChanged)drawJobs();
     return true;
   } catch(error) {
     if(epoch!==threadListEpoch)return false;
@@ -466,7 +468,7 @@ async function chatSubmit(event){
     if(pageText===null)return;
     const pageNumber=Number(pageText);
     if(!Number.isInteger(pageNumber)||pageNumber<1||pageNumber>100){status("Choose a page from 1 to 100.",true);return;}
-    if(!confirm("Send the selected source to Mimo for private mathematics extraction?"))return;
+    if(!confirm("Send this attachment to Mimo and ask the assistant about the extracted mathematics?"))return;
     pendingImageQuestion=prompt||"Explain the mathematics in this source page.";
     const attachmentPrompt=pendingImageQuestion,attachmentView=chatViewEpoch,attachmentEpoch=getSession().epoch;
     const sameChat=()=>attachmentView===chatViewEpoch&&attachmentEpoch===getSession().epoch&&!app.classList.contains("documents-mode");
@@ -478,7 +480,7 @@ async function chatSubmit(event){
         target:"chat",imageAssetId,
       });
       originalSources.set(result.jobId,file);
-      $("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();
+      if(sameChat()){$("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();}
       status("Reading your attachment…");
       if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
       drawJobs();
@@ -493,7 +495,7 @@ async function chatSubmit(event){
         if(["failed","attention","cancelled"].includes(receipt.state))break;
         await new Promise(resolve=>setTimeout(resolve,5000));
       }
-      status("Attachment processing is saved in Documents. You can reopen it without submitting the file again.");
+      if(attachmentEpoch===getSession().epoch)status("Attachment processing is saved in Documents. You can reopen it without submitting the file again.");
     }catch(error){status(extractionError(error),true);}
     finally{busyChat=false;$("ai-send").disabled=false;}
     return;
