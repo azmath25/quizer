@@ -405,8 +405,9 @@ async function chatSubmit(event){
       originalSources.set(result.jobId,file);
       $("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();
       status("Photo accepted as background vision job. Select it after completion to discuss the extracted mathematics.");
-      await loadJobs();await selectJob(result.jobId);
-      activeTab("jobs");
+      if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
+      openDocuments();drawJobs();
+      void loadJobs().catch(e=>status(safeError(e),true));
     }catch(error){status(extractionError(error),true);}
     finally{busyChat=false;$("ai-send").disabled=false;}
     return;
@@ -917,11 +918,14 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
         load.onclick=async()=>{
           load.disabled=true;
           try{
-            const blob=decodeMimoPng(await readMimoPng(id));
+            const blob=decodeMimoPng(await readMimoPng(id,result.runId));
+            if(!isCurrentDocument(id,epoch))return;
             const url=URL.createObjectURL(blob);transientUrls.push(url);
             const img=node("img");img.src=url;img.alt="Generated TikZ diagram; teacher must verify against original";
             img.style.maxWidth="min(100%,480px)";
-            target.append(img);
+            const download=node("a","Download PNG","ai-secondary");download.href=url;download.download="tikz-figure.png";
+            const artifact=node("section","","ai-generated-figure");artifact.append(img,download);target.append(artifact);
+            load.hidden=true;
             const save=node("button","Save verified PNG as private Quizer asset","ai-secondary");
             save.onclick=async()=>{
               save.disabled=true;
@@ -930,7 +934,7 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
                 status("Saved asset ID: "+assetId+" — associate it with the correct question before approval.");
               }catch(e){status(e.message,true);}finally{save.disabled=false;}
             };
-            target.append(save);
+            artifact.append(save);
           }catch(e){status(extractionError(e),true);}
           finally{load.disabled=false;}
         };target.append(load);
@@ -971,6 +975,8 @@ async function newJob(event){
       target:$("ai-job-target").value,pageStart:page,pageEnd:lastPage,
     });
     originalSources.set(job.jobId,file);
+    if(!jobs.some(item=>item.jobId===job.jobId))jobs.unshift({...job,kind:"batch",fileName:file.name,createdAt:new Date().toISOString()});
+    drawJobs();
     status("Job created. You can continue working or open Documents to check progress.");
     // Do not pull the user into a blocking progress view after submission.
     openDocuments();

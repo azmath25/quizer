@@ -90,8 +90,43 @@ export const retryMimoBatchPage=(jobId,pageNumber,expectedAttempt)=>invoke("mimo
 export const resumeMimoBatchBudget=jobId=>invoke("mimoBatchResumeBudget",{jobId},60000);
 export const readMimoBatchPage=(jobId,pageNumber)=>
   invoke("mimoBatchGetPage",{jobId,pageNumber},30000);
+// Compiled results are immutable once completed. Share in-flight requests and
+// retain a small, account-scoped in-memory cache; never persist private PNGs.
+const pngCache=new Map(),pngFlights=new Map();
+let pngBytes=0,pngGeneration=0;
+const PNG_CACHE_LIMIT=24*1024*1024,PNG_TTL=5*60*1000;
+document.addEventListener("session-cleared",()=>{
+  pngGeneration++;pngCache.clear();pngFlights.clear();pngBytes=0;
+});
+function cachedPng(key,fetchImage){
+  const before=getSession();ensureTeacher(before);
+  const generation=pngGeneration;
+  const scoped=JSON.stringify([before.user.uid,before.epoch,generation,key]);
+  const cached=pngCache.get(scoped);
+  if(cached&&cached.expires>Date.now()){
+    pngCache.delete(scoped);pngCache.set(scoped,cached);
+    return Promise.resolve(cached.value);
+  }
+  if(cached){pngBytes-=cached.size;pngCache.delete(scoped);}
+  if(pngFlights.has(scoped))return pngFlights.get(scoped);
+  const task=Promise.resolve().then(fetchImage).then(value=>{
+    if(!sameUser(before)||generation!==pngGeneration)throw Error("Account changed.");
+    // Validate once before reuse. The original bounded response stays in memory.
+    decodeMimoPng(value);
+    const size=value.base64.length*2;
+    if(size<=PNG_CACHE_LIMIT){
+      pngCache.set(scoped,{value,size,expires:Date.now()+PNG_TTL});pngBytes+=size;
+      while(pngBytes>PNG_CACHE_LIMIT||pngCache.size>16){
+        const oldest=pngCache.keys().next().value;
+        pngBytes-=pngCache.get(oldest).size;pngCache.delete(oldest);
+      }
+    }
+    return value;
+  }).finally(()=>{if(pngFlights.get(scoped)===task)pngFlights.delete(scoped);});
+  pngFlights.set(scoped,task);return task;
+}
 export const readMimoBatchImage=(jobId,pageNumber)=>
-  invoke("mimoBatchImage",{jobId,pageNumber});
+  cachedPng(["batch",jobId,pageNumber],()=>invoke("mimoBatchImage",{jobId,pageNumber},30000));
 export const saveMimoBatchReview=(jobId,pageNumber,sourceSha256,expectedVersion,decisions)=>
   invoke("mimoBatchReviewPage",{
     jobId,pageNumber,sourceSha256,expectedVersion,decisions,
@@ -102,7 +137,9 @@ export const readMimoBatchPrepared=jobId=>
 export const readMimoExtraction=jobId=>invoke("mimoExtractStatus",{jobId});
 export const retryMimoExtraction=(jobId,expectedRunId)=>invoke("mimoExtractRetry",{jobId,expectedRunId},120000);
 export const listMimoExtractions=()=>invoke("mimoExtractList",{limit:30},30000);
-export const readMimoPng=jobId=>invoke("mimoExtractImage",{jobId});
+export const readMimoPng=(jobId,runId=null)=>runId
+  ?cachedPng(["single",jobId,runId],()=>invoke("mimoExtractImage",{jobId},30000))
+  :invoke("mimoExtractImage",{jobId},30000);
 export function buildTeacherReview(page) {
   return createExtractionReview({
     schema:page.schema,quality_status:page.quality_status,questions:page.questions,
