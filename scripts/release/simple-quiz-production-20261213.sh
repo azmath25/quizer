@@ -4,9 +4,9 @@ set -Eeuo pipefail
 umask 077
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
-MIMO_PIN=ee14e137138bae02ff40aa9479d6758c4045f87d
+MIMO_PIN=a9c9c8e71582fb9f7ad146100d87f4b5767a2338
 MODE="${1:-full}"
-[[ "$MODE" == full || "$MODE" == --quizer-only ]] || { echo "Usage: $0 [--quizer-only]"; exit 2; }
+[[ "$MODE" == full || "$MODE" == --quizer-only || "$MODE" == --mimo-only ]] || { echo "Usage: $0 [--quizer-only | --mimo-only]"; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
@@ -17,11 +17,16 @@ export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
 [[ -f functions/.env.sat-quiz-fd317 ]] || { echo "Missing existing Quizer production dotenv; do not overwrite production settings."; exit 2; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-if [[ "$MODE" == full ]]; then
+if [[ "$MODE" != --quizer-only ]]; then
   git clone --quiet --single-branch --branch release/quizer-simple-20261213 https://github.com/azmath25/mimo-backend.git "$WORK/mimo"
 git -C "$WORK/mimo" checkout --quiet --detach "$MIMO_PIN"
 gcloud config set project "$MIMO_PROJECT" --quiet
 (cd "$WORK/mimo" && python3 deployment/quizer-simple-release-cloudshell.py --apply && python3 deployment/publish-quizer-v3-cloudshell.py)
+  if [[ "$MODE" == --mimo-only ]]; then
+    gcloud config set project "$PROJECT" --quiet
+    echo "Mimo backend updated; Quizer frontend unchanged."
+    exit 0
+  fi
 else
   echo "Resuming Quizer only; Mimo rollout and v3 publication must already be complete."
 fi
