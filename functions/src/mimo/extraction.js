@@ -151,6 +151,12 @@ export function createExtractionTransport(projectKey, fetchImpl) {
       if(!UUID.test(id))fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id));
     },
+    async retryDocument(id,revisions) {
+      if(!UUID.test(id)||!revisions||typeof revisions!=="object"||Array.isArray(revisions))fail("INVALID_FIELDS");
+      return call("/v1/document-jobs/"+encodeURIComponent(id)+"/retry",{
+        method:"POST",body:JSON.stringify({expected_revisions:revisions}),
+        header:{"Content-Type":"application/json"}});
+    },
     async retryDocumentPage(id,n,revision) {
       if(!UUID.test(id)||!Number.isInteger(n)||n<1||n>100||!Number.isInteger(revision)||revision<1)fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id)+"/pages/"+n+"/retry",

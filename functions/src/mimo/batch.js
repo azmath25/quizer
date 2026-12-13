@@ -653,6 +653,30 @@ export function createBatchService({
       neverStartedNewRuns:true};
   }
 
+  async function retryDocument({auth,data}){
+    if(!isObj(data)||Object.keys(data).some(k=>k!=="jobId"))fail("INVALID_FIELDS");
+    const {job,ref}=await owned(auth,data.jobId);
+    if(job.orchestrator==="mimo"){
+      if(!job.mimoDocumentId)fail("JOB_NOT_READY");
+      // Reconcile paid results before retry. The Mimo document API alone
+      // determines which pages are defective and safely eligible.
+      await syncNative(job);
+      const current=(await ref.get()).data();
+      const revisions=Object.fromEntries(current.pages.map(p=>[String(p.number),p.attempt||1]));
+      const receipt=await transport().retryDocument(current.mimoDocumentId,revisions);
+      if(receipt.retry_count>0)await syncNative(current);
+      return {...summarize((await ref.get()).data()),retryCount:receipt.retry_count||0};
+    }
+    // Historical image jobs use one legacy page. Preserve their receipts.
+    const pages=(job.pages||[]).filter(p=>p.state==="attention"&&p.runId&&
+      ["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(p.error)&&(p.attempt||1)<3);
+    if(pages.length===1&&job.pages.length===1){
+      await retryPage({auth,data:{jobId:job.jobId,pageNumber:pages[0].number,expectedAttempt:pages[0].attempt||1}});
+      return {...summarize((await ref.get()).data()),retryCount:1};
+    }
+    return {...summarize((await ref.get()).data()),retryCount:0};
+  }
+
   async function retryPage({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber","expectedAttempt"].includes(k))||
       !Number.isInteger(data.pageNumber)||!Number.isSafeInteger(data.expectedAttempt)||data.expectedAttempt<1)fail("INVALID_FIELDS");
@@ -747,5 +771,5 @@ export function createBatchService({
     }
     return {visited};
   }
-  return Object.freeze({start,list,status,getPage,image,retryFigure,reviewPage,prepared,reconcile,retryPage,resumeBudget,sweep});
+  return Object.freeze({start,list,status,getPage,image,retryFigure,reviewPage,prepared,reconcile,retryPage,retryDocument,resumeBudget,sweep});
 }

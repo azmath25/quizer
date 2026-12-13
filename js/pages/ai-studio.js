@@ -7,8 +7,8 @@ import {typeset} from "../components/math-content.js";
 import {sendTeacherChatMessage,teacherChatHistory,canUseMimoTeacherChat,
   mimoChatErrorMessage,mimoHistoryErrorMessage} from "../services/mimo-chat.js";
 import {submitMimoExtraction,readMimoExtraction,retryMimoExtraction,readMimoPng,listMimoExtractions,
-  submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,retryMimoBatchPage,resumeMimoBatchBudget,readMimoBatchPage,
-  readMimoBatchImage,retryMimoBatchFigure,saveMimoBatchReview,readMimoBatchPrepared,
+  submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,retryMimoDocument,resumeMimoBatchBudget,readMimoBatchPage,
+  readMimoBatchImage,saveMimoBatchReview,readMimoBatchPrepared,
   buildTeacherReview,decideTeacherReview,exportTeacherReview,
   extractionError,describeMimoRunFailure,decodeMimoPng} from "../services/mimo-extraction.js";
 import {importApprovedExtraction} from "../services/ai-reviewed-import.js";
@@ -418,7 +418,7 @@ async function chatSubmit(event){
     finally{busyChat=false;$("ai-send").disabled=false;}
     return;
   }
-  if(/^retry(?:\s+page\s+\d+|\s+figure\s+\d+\s+fig-q\d+-\d+\.png)?$/i.test(prompt)&&selectedJob){await retryQuizCommand(selectedJob,prompt);$("ai-prompt").value="";return;}
+  if(/^retry$/i.test(prompt.trim())&&selectedJob){await retryQuizDocument(selectedJob);$("ai-prompt").value="";return;}
   const modeContext=studioMode==="chat"?"":("Workspace: "+MODES[studioMode].name+". "+MODES[studioMode].desc);
   const confirmed=await sendText(prompt,[modeContext,imageContext].filter(Boolean).join("\n"));
   if(confirmed)imageContext="";
@@ -808,37 +808,14 @@ let quizStatusTimer=null;
 const quizDraftFlights=new Map();
 const draftCache=new Map();
 document.addEventListener("session-cleared",()=>{draftCache.clear();clearTimeout(quizStatusTimer);});
-async function retryQuizCommand(id,message){
-  const match=/^retry(?:\s+page\s+(\d+))?$/i.exec(message.trim());
-  const figure=/^retry\s+figure\s+(\d+)\s+(fig-q\d+-\d+\.png)$/i.exec(message.trim());
-  if(!match&&!figure){status("Use retry or retry page 2.",true);return;}
-  if(busyJob){status("A request is already in progress.");return;}
+async function retryQuizDocument(id){
+  if(busyJob)return;
   busyJob=true;
   try{
-    let job=await readMimoBatch(id);
-    if(job.pages.some(p=>p.state==="attention"&&p.runId)){
-      await reconcileMimoBatch(id);job=await readMimoBatch(id);
-    }
-    const pages=figure?[]:job.pages.filter(p=>p.state==="attention"&&p.runId&&
-      ["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(p.error)&&
-      (p.attempt||1)<3&&(!match[1]||p.number===Number(match[1])));
-    if(!pages.length){
-      const candidates=job.pages.filter(p=>p.state==="completed"&&p.figureCount>0&&(!figure||p.number===Number(figure[1]))&&(!match?.[1]||p.number===Number(match[1])));
-      for(const p of candidates){
-        const row=await readMimoBatchPage(id,p.number);
-        const item=row.figures?.find(x=>x.status==="failed"&&(!figure||x.alias===figure[2].toLowerCase()));
-        if(!item)continue;
-        status("Recompiling "+item.alias+" on page "+p.number+"…");
-        const result=await retryMimoBatchFigure(id,p.number,item.alias);
-        draftCache.delete(id);
-        status(result.status==="completed"?"Diagram repaired. Other results are unchanged.":"Diagram still needs a source image. Other results are unchanged.",result.status!=="completed");
-        return;
-      }
-      status("No confirmed failed page or stored figure eligible for retry. Existing results are preserved.");return;
-    }
-    if(!match?.[1]&&pages.length>1){status("Several pages need attention. Use retry page "+pages[0].number+" to recover one page without repeating the entire document.");return;}
-    for(const p of pages)await retryMimoBatchPage(id,p.number,p.attempt||1);
-    status("Retry requested for "+pages.length+" failed page(s). Completed pages are unchanged.");
+    status("Requesting document repair…");
+    const result=await retryMimoDocument(id);
+    draftCache.delete(id);
+    status(result.retryCount>0?"Repair requested. Your completed work is preserved.":"No further safe retry is available. Your existing results are preserved.");
     if(selectedJob===id&&documentView==="detail"&&app.classList.contains("documents-mode"))await selectBatch(id);
   }catch(e){status(extractionError(e),true);}
   finally{busyJob=false;}
@@ -849,7 +826,7 @@ function renderSimpleQuizJob(id,job,stale){
   const card=node("section","","ai-card");
   card.append(node("h2",job.fileName||"Your quiz"));
   const ready=job.state==="ready_review";
-  card.append(node("p",ready?"Your questions are ready. Open the private draft, check it and publish.":job.state==="attention"?"Some pages contain incomplete mathematics or unreadable choices. Existing results are kept; retry only the affected page.":job.state==="budget_exhausted"?"Processing paused by spending limits.":job.state==="failed"?"Document could not be processed.":"Preparing your quiz…","ai-muted"));
+  card.append(node("p",ready?"Your questions are ready. Open the private draft, check it and publish.":job.state==="attention"?"Some content needs repair. Retry this document; completed work is kept.":job.state==="budget_exhausted"?"Processing paused by spending limits.":job.state==="failed"?"Document could not be processed.":"Preparing your quiz…","ai-muted"));
   const progress=node("progress");progress.max=Math.max(1,job.pageCount||1);progress.value=job.completed||0;card.append(progress,node("p",(job.completed||0)+" of "+(job.pageCount||0)+" pages"));
   if(stale){target.replaceChildren(card);return;}
   if(ready){
@@ -859,8 +836,8 @@ function renderSimpleQuizJob(id,job,stale){
   if(job.state==="attention"||ready){
     const failed=job.pages.filter(p=>p.state==="attention");
     if(failed.length)card.append(node("p","Affected pages: "+failed.map(p=>p.number).join(", "),"ai-muted"));
-    const form=node("form","","ai-buttons");const input=node("input");input.placeholder="retry or retry page 2";input.setAttribute("aria-label","Message about this quiz");const send=node("button","Send","ai-primary");send.type="submit";
-    form.append(input,send);form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await retryQuizCommand(id,input.value);}finally{send.disabled=false;}};card.append(form);
+    const retry=node("button","Retry","ai-secondary");retry.type="button";
+    retry.onclick=async()=>{retry.disabled=true;try{await retryQuizDocument(id);}finally{retry.disabled=false;}};card.append(retry);
   }
   const refresh=node("button","Refresh","ai-secondary");refresh.onclick=()=>void selectBatch(id);card.append(refresh);
   target.replaceChildren(card);
@@ -976,6 +953,7 @@ function renderBatch(id,job,{stale=false}={}){
     if(job.target==="quiz"){renderSimpleQuizJob(id,job,stale);return;}
     const epoch=documentEpoch,target=$("ai-job-result");
     const card=node("div","","ai-status");
+    if(!stale&&job.state==="attention"){const retry=node("button","Retry","ai-secondary");retry.type="button";retry.onclick=async()=>{retry.disabled=true;try{await retryQuizDocument(id);}finally{retry.disabled=false;}};card.append(retry);}
     const confirmedFailures=(job.pages||[]).filter(p=>p.state==="attention"&&
       /^MIMO_RUN_(FAILED|CANCELLED|DISPATCH_FAILED)$/.test(String(p.error||""))).length;
     const uncertain=(job.pages||[]).filter(p=>p.state==="attention").length-confirmedFailures;
@@ -1051,7 +1029,6 @@ function renderBatch(id,job,{stale=false}={}){
       if(page.state==="completed"){const b=node("button",page.hasReconstruction?"Open page / figure":"Open page","ai-secondary");b.type="button";b.onclick=()=>void openBatchPage(id,page.number);row.append(b);}
       if(page.state==="attention"){const technical=node("details","","ai-page-diagnostics");technical.append(node("summary","Details"),node("p",[page.error,describeMimoRunFailure(page),page.runId?"Run "+page.runId:"No known run ID"].filter(Boolean).join("\n"),"ai-muted"));row.append(technical);}
       list.append(row);
-      if(!stale&&page.state==="attention"&&page.runId&&["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(page.error)){const retry=node("button","Retry page "+page.number,"ai-secondary");retry.type="button";retry.onclick=async()=>{if(!confirm("Retry this page using Mimo budget rules? Other completed pages are kept."))return;retry.disabled=true;try{await retryMimoBatchPage(id,page.number,page.attempt||1);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);retry.disabled=false;}};row.append(retry);}
       if(page.state==="completed"&&page.hasReconstruction){
         // Opt-in retrieval in the overview, to avoid downloading every
         // compiled diagram when a multi-page job is merely listed.

@@ -265,6 +265,7 @@ export const mimoBatchList=batchCallable("list");
 export const mimoBatchStatus=batchCallable("status");
 export const mimoBatchReconcile=batchCallable("reconcile");
 export const mimoBatchRetryPage=batchCallable("retryPage");
+export const mimoBatchRetryDocument=batchCallable("retryDocument");
 export const mimoBatchResumeBudget=batchCallable("resumeBudget");
 export const mimoBatchGetPage=batchCallable("getPage");
 export const mimoBatchImage=batchCallable("image");
