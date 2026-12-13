@@ -51,6 +51,9 @@ const MODES={
 };
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
 let documentView="library", jobsLoading=null, jobsLoaded=false, documentFilter="all", jobsLoadedAt=0;
+let documentEpoch=0;
+const detailSnapshots=new Map();
+const isCurrentDocument=(id,epoch)=>selectedJob===id&&documentEpoch===epoch&&documentView==="detail"&&app.classList.contains("documents-mode");
 let PIN_STORAGE=null, ALIAS_STORAGE=null;
 let pins=new Set(),aliases={};
 function loadLocalThreadPrefs(uid){
@@ -155,6 +158,7 @@ function safeError(err){
   return String(err?.message||"Action failed").slice(0,250);
 }
 function activeTab(tab){
+  if(tab==="chat")++documentEpoch;
   const chat=tab==="chat";
   $("ai-chat-panel").hidden=!chat;$("ai-jobs-panel").hidden=chat;
   $("ai-tab-chat").setAttribute("aria-selected",String(chat));
@@ -178,6 +182,7 @@ function activeTab(tab){
 // Documents are a library first, not an automatic extraction form.
 // The existing server-owned jobs remain the source of truth.
 function setDocumentView(view){
+  ++documentEpoch;
   documentView=view;
   $("ai-document-library").hidden=view!=="library";
   $("ai-extraction-panel").hidden=view!=="new";
@@ -442,7 +447,7 @@ function drawJobs(){
       const label=({attention:"Needs action",ready_review:"Ready for review",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Accepted",budget_exhausted:"Paused",failed:"Failed",completed:"Completed",succeeded:"Completed"})[job.state]||String(job.state||"Queued");
       const state=node("span",label,"document-state");
       b.append(text,state,icon("chevron",true));
-      b.onclick=()=>void selectJob(job.jobId);target.append(b);
+      b.onclick=()=>void selectJob(job.jobId,job);target.append(b);
     }
     if(!visible.length)target.append(node("p",search?"No matching documents.":jobsLoaded?"No saved extraction jobs yet.":jobsLoading?"Loading saved documents…":"Open Documents to load saved jobs.","ai-muted"));
   }
@@ -670,13 +675,38 @@ function makeBatchPngViewer(jobId,pageNumber){
   });
 }
 
+function documentPlaceholder(id,summary,caption){
+  const card=node("section","","ai-status");
+  card.append(node("h2",summary?.fileName||"Document"),node("p","Last known status: "+(summary?.state||"Not loaded"),"ai-muted"));
+  if(Number.isInteger(summary?.pageCount)){
+    const done=Number(summary.completed)||0;
+    const progress=node("progress");progress.max=Math.max(1,summary.pageCount);progress.value=done;progress.style.width="100%";
+    card.append(node("p",done+" of "+summary.pageCount+" pages completed"),progress);
+    if(Number.isFinite(summary.totalUsd))card.append(node("p","Reserved maximum $"+Number(summary.reservedUsd||0).toFixed(2)+" of $"+summary.totalUsd.toFixed(2),"ai-muted"));
+  }else if(summary?.pageNumber)card.append(node("p","Page "+summary.pageNumber));
+  if(summary?.error)card.append(node("p",String(summary.error),"ai-error"));
+  const line=node("p",caption,"ai-muted");line.setAttribute("role","status");card.append(line);
+  return card;
+}
+function detailFailure(id,epoch,error,retry){
+  if(!isCurrentDocument(id,epoch))return;
+  const target=$("ai-job-result");target.querySelector("[data-detail-feedback]")?.remove();
+  const notice=node("div","","ai-status");notice.dataset.detailFeedback="";notice.append(node("p",String(error),"ai-error"));
+  const button=node("button","Retry status","ai-secondary");button.type="button";button.onclick=retry;notice.append(button);target.append(notice);
+}
 async function openBatchPage(jobId,pageNumber){
   selectedJob=jobId;activeTab("jobs");setDocumentView("detail");drawJobs();
   const target=$("ai-job-result");
-  target.replaceChildren(node("p","Loading validated page and saved review…","ai-muted"));
+  const epoch=documentEpoch;
+  const summary=detailSnapshots.get(jobId)||jobs.find(x=>x.jobId===jobId);
+  const pageInfo=summary?.pages?.find(p=>p.number===pageNumber);
+  const placeholder=documentPlaceholder(jobId,summary,"Loading saved review for page "+pageNumber+"…");
+  if(pageInfo)placeholder.append(node("p",(pageInfo.questionCount||0)+" questions · "+(pageInfo.figureCount||0)+" figures"));
+  const backPreview=node("button","Back to document","ai-secondary");backPreview.onclick=()=>void selectJob(jobId);placeholder.prepend(backPreview);
+  target.replaceChildren(placeholder);
   try{
     const result=await readMimoBatchPage(jobId,pageNumber);
-    if(selectedJob!==jobId)return;
+    if(!isCurrentDocument(jobId,epoch))return;
     const back=node("button","Back to full-document progress","ai-secondary");
     back.type="button";back.onclick=()=>void selectJob(jobId);
     const page=result.page;
@@ -697,11 +727,12 @@ async function openBatchPage(jobId,pageNumber){
       void viewer.load();
     }
     const verified=await verifySource(originalSources.get(jobId),page);
+    if(!isCurrentDocument(jobId,epoch))return;
     review=result.review||buildTeacherReview(page);
     reviewUI(target,{jobId,page},verified,{
       batchJobId:jobId,reviewVersion:result.reviewVersion,
     });
-  }catch(e){status(safeError(e),true);}
+  }catch(e){detailFailure(jobId,epoch,safeError(e),()=>void openBatchPage(jobId,pageNumber));}
 }
 function documentTaskLabel(page,jobState){
   const error=String(page.error||"");
@@ -724,18 +755,24 @@ function documentTaskLabel(page,jobState){
   if(page.state==="claiming")return "Dispatching";
   return String(page.state||"Unknown");
 }
-async function selectBatch(id){
-  const target=$("ai-job-result");
-  target.replaceChildren(node("p","Loading durable document status…","ai-muted"));
+async function selectBatch(id,summary){
+  const epoch=++documentEpoch,target=$("ai-job-result");
+  const snapshot=detailSnapshots.get(id);
+  if(snapshot?.pages){renderBatch(id,snapshot,{stale:true});}
+  else target.replaceChildren(documentPlaceholder(id,summary||jobs.find(x=>x.jobId===id),"Refreshing detailed page status…"));
   try{
     const job=await readMimoBatch(id);
-    if(selectedJob!==id)return;
+    if(!isCurrentDocument(id,epoch))return;
+    detailSnapshots.set(id,job);
     // Keep the sidebar and selected detail in agreement after every refresh.
     // The list request may be older than this durable status read.
     const index=jobs.findIndex(item=>item.jobId===id);
-    if(index>=0){jobs[index]={...jobs[index],state:job.state,
-      updatedAt:job.updatedAt||jobs[index].updatedAt};
-      drawJobs();}
+    if(index>=0){const {pages,...metadata}=job;jobs[index]={...jobs[index],...metadata};drawJobs();}
+    renderBatch(id,job);
+  }catch(e){detailFailure(id,epoch,safeError(e),()=>void selectBatch(id));}
+}
+function renderBatch(id,job,{stale=false}={}){
+    const epoch=documentEpoch,target=$("ai-job-result");
     const card=node("div","","ai-status");
     const confirmedFailures=(job.pages||[]).filter(p=>p.state==="attention"&&
       /^MIMO_RUN_(FAILED|CANCELLED|DISPATCH_FAILED)$/.test(String(p.error||""))).length;
@@ -745,6 +782,7 @@ async function selectBatch(id){
       :"Needs action · "+uncertain+" uncertain page"+(uncertain===1?"":"s"))
       :job.state;
     card.append(node("h2",job.fileName+" · "+heading));
+    if(stale)card.append(node("p","Showing last loaded status · refreshing…","ai-muted"));
     const count=node("p",job.completed+" of "+job.pageCount+
       " pages completed · reserved maximum $"+Number(job.reservedUsd||0).toFixed(2)+
       " of $"+Number(job.totalUsd||0).toFixed(2));
@@ -762,10 +800,10 @@ async function selectBatch(id){
     if(job.error)card.append(node("p",job.error,"ai-error"));
     const refresh=node("button","Refresh document status","ai-secondary");
     refresh.type="button";
-    refresh.onclick=()=>void selectBatch(id);
+    refresh.disabled=stale;refresh.onclick=()=>void selectBatch(id);
     card.append(refresh);
     const checked=(job.pages||[]).filter(p=>p.state==="attention"&&p.runId);
-    if(checked.length){
+    if(checked.length&&!stale){
       const reconcile=node("button","Check existing run IDs (no new AI jobs)","ai-secondary");
       reconcile.type="button";
       reconcile.onclick=async()=>{
@@ -773,7 +811,7 @@ async function selectBatch(id){
         reconcile.textContent="Checking existing Mimo runs…";
         try{
           const response=await reconcileMimoBatch(id);
-          if(selectedJob!==id)return;
+          if(!isCurrentDocument(id,epoch))return;
           status("Checked "+response.checkedExistingRuns+
             " existing run"+(response.checkedExistingRuns===1?"":"s")+
             ". No extraction was resubmitted.");
@@ -820,7 +858,7 @@ async function selectBatch(id){
     }
     card.append(list);
     target.replaceChildren(card);
-    if(job.state==="ready_review"){
+    if(job.state==="ready_review"&&!stale){
       const pages=job.pages||[];
       // Keep older deployed APIs compatible; their prepared endpoint still validates every review.
       if(pages.length===job.pageCount&&pages.every(p=>typeof p.reviewSaved==="boolean")){
@@ -838,7 +876,7 @@ async function selectBatch(id){
         button.disabled=true;
         try{
           const prepared=await readMimoBatchPrepared(id);
-          if(id!==selectedJob)return;
+          if(!isCurrentDocument(id,epoch))return;
           if(job.target==="quiz"){showQuizDraftArtifact(target,prepared,{title:prepared.title,sourceJobId:id});button.disabled=false;return;}
           const saved=await importApprovedExtraction(prepared,{
             sourceJobId:id,title:prepared.title,target:job.target,
@@ -852,23 +890,28 @@ async function selectBatch(id){
       };
       target.append(button);
     }
-  }catch(e){status(safeError(e),true);}
 }
-async function selectJob(id){
+async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
   selectedJob=id;drawJobs();activeTab("jobs");setDocumentView("detail");
-  if(jobs.find(x=>x.jobId===id)?.kind==="batch"){
-    await selectBatch(id);return;
+  if(summary?.kind==="batch"){
+    await selectBatch(id,summary);return;
   }
-  const target=$("ai-job-result");target.replaceChildren(node("p","Fetching actual job status…","ai-muted"));
+  const epoch=documentEpoch,target=$("ai-job-result");
+  const known=detailSnapshots.get(id);
+  const placeholder=documentPlaceholder(id,{...summary,...known},"Refreshing saved extraction status…");
+  if(known)placeholder.append(drawStages(known));
+  target.replaceChildren(placeholder);
   try{
     const result=await readMimoExtraction(id);
-    if(id!==selectedJob)return;
+    if(!isCurrentDocument(id,epoch))return;
+    const {page,...metadata}=result;detailSnapshots.set(id,metadata);
     result.jobId=id;
     const index=jobs.findIndex(item=>item.jobId===id);
     if(index>=0){jobs[index]={...jobs[index],state:result.state};drawJobs();}
     target.replaceChildren(drawStages(result));
     if(result.state==="completed"&&result.page){
       const verified=await verifySource(originalSources.get(id),result.page);
+      if(!isCurrentDocument(id,epoch))return;
       if(!review||review.source?.document_id!==result.page.source.document_id)
         review=buildTeacherReview(result.page);
       if(result.hasReconstruction){
@@ -914,7 +957,7 @@ async function selectJob(id){
       const refresh=node("button","Refresh run status","ai-secondary");
       refresh.type="button";refresh.onclick=()=>void selectJob(id);target.append(refresh);
     }
-  }catch(e){status(extractionError(e),true);}
+  }catch(e){detailFailure(id,epoch,extractionError(e),()=>void selectJob(id));}
 }
 function updatePdfBudgetSummary(){
   const perPage=Number($("ai-job-budget").value);
