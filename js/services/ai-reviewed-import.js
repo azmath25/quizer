@@ -27,6 +27,8 @@ export async function importApprovedExtraction(prepared,{
   if(!/^[a-f0-9]{64}$/.test(sourceJobId||""))throw Error("Invalid source job.");
   const checkActor=()=>{if(getSession().epoch!==actor.epoch||getSession().user?.uid!==actor.user.uid)throw Error("Account changed; reopen the review.");};
   const records=buildApprovedImportRecords(prepared,{title,target,visibility});
+  const provisional=prepared.schema==="quizer.private_extraction_draft.v1";
+  const description=provisional?"AI-generated private draft — check questions and answers before publishing.":"Imported from teacher-reviewed Mimo extraction";
   if(typeof prepared.latex!=="string"||!prepared.latex.trim())
     throw Error("Missing verified LaTeX source.");
   const fingerprint=await sourceDigest(prepared.latex);
@@ -84,7 +86,7 @@ export async function importApprovedExtraction(prepared,{
       checkActor();await api("stageImportBatch",{jobId:recovery.jobId,batchIndex:i,records:group},requestId);
       onProgress("Accepted input "+(i+1)+" of "+batches.length);
     }
-    const finish={jobId:recovery.jobId,title,description:"Imported from teacher-reviewed Mimo extraction",
+    const finish={jobId:recovery.jobId,title,description,
       settings:DEFAULT_SETTINGS,order:records.map(x=>x.importItemKey)};
     const sealId="aireview_seal_"+(await sourceDigest(JSON.stringify(finish))).slice(0,40);
     checkActor();await api("sealImportJob",finish,sealId);
@@ -106,7 +108,7 @@ export async function importApprovedExtraction(prepared,{
       missingImportRecords(records,confirmed.processedKeys).length)
     throw Error("Import incomplete; reopen this job and resume.");
   const result=await api("finishImportJob",{
-    jobId:recovery.jobId,title,description:"Imported from teacher-reviewed Mimo extraction",
+    jobId:recovery.jobId,title,description,
     settings:DEFAULT_SETTINGS,order:records.map(x=>x.importItemKey),
   });
   // Keep the job receipt to reopen it idempotently on this device.

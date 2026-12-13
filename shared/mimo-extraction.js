@@ -361,3 +361,30 @@ export function prepareReviewedExtractionImport(session, {title = "Reviewed math
     automatically_saved: false, published: false,
   };
 }
+
+
+/** Convert valid extraction into a PRIVATE editable draft, without claiming human review. */
+export function preparePrivateExtractionDraft(pages,{title="Imported mathematics quiz"}={}){
+  if(!Array.isArray(pages)||!pages.length||!/^[\p{L}\p{N} ._-]{1,120}$/u.test(title))fail("Invalid quiz draft");
+  const items=[];
+  for(const entry of pages){
+    const page=validateExtractedPage({schema:entry.page.schema,quality_status:entry.page.quality_status,questions:entry.page.questions},entry.page.source);
+    if(page.quality_status==="fail")fail("Page "+page.source.page_number+" requires retry");
+    for(let i=0;i<page.questions.length;i++){
+      const original=page.questions[i], patch=entry.edits?.[i]||{};
+      const question=confirmedChanges(original,patch.edits||{});
+      const candidate=toCandidate(question,patch.figure_assets||{},question.question_type!=="multiple_choice"&&question.answer===null);
+      items.push({draft_id:"page"+page.source.page_number+"_item"+(i+1),printed_number:original.printed_number,content:candidate.content,grading:candidate.grading,tex:toTex(question,candidate)});
+    }
+  }
+  if(!items.length||items.length>100)fail("A quiz must contain 1–100 questions");
+  const latex="\\quiztitle{"+title+"}\n"+items.map(x=>x.tex).join("\n\n")+"\n";
+  const parsed=parseLatex(latex,{filename:"draft.tex"});
+  if(parsed.quiz.questions.length!==items.length)fail("Quiz parser changed the question count");
+  for(let i=0;i<items.length;i++){
+    const q=parsed.quiz.questions[i],c=items[i].content,g=items[i].grading;
+    if(q.prompt!==protectLatex(c.statementLatex)||q.type!==c.type||q.answerMode!==c.answerMode||
+      (c.type==="choice"?(q.answer!==g.correctOptionId||q.options.length!==c.options.length||q.options.some((o,k)=>o.text!==protectLatex(c.options[k].textLatex))):JSON.stringify(q.answers)!==JSON.stringify(g.acceptedAnswers.map(protectLatex))))fail("Quiz parser changed question "+(i+1));
+  }
+  return {schema:"quizer.private_extraction_draft.v1",title,items,latex,published:false};
+}

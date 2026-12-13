@@ -221,8 +221,7 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
               <div class="ai-doc-actions">
                 <button class="mini-btn" id="ai-view-jobs" type="button" hidden>All documents</button>
                 <button class="mini-btn" id="ai-library-refresh" type="button">Refresh</button>
-                <button class="mini-btn" id="ai-open-compiler" type="button">TikZ / PDF</button>
-                <button class="ai-primary" id="ai-new-extraction" type="button">+ New extraction</button>
+                <button class="ai-primary" id="ai-new-extraction" type="button">+ Create quiz</button>
               </div>
               <button class="mini-btn" id="ai-return-chat" type="button" hidden>Back to chat</button>
             </header>
@@ -235,24 +234,12 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
                 <label class="ai-file-field">PDF or image (up to 8 MiB)
                   <input id="ai-job-file" type="file" required accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
                 </label>
-                <label class="ai-target-field">Send extracted questions to
-                  <select id="ai-job-target"><option value="quiz">Private quiz draft</option><option value="bank">Problem Bank</option></select>
-                </label>
+                
                 <section id="ai-local-source-preview" class="axiom-local-preview" aria-label="Local source inspection" hidden></section>
-                <details class="ai-advanced-settings">
-                  <summary>Page range <span>Optional</span></summary>
-                  <div class="ai-advanced-grid">
-                    <label>First PDF page
-                      <input id="ai-job-page" type="number" min="1" max="100" value="1">
-                    </label>
-                    <label>Last PDF page (blank = entire PDF)
-                      <input id="ai-job-last-page" type="number" min="1" max="100" placeholder="Entire PDF">
-                    </label>
-                  </div>
-                </details>
-                <p class="ai-default-cost-note">AI spending and provider limits are managed in Mimo.</p>
+                
+                <p class="ai-default-cost-note">A private quiz is prepared automatically. Check and publish it when ready.</p>
                 <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> I authorize sending this source to Mimo for processing.</label>
-                <button id="ai-start-job" class="ai-primary" type="submit">Start extraction</button>
+                <button id="ai-start-job" class="ai-primary" type="submit">Create quiz</button>
               </form>
             </section>
             <div id="ai-job-result" class="ai-job-view" aria-live="polite" hidden></div>

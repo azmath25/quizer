@@ -1,4 +1,4 @@
-import {openAdminCompiler} from "../components/admin-compiler.js";
+import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
 import {initFirebase,getSession,watchSession} from "../firebase-client.js";
 import {loginURL} from "../core/navigation.js";
 import {mountShell} from "../components/shell.js";
@@ -182,8 +182,8 @@ function setDocumentView(view){
   $("ai-view-jobs").hidden=view==="library";
   $("ai-library-refresh").hidden=view!=="library";
   $("ai-new-extraction").hidden=view==="new";
-  $("ai-doc-title").textContent=view==="new"?"New extraction":view==="detail"?"Document details":"Documents";
-  $("ai-doc-description").textContent=view==="new"?"Inspect the source and confirm the limits before starting.":view==="detail"?"Saved extraction progress and results.":"Open a saved document or start a new extraction.";
+  $("ai-doc-title").textContent=view==="new"?"Create quiz from PDF":view==="detail"?"Your quiz":"Documents";
+  $("ai-doc-description").textContent=view==="new"?"Upload a PDF or image. Quizer will prepare a private quiz.":view==="detail"?"Your saved document and quiz progress.":"Open a saved document or create a quiz.";
   inspectorVisible=false;applyStudioLayout();
 }
 function openDocuments(){
@@ -418,6 +418,7 @@ async function chatSubmit(event){
     finally{busyChat=false;$("ai-send").disabled=false;}
     return;
   }
+  if(/^retry(?:\s+page\s+\d+)?$/i.test(prompt)&&selectedJob){await retryQuizCommand(selectedJob,prompt);$("ai-prompt").value="";return;}
   const modeContext=studioMode==="chat"?"":("Workspace: "+MODES[studioMode].name+". "+MODES[studioMode].desc);
   const confirmed=await sendText(prompt,[modeContext,imageContext].filter(Boolean).join("\n"));
   if(confirmed)imageContext="";
@@ -802,7 +803,139 @@ async function selectBatch(id,summary){
     renderBatch(id,job);
   }catch(e){detailFailure(id,epoch,safeError(e),()=>void selectBatch(id));}
 }
+
+let quizStatusTimer=null;
+const quizDraftFlights=new Map();
+const draftCache=new Map();
+document.addEventListener("session-cleared",()=>{draftCache.clear();clearTimeout(quizStatusTimer);});
+async function retryQuizCommand(id,message){
+  const match=/^retry(?:\s+page\s+(\d+))?$/i.exec(message.trim());
+  if(!match){status("Use retry or retry page 2.",true);return;}
+  if(busyJob){status("A request is already in progress.");return;}
+  busyJob=true;
+  try{
+    let job=await readMimoBatch(id);
+    if(job.pages.some(p=>p.state==="attention"&&p.runId)){
+      await reconcileMimoBatch(id);job=await readMimoBatch(id);
+    }
+    const pages=job.pages.filter(p=>p.state==="attention"&&p.runId&&
+      ["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION"].includes(p.error)&&
+      (p.attempt||1)<3&&(!match[1]||p.number===Number(match[1])));
+    if(!pages.length){status("No confirmed failed page eligible for retry. Existing results are preserved.");return;}
+    for(const p of pages)await retryMimoBatchPage(id,p.number,p.attempt||1);
+    status("Retry requested for "+pages.length+" failed page(s). Completed pages are unchanged.");
+    if(selectedJob===id&&documentView==="detail"&&app.classList.contains("documents-mode"))await selectBatch(id);
+  }catch(e){status(extractionError(e),true);}
+  finally{busyJob=false;}
+}
+function renderSimpleQuizJob(id,job,stale){
+  clearTimeout(quizStatusTimer);
+  const target=$("ai-job-result"),epoch=documentEpoch;
+  const card=node("section","","ai-card");
+  card.append(node("h2",job.fileName||"Your quiz"));
+  const ready=job.state==="ready_review";
+  card.append(node("p",ready?"Your questions are ready. Open the private draft, check it and publish.":job.state==="attention"?"Some pages need another attempt.":job.state==="budget_exhausted"?"Processing paused by spending limits.":job.state==="failed"?"Document could not be processed.":"Preparing your quiz…","ai-muted"));
+  const progress=node("progress");progress.max=Math.max(1,job.pageCount||1);progress.value=job.completed||0;card.append(progress,node("p",(job.completed||0)+" of "+(job.pageCount||0)+" pages"));
+  if(stale){target.replaceChildren(card);return;}
+  if(ready){
+    const open=node("button","Open quiz","ai-primary");open.type="button";
+    open.onclick=()=>void openSimpleDraft(id,job,epoch,open);card.append(open);
+  }else if(job.state==="attention"){
+    const failed=job.pages.filter(p=>p.state==="attention");
+    card.append(node("p","Affected pages: "+failed.map(p=>p.number).join(", "),"ai-muted"));
+    const form=node("form","","ai-buttons");const input=node("input");input.placeholder="retry or retry page 2";input.setAttribute("aria-label","Message about this quiz");const send=node("button","Send","ai-primary");send.type="submit";
+    form.append(input,send);form.onsubmit=async e=>{e.preventDefault();send.disabled=true;try{await retryQuizCommand(id,input.value);}finally{send.disabled=false;}};card.append(form);
+  }
+  const refresh=node("button","Refresh","ai-secondary");refresh.onclick=()=>void selectBatch(id);card.append(refresh);
+  target.replaceChildren(card);
+  if(!ready&&["accepted","running","queued","submitted"].includes(job.state))
+    quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden)void selectBatch(id);},8000);
+}
+async function openSimpleDraft(id,job,epoch,button){
+  if(quizDraftFlights.has(id))return;
+  const target=$("ai-job-result");
+  button.disabled=true;
+  const task=(async()=>{
+    const title=(job.fileName||"Imported mathematics quiz").replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N} ._-]/gu," ").trim().slice(0,120)||"Imported mathematics quiz";
+    let data=draftCache.get(id);
+    if(!data){
+      const results=[];
+      const pages=job.pages.filter(p=>p.questionCount>0);
+      for(let i=0;i<pages.length;i+=4){
+        results.push(...await Promise.all(pages.slice(i,i+4).map(p=>readMimoBatchPage(id,p.number))));
+        if(!isCurrentDocument(id,epoch))return;
+      }
+      data=results.map(r=>({page:r.page,edits:r.page.questions.map(()=>({edits:{},figure_assets:{}}))}));
+      for(let i=0;i<results.length;i++){
+        const r=results[i],entry=data[i];
+        const figures=r.page.questions.map((q,k)=>({q,k})).filter(x=>x.q.has_figure);
+        // A legacy page PNG can only safely map to a single question and single alias.
+        if(!r.hasReconstruction||figures.length!==1)continue;
+        const {q,k}=figures[0];
+        const aliases=[...new Set([...q.statement_latex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim()))];
+        if(aliases.length>1)continue;
+        try{
+          const blob=decodeMimoPng(await readMimoBatchImage(id,r.page.source.page_number));
+          if(!isCurrentDocument(id,epoch))return;
+          const alias=aliases[0]||"figure.png";
+          const asset=await uploadAsset(new File([blob],"page-"+r.page.source.page_number+".png",{type:"image/png"}),()=>{},"image");
+          entry.edits[k]={edits:{statement_latex:q.statement_latex+(aliases.length?"":"\n\\includegraphics{"+alias+"}"),figure_description:q.figure_description||"Reconstructed diagram from source page"},figure_assets:{[alias]:asset}};
+        }catch(e){status("A diagram needs your attention: "+safeError(e),true);}
+      }
+      if(!isCurrentDocument(id,epoch))return;
+      draftCache.set(id,data);
+    }
+    const save=async()=>{
+      const prepared=preparePrivateExtractionDraft(data,{title});
+      const result=await importApprovedExtraction(prepared,{title,sourceJobId:id,target:"quiz",onProgress:m=>status(m)});
+      if(!isCurrentDocument(id,epoch))return;
+      if(result.quizId){location.assign("upload.html?id="+encodeURIComponent(result.quizId));return;}
+      if(result.background){announceJob(result.jobId,"Preparing quiz");target.replaceChildren(node("h2","Quiz draft is being saved"),node("p","You can leave this page. Your quiz will appear in My activity / Jobs."));const link=node("a","Open Jobs","ai-primary");link.href="activity.html#jobs";target.append(link);return;}
+      throw Error("Draft receipt unavailable.");
+    };
+    try{preparePrivateExtractionDraft(data,{title});}
+    catch(e){
+      const form=node("section","","ai-card");
+      form.append(node("h2","Check questions before opening quiz"),node("p",safeError(e),"ai-muted"));
+      for(const entry of data)for(let k=0;k<entry.page.questions.length;k++){
+        const q=entry.page.questions[k],p=entry.edits[k];
+        const card=node("div","","ai-review-card");card.append(node("h3","Question "+q.printed_number+" · page "+entry.page.source.page_number));
+        const statement=field(card,"Question",p.edits.statement_latex??q.statement_latex);
+        statement.oninput=()=>{p.edits.statement_latex=statement.value;};
+        const options=q.options.map((o,j)=>{const input=field(card,o.label,p.edits.options?.[j]?.latex??o.latex,"input");input.oninput=()=>{p.edits.options=q.options.map((item,n)=>({label:item.label,latex:options[n].value}));};return input;});
+        const answer=field(card,"Answer",p.edits.answer??q.answer??"","input");answer.oninput=()=>{p.edits.answer=answer.value.trim()||null;};
+        if(q.has_figure){
+          const figure=node("input");figure.type="file";figure.accept="image/png,image/jpeg";figure.multiple=true;
+          const label=node("label","Attach missing diagrams (in question order)");label.append(figure);card.append(label);
+          figure.onchange=async()=>{
+            const files=[...figure.files];if(!files.length)return;
+            const aliases=[...new Set([...statement.value.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim()))];
+            const remaining=aliases.filter(a=>!p.figure_assets[a]);
+            if(remaining.length&&files.length!==remaining.length){status("Select "+remaining.length+" missing diagram(s).",true);return;}
+            try{
+              for(let j=0;j<files.length;j++){
+                const alias=remaining[j]||(!remaining.length&&files.length===1&&aliases.length===1?aliases[0]:"diagram-"+(aliases.length+j+1)+".png");
+                const asset=await uploadAsset(files[j],()=>{},"image");if(!isCurrentDocument(id,epoch))return;
+                p.figure_assets[alias]=asset;if(!aliases.includes(alias))statement.value+="\n\\includegraphics{"+alias+"}";
+              }
+              p.edits.figure_description=q.figure_description||"Diagram supplied by teacher";
+              p.edits.statement_latex=statement.value;status("Diagram attached.");
+            }catch(err){status(safeError(err),true);}
+          };
+        }
+        form.append(card);
+      }
+      const finish=node("button","Open quiz","ai-primary");finish.onclick=async()=>{finish.disabled=true;try{await save();}catch(err){status(safeError(err),true);finish.disabled=false;}};form.append(finish);target.replaceChildren(form);return;
+    }
+    await save();
+  })();
+  quizDraftFlights.set(id,task);
+  try{await task;}catch(e){status(safeError(e),true);}
+  finally{quizDraftFlights.delete(id);button.disabled=false;}
+}
+
 function renderBatch(id,job,{stale=false}={}){
+    if(job.target==="quiz"){renderSimpleQuizJob(id,job,stale);return;}
     const epoch=documentEpoch,target=$("ai-job-result");
     const card=node("div","","ai-status");
     const confirmedFailures=(job.pages||[]).filter(p=>p.state==="attention"&&
@@ -1023,13 +1156,12 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
 }
 async function newJob(event){
   event.preventDefault();if(busyJob)return;
-  const file=sourcePreview?.getFile()??null,page=Number($("ai-job-page").value);
-  const lastPage=$("ai-job-last-page").value?Number($("ai-job-last-page").value):0;
+  const file=sourcePreview?.getFile()??null,page=1,lastPage=0;
   if(!file){status("Select and inspect a valid PDF or image (8 MiB maximum).",true);return;}
   busyJob=true;$("ai-start-job").disabled=true;
   try{
     const job=await submitMimoBatch(file,{
-      target:$("ai-job-target").value,pageStart:page,pageEnd:lastPage,
+      target:"quiz",pageStart:page,pageEnd:lastPage,
     });
     originalSources.set(job.jobId,file);
     if(!jobs.some(item=>item.jobId===job.jobId))jobs.unshift({...job,kind:"batch",fileName:file.name,createdAt:new Date().toISOString()});
@@ -1047,7 +1179,6 @@ const STUDIO_COMMANDS=[
   {name:"Solve mathematics",hint:"Step-by-step mathematics",icon:"math",run:()=>{studioMode="solver";newThread();$("ai-prompt").focus();}},
   {name:"Review and audit",hint:"Check mathematics and wording",icon:"review",run:()=>{studioMode="review";newThread();$("ai-prompt").focus();}},
   {name:"Extract PDF or image",hint:"Start a private background job",icon:"doc",run:openNewExtraction},
-  {name:"TikZ / PDF compiler",hint:"Administrator: compile independent sources",icon:"doc",run:()=>{try{openAdminCompiler();}catch(e){status(e.message,true);}}},
   {name:"Saved Mimo jobs",hint:"Open the live workbench",icon:"clock",run:openDocuments},
   {name:"Refresh saved chats",hint:"Read your Neon history",icon:"retry",run:()=>void loadThreads()},
   {name:"Import TXT / TeX",hint:"Add a local source to your draft without sending",icon:"doc",run:()=> $("ai-chat-text-file").click()},
@@ -1231,7 +1362,7 @@ async function boot(){
     listen("ai-chat-search","input",drawThreads);
     listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();});
     listen("ai-tab-jobs","click",openDocuments);
-    listen("ai-open-compiler","click",()=>{try{openAdminCompiler();}catch(e){status(e.message,true);}});
+
     listen("ai-new-extraction","click",openNewExtraction);
     listen("ai-view-jobs","click",openDocuments);
     listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));

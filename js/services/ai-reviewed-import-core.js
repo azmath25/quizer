@@ -7,12 +7,15 @@ export function buildApprovedImportRecords(prepared,{
   if(!prepared||!Array.isArray(prepared.items)||!prepared.items.length||
       prepared.items.length>500||!["quiz","bank"].includes(target))
     throw new Error("Invalid reviewed import");
+  const provisional=prepared.schema==="quizer.private_extraction_draft.v1";
+  if(provisional&&(target!=="quiz"||visibility!=="private"||prepared.items.length>100))throw Error("AI drafts must stay private until edited and published.");
   const seen=new Set();
   return prepared.items.map((item,i)=>{
-    if(typeof item.review_id!=="string"||!/^page\d+_item\d+$/.test(item.review_id)||
-        seen.has(item.review_id)||!item.reviewed_by||!item.reviewed_at)
-      throw new Error("Missing unique reviewed-question approval");
-    seen.add(item.review_id);
+    const itemId=provisional?item.draft_id:item.review_id;
+    if(typeof itemId!=="string"||!/^page\d+_item\d+$/.test(itemId)||seen.has(itemId)||
+      (!provisional&&(!item.reviewed_by||!item.reviewed_at)))
+      throw new Error("Missing unique question identifier");
+    seen.add(itemId);
     // Reviewed exports carry the immutable grading schema version. The
     // problem-creation contract accepts ONLY grading fields; it independently
     // attaches gradingVersion=1 during normalization. Never send that
@@ -30,7 +33,7 @@ export function buildApprovedImportRecords(prepared,{
       bankVisibility:target==="bank"?visibility:"private",
     });
     return {
-      importItemKey:"problem_"+i,originalQuestionId:item.review_id,
+      importItemKey:"problem_"+i,originalQuestionId:itemId,
       content:normalized.content,
       grading:((({gradingVersion,...fields})=>fields)(normalized.grading)),
       metadata,points:normalized.content.defaultPoints,

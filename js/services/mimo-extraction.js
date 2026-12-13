@@ -72,9 +72,15 @@ export async function submitMimoBatch(file,{
       /\.jpe?g$/i.test(file.name)?"image/jpeg":null;
   if(!type)throw Error("Mimo supports PDF, PNG and JPEG only.");
   const before=getSession();ensureTeacher(before);
-  const base64=encode(new Uint8Array(await file.arrayBuffer()));
+  const bytes=new Uint8Array(await file.arrayBuffer());
+  const base64=encode(bytes);
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  const key=new TextEncoder().encode(JSON.stringify([Array.from(digest),target,pageStart,pageEnd]));
+  const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",key));
+  hash[6]=(hash[6]&15)|64;hash[8]=(hash[8]&63)|128;
+  const hex=Array.from(hash.slice(0,16),v=>v.toString(16).padStart(2,"0")).join("");
+  const requestId=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join("-");
   if(!sameUser(before))throw Error("Session changed before upload.");
-  const requestId=crypto.randomUUID();
   try{
     return {...await invoke("mimoBatchStart",{
       requestId,fileName:file.name.slice(0,120),contentType:type,base64,
