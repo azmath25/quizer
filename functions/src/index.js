@@ -205,6 +205,10 @@ export const mimoExtractStatus=onCall({
   region:REGION,memory:"256MiB",timeoutSeconds:120,maxInstances:2,
   enforceAppCheck:ENFORCE_APP_CHECK,secrets:extractionSecrets,
 },request=>extractionAction("status",request));
+export const mimoExtractRetry=onCall({
+  region:REGION,memory:"256MiB",timeoutSeconds:120,maxInstances:2,
+  enforceAppCheck:ENFORCE_APP_CHECK,secrets:extractionSecrets,
+},request=>extractionAction("retry",request));
 export const mimoExtractImage=onCall({
   region:REGION,memory:"256MiB",timeoutSeconds:120,maxInstances:2,
   enforceAppCheck:ENFORCE_APP_CHECK,secrets:extractionSecrets,

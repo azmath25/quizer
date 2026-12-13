@@ -12,9 +12,7 @@ export const EXTRACTION_WORKFLOW = Object.freeze({
   origin: "https://mimo-execution-993130348924.europe-west1.run.app",
   id: "c_mw5e6wmr_wma1bg",
   version: 1,
-  costLimitUsd: 0.15, // bounded default for one page including conditional TikZ
   maxFileBytes: 8 * 1024 * 1024,
-  maxPerRunUsd: 0.5, // explicit higher budget must come from teacher and be bounded
   perMinute: 2,
   perUtcDay: 20,
 });
@@ -226,6 +224,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
           page_number:file.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
         :{kind:"mimo_image_artifact",artifact_id:artifact.id,
           text:"Extract the actual visible image; do not invent questions."};
+      await jobRef.update({source});
       const run=await mimo.start(input,uid,file.requestId);
       await jobRef.update({state:"submitted",runId:run.id,source,error:null});
       return {jobId,state:"submitted",runId:run.id};
@@ -290,7 +289,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       // A worker/callable can terminate after the atomic reservation, before saving
       // a Mimo run ID. Do not leave the teacher staring at "accepted" forever.
       const stale=job.state==="accepted" &&
-        Date.now()-Date.parse(job.createdAt)>3*60*1000;
+        Date.now()-Date.parse(job.retryStartedAt||job.createdAt)>3*60*1000;
       return {state:stale?"attention":job.state,
         error:stale?"MIMO_OUTCOME_UNKNOWN":job.error||null,jobId:data.jobId};
     }
@@ -306,15 +305,44 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     let page,recoveredFromCheckpoint,verificationUnusable;
     try { ({page,recoveredFromCheckpoint,verificationUnusable}=
       completedPageForReview(run,job.source)); }
-    catch { fail("MIMO_INVALID_EXTRACTION"); }
+    catch { return {jobId:data.jobId,state:"failed",runId:job.runId,stages:stageRows,error:"MIMO_INVALID_EXTRACTION"}; }
     const decision=run.output?.exports?.diagram_decision_json;
-    await ref.update({state:"completed"});
+    await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.runId===job.runId)tx.update(ref,{state:"completed"});});
     return {jobId:data.jobId,state:"completed",runId:job.runId,stages:stageRows,
       page,recoveredFromCheckpoint,verificationUnusable,
       imageAssetId:job.imageAssetId??null,
       diagramDecision:typeof decision==="string"?decision.slice(0,25000):null,
       hasReconstruction:stageRows.some(r=>r.id==="compile_png"&&r.status==="completed") ||
         (!!run.output?.nodes?.compile_png && run.output.nodes.compile_png.status==="completed")};
+  }
+  async function retry({auth,data}){
+    if(!plain(data)||Object.keys(data).some(k=>!["jobId","expectedRunId"].includes(k))||!UUID.test(data.expectedRunId||""))fail("INVALID_FIELDS");
+    const {ref,job}=await owned(auth,data.jobId);
+    if(job.runId!==data.expectedRunId||!job.source?.source_artifact_id)fail("JOB_NOT_READY");
+    const mimo=createExtractionTransport(projectKey,fetchImpl),previous=await mimo.run(job.runId);
+    if(previous.status==="completed"){
+      let valid=false;
+      try{completedPageForReview(previous,job.source);valid=true;}catch{}
+      if(valid)fail("JOB_NOT_READY");
+    }else if(!["failed","cancelled"].includes(previous.status))fail("JOB_NOT_READY");
+    const requestId="retry_"+sha(data.jobId+":"+job.runId).slice(0,48),startedAt=new Date(now()).toISOString();
+    await db.runTransaction(async tx=>{
+      const row=(await tx.get(ref)).data();
+      if(!row||row.uid!==job.uid||row.runId!==job.runId)fail("JOB_NOT_READY");
+      tx.update(ref,{state:"accepted",runId:null,retryStartedAt:startedAt,retryRequestId:requestId,
+        priorRunIds:[...(row.priorRunIds||[]),job.runId].slice(-50),error:null,budgetAuthority:"mimo"});
+    });
+    const input=job.contentType==="application/pdf"
+      ?{kind:"mimo_pdf_artifact",artifact_id:job.source.source_artifact_id,mode:"vision_page",page_number:job.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
+      :{kind:"mimo_image_artifact",artifact_id:job.source.source_artifact_id,text:"Extract the actual visible image; do not invent questions."};
+    try{
+      const run=await mimo.start(input,job.uid,requestId);
+      await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.retryRequestId===requestId&&!row.runId)tx.update(ref,{state:"submitted",runId:run.id,error:null});});
+      return {jobId:data.jobId,state:"submitted",runId:run.id};
+    }catch(error){
+      await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.retryRequestId===requestId&&!row.runId)tx.update(ref,{state:"attention",error:"MIMO_OUTCOME_UNKNOWN"});});
+      throw error;
+    }
   }
   async function image({auth,data}) {
     const {job}=await owned(auth,data?.jobId);
@@ -324,5 +352,5 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       fail("MIMO_INVALID_RESPONSE");
     return {contentType:"image/png",base64:bytes.toString("base64")};
   }
-  return Object.freeze({start,status,image,list});
+  return Object.freeze({start,status,image,list,retry});
 }

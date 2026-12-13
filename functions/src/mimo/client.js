@@ -19,7 +19,7 @@ export class MimoTransportError extends Error {
   }
 }
 
-function config({ origin, projectKey, workflowId, version, costLimitUsd }) {
+function config({ origin, projectKey, workflowId, version }) {
   let url;
   try { url = new URL(origin); } catch { throw new MimoTransportError('MIMO_NOT_CONFIGURED'); }
   if (url.protocol !== 'https:' || url.username || url.password || url.port ||
@@ -32,7 +32,7 @@ function config({ origin, projectKey, workflowId, version, costLimitUsd }) {
       (version != null && (!Number.isSafeInteger(version) || version <= 0))) {
     throw new MimoTransportError('MIMO_NOT_CONFIGURED');
   }
-  return { origin: url.origin, projectKey, workflowId, version, costLimitUsd };
+  return { origin: url.origin, projectKey, workflowId, version };
 }
 
 async function limitedJson(response) {
@@ -60,10 +60,10 @@ async function limitedJson(response) {
 }
 
 export function createMimoClient({
-  origin, projectKey, workflowId, version = null, costLimitUsd = 0.10,
+  origin, projectKey, workflowId, version = null,
   fetchImpl = globalThis.fetch, timeoutMs = 25000,
 } = {}) {
-  const cfg = config({ origin, projectKey, workflowId, version, costLimitUsd });
+  const cfg = config({ origin, projectKey, workflowId, version });
   if (typeof fetchImpl !== 'function' || !Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 110000)
     throw new MimoTransportError('MIMO_NOT_CONFIGURED');
 

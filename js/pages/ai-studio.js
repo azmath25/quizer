@@ -5,7 +5,7 @@ import {renderChatMarkdown,typesetChatMarkdown} from "../components/ai-chat-mark
 import {typeset} from "../components/math-content.js";
 import {sendTeacherChatMessage,teacherChatHistory,canUseMimoTeacherChat,
   mimoChatErrorMessage,mimoHistoryErrorMessage} from "../services/mimo-chat.js";
-import {submitMimoExtraction,readMimoExtraction,readMimoPng,listMimoExtractions,
+import {submitMimoExtraction,readMimoExtraction,retryMimoExtraction,readMimoPng,listMimoExtractions,
   submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,retryMimoBatchPage,resumeMimoBatchBudget,readMimoBatchPage,
   readMimoBatchImage,saveMimoBatchReview,readMimoBatchPrepared,
   buildTeacherReview,decideTeacherReview,exportTeacherReview,
@@ -953,7 +953,9 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
           status("This photo is attached to your next chat message. Mimo will use its verified image extraction, and the photo reference will remain in saved history.");
         };target.append(use);
       }
-    }else if(["running","submitted","accepted"].includes(result.state)){
+    }else if(result.state==="failed"&&result.runId){
+      const retry=node("button","Retry extraction","ai-primary");retry.type="button";retry.onclick=async()=>{if(!confirm("Retry this extraction using Mimo spending policy?"))return;retry.disabled=true;try{await retryMimoExtraction(id,result.runId);if(isCurrentDocument(id,epoch))await selectJob(id);}catch(e){if(isCurrentDocument(id,epoch))detailFailure(id,epoch,extractionError(e),()=>void selectJob(id));}};target.append(retry);
+    }else if(["running","submitted","accepted","attention"].includes(result.state)){
       const refresh=node("button","Refresh run status","ai-secondary");
       refresh.type="button";refresh.onclick=()=>void selectJob(id);target.append(refresh);
     }

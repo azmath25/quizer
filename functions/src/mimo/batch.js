@@ -389,7 +389,7 @@ export function createBatchService({
       const complete=changed.every(p=>p.state==="completed");
       // Budget exhaustion/attention stops NEW paid calls, but must not
       // conceal in-flight submissions or their independently saved results.
-      const nextState=hasAttention?"attention":complete?"ready_review":"running";
+      const nextState=complete?"ready_review":job.state==="budget_exhausted"?"budget_exhausted":hasAttention?"attention":"running";
       tx.update(ref,{pages:changed,state:nextState,
         needsAttentionPolling:nextState!=="running"&&changed.some(p=>p.state==="submitted"),
         updatedAt:time(),...jobPatch});
