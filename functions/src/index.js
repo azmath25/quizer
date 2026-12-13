@@ -1,4 +1,4 @@
-import {compileAdminDocument} from "./mimo/compiler-bridge.js";
+import {compileAdminDocument,compileQuizPdf} from "./mimo/compiler-bridge.js";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
@@ -346,3 +346,5 @@ export const mimoAiMemorySweep=onSchedule({
 });
 
 export const mimoCompileDocument=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,serviceAccount:"476816329871-compute@developer.gserviceaccount.com",enforceAppCheck:ENFORCE_APP_CHECK},request=>compileAdminDocument(db,request));
+
+export const mimoQuizPdf=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,serviceAccount:"476816329871-compute@developer.gserviceaccount.com",enforceAppCheck:ENFORCE_APP_CHECK},request=>compileQuizPdf(db,request));

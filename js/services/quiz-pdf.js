@@ -1,6 +1,6 @@
 import {api} from "./api.js";
 import {resolveImages} from "./assets.js";
-import {getSession} from "../firebase-client.js";
+import {getSession,getFirebaseServices} from "../firebase-client.js";
 import {problemPreview,typeset,clearMath} from "../components/math-content.js";
 
 // Only the authorized author API provides draft content. The browser print
@@ -13,17 +13,18 @@ export async function openQuizPdf(quizId){
   sheet.tabIndex=-1;sheet.setAttribute("aria-label","Quiz PDF preview");
   const controls=document.createElement("div");controls.className="quizer-print-controls";
   const close=document.createElement("button");close.className="button secondary";close.textContent="Close";
-  const print=document.createElement("button");print.className="button primary";print.textContent="Save PDF / Print";print.disabled=true;
+  const print=document.createElement("button");print.className="button primary";print.textContent="Download PDF";print.disabled=true;
+  const fallback=document.createElement("button");fallback.className="button secondary";fallback.textContent="Print / Save as PDF";fallback.hidden=true;
   const state=document.createElement("span");state.setAttribute("role","status");state.textContent="Loading saved quiz…";
   const content=document.createElement("article");content.className="quizer-print-content";
-  controls.append(close,state,print);sheet.append(controls,content);document.body.append(sheet);
+  controls.append(close,state,print,fallback);sheet.append(controls,content);document.body.append(sheet);
   const css=document.createElement("style");
   css.textContent=".quizer-print-dialog{position:fixed;inset:0;z-index:100000;overflow:auto;background:var(--surface,#fff);color:var(--text,#111)}.quizer-print-controls{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--border,#ddd);background:var(--surface,#fff)}.quizer-print-controls span{flex:1;min-width:120px}.quizer-print-content{max-width:820px;margin:24px auto;padding:24px;color:#111;background:#fff}.quizer-print-content .preview-question{break-inside:avoid;padding:14px 0;border:0;border-bottom:1px solid #ddd}.quizer-print-content img{max-width:100%;max-height:300px;object-fit:contain}.quizer-print-content .answer-key{display:none}@media(max-width:600px){.quizer-print-content{padding:12px;margin:0}.quizer-print-controls{padding:9px}}@media print{body>*:not(.quizer-print-dialog){display:none!important}html,body{height:auto!important;overflow:visible!important;background:white!important}.quizer-print-dialog{position:static!important;overflow:visible!important;height:auto!important;color:black!important;background:white!important}.quizer-print-controls{display:none!important}.quizer-print-content{margin:0!important;padding:0!important;max-width:none!important}.quizer-print-content .preview-question{break-inside:avoid;box-shadow:none!important}.quizer-print-content .problem-image{break-inside:avoid}@page{size:A4;margin:15mm}}";
   document.head.append(css);
   const dispose=()=>{clearMath(content);sheet.remove();css.remove();document.removeEventListener("session-cleared",dispose);};
   close.onclick=dispose;document.addEventListener("session-cleared",dispose,{once:true});
   const current=()=>sheet.isConnected&&getSession().epoch===epoch;
-  print.onclick=()=>{if(current())window.print();};
+  fallback.onclick=()=>{if(current())window.print();};
   sheet.focus();
   try{
     const {draft}=await api("getQuizDraft",{quizId});
@@ -52,6 +53,46 @@ export async function openQuizPdf(quizId){
     await Promise.all([typeset(content,{strict:true}),...images.map(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error("Diagram loading timed out.")),20000))]))]);
     if(!current())return;
     if(questions.querySelector(".missing-image"))throw Error("A diagram is not available. Repair the draft before exporting.");
-    state.textContent="Ready — choose Save as PDF in your browser.";print.disabled=false;
+    state.textContent="Ready";print.disabled=false;
+    let downloading=false;
+    print.onclick=async()=>{
+      if(!current()||downloading)return;
+      downloading=true;print.disabled=true;fallback.hidden=true;
+      try{
+        state.textContent="Preparing PDF…";
+        const imageNames={},encodedImages={};let bytes=0,index=0;
+        for(const id of Object.keys(bindings)){
+          if(!current())return;
+          const response=await fetch(urls[id],{credentials:"omit"});
+          if(!response.ok)throw Error("A diagram could not be downloaded.");
+          const raw=new Uint8Array(await response.arrayBuffer());
+          if(raw.length>4000000||(bytes+=raw.length)>8500000)throw Error("Diagrams exceed direct PDF size limit.");
+          const png=[137,80,78,71,13,10,26,10].every((v,i)=>raw[i]===v);
+          const jpg=raw[0]===255&&raw[1]===216&&raw[2]===255;
+          if(!png&&!jpg)throw Error("Unsupported diagram format.");
+          const name="image-"+(++index)+(png?".png":".jpg");
+          let text="";for(let i=0;i<raw.length;i+=32768)text+=String.fromCharCode(...raw.subarray(i,i+32768));
+          encodedImages[name]=btoa(text);imageNames[id]=name;
+        }
+        if(!current())return;
+        const services=await getFirebaseServices();
+        const call=services.functionsSDK.httpsCallable(services.functions,"mimoQuizPdf",{timeout:115000});
+        const data=(await call({title:draft.title||"Quiz",questions:rows.map(row=>({
+          statement:row.content.statementLatex,options:(row.content.options||[]).map(o=>o.textLatex),
+          points:row.points??row.content.defaultPoints??0,
+          bindings:Object.fromEntries(Object.entries(row.content.questionAssetBindings||{}).map(([alias,id])=>[alias,imageNames[id]])),
+        })),images:encodedImages})).data;
+        if(!current())return;
+        if(data?.contentType!=="application/pdf"||typeof data.base64!=="string"||data.base64.length>22000000)throw Error("Invalid PDF response.");
+        const decoded=atob(data.base64);if(!decoded.startsWith("%PDF-"))throw Error("Invalid PDF response.");
+        const raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i);
+        const url=URL.createObjectURL(new Blob([raw],{type:"application/pdf"}));
+        const link=document.createElement("a");link.href=url;link.download=(draft.title||"Quiz").replace(/[\\/:*?"<>|]/g,"_").slice(0,120)+".pdf";
+        document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+        state.textContent="PDF downloaded.";
+      }catch(error){
+        if(current()){state.textContent="Direct PDF unavailable. You can save the rendered quiz using Print / Save as PDF.";fallback.hidden=false;}
+      }finally{downloading=false;if(current())print.disabled=false;}
+    };
   }catch(error){if(current())state.textContent=error.message||"Could not prepare the PDF.";}
 }

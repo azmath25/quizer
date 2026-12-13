@@ -1,4 +1,6 @@
 import {HttpsError} from "firebase-functions/v2/https";
+import {authorizeExtractionRole} from "./extraction.js";
+import {makeQuizPdfSource} from "./quiz-pdf-source.js";
 
 // The private TeX services explicitly require trusted administrators.
 // Never grant raw TeX execution to ordinary teachers or students.
@@ -30,6 +32,17 @@ export async function compileAdminDocument(db,{auth,data}){
   if(!["pdf","tikz"].includes(kind)||typeof source!=="string"||!source.trim()||
     Buffer.byteLength(source)>(kind==="pdf"?256000:64000)||!["xelatex","pdflatex"].includes(engine)||
     !Number.isInteger(dpi)||dpi<72||dpi>600)throw new HttpsError("invalid-argument","Invalid source or compiler settings.");
+  return compileTrustedDocument(db,{auth,kind,source,engine,dpi,images:{}});
+}
+
+// Teacher-only structured quiz export: raw arbitrary TeX remains admin-only.
+export async function compileQuizPdf(db,{auth,data}){
+  try{await authorizeExtractionRole(db,auth);}catch{throw new HttpsError("permission-denied","Verified teacher access required.");}
+  let doc;
+  try{doc=makeQuizPdfSource(data);}catch(error){throw new HttpsError("invalid-argument",error.message);}
+  return compileTrustedDocument(db,{auth,kind:"pdf",source:doc.source,engine:"xelatex",dpi:160,images:doc.images});
+}
+async function compileTrustedDocument(db,{auth,kind,source,engine,dpi,images}){
   const origin=compilerOrigin(kind);
   const quota=db.doc("mimoCompilerLimits/"+auth.uid),now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   await db.runTransaction(async tx=>{
@@ -43,7 +56,7 @@ export async function compileAdminDocument(db,{auth,data}){
   let response;
   try{response=await fetch(origin+(kind==="pdf"?"/compile":"/png"),{method:"POST",redirect:"error",
     headers:{Authorization:"Bearer "+token,"Content-Type":kind==="pdf"?"application/json":"text/plain",...(kind==="tikz"?{"X-Mimo-PNG-DPI":String(dpi)}:{})},
-    body:kind==="pdf"?JSON.stringify({source,engine,images:{}}):source,signal:AbortSignal.timeout(100000)});
+    body:kind==="pdf"?JSON.stringify({source,engine,images}):source,signal:AbortSignal.timeout(100000)});
   }catch{throw new HttpsError("unavailable","Private compiler unavailable or timed out.");}
   if(response.status===422)throw new HttpsError("invalid-argument","LaTeX compilation failed. Check the source and required packages.");
   if(!response.ok)throw new HttpsError("unavailable","Private compiler is not ready or access has not been configured.");
