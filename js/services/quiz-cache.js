@@ -106,9 +106,10 @@ async function prune(){
     }
   }catch{}
 }
-function slot(fn){
+function slot(fn,foreground=false){
   return new Promise((resolve,reject)=>{
-    queue.push(()=>{active++;Promise.resolve().then(fn).then(resolve,reject).finally(()=>{active--;pump();});});
+    const start=()=>{active++;Promise.resolve().then(fn).then(resolve,reject).finally(()=>{active--;pump();});};
+    if(foreground)queue.unshift(start);else queue.push(start);
     pump();
   });
 }
@@ -168,9 +169,9 @@ async function image(scope,id,local,signed){
   while(urls.size>256){const first=urls.keys().next().value;revoke(urls.get(first));urls.delete(first);}
   return url;
 }
-export async function loadQuizImages(scope,bindings,context){
+export async function loadQuizImages(scope,bindings,context,{foreground=false,onImage=()=>{}}={}){
   if(!valid(scope))throw Error("Account changed.");
-  if(!scope.revision)return resolveImages(bindings,context);
+  if(!scope.revision){const links=await resolveImages(bindings,context);for(const [alias,url] of Object.entries(links))if(url)onImage(alias,url);return links;}
   const ids=[...new Set(Object.values(bindings||{}))],out={};
   const missing=ids.filter(id=>!peekQuizImages(scope,{[id]:id})[id]&&!flights.has(key(scope,id)));
   // Read persisted bytes before requesting any signed links. Only real
@@ -187,13 +188,16 @@ export async function loadQuizImages(scope,bindings,context){
   };
   for(const id of missing){
     const k=key(scope,id);
-    const task=slot(()=>image(scope,id,local.get(id),signed(id))).finally(()=>{if(flights.get(k)===task)flights.delete(k);});
+    const task=slot(()=>image(scope,id,local.get(id),signed(id)),foreground).finally(()=>{if(flights.get(k)===task)flights.delete(k);});
     flights.set(k,task);
   }
-  await Promise.all(Object.entries(bindings||{}).map(async ([alias,id])=>{
+  const settled=await Promise.allSettled(Object.entries(bindings||{}).map(async ([alias,id])=>{
     const existing=peekQuizImages(scope,{[id]:id})[id];
-    out[alias]=existing||await flights.get(key(scope,id));
+    const url=existing||await flights.get(key(scope,id));
+    if(!url)throw Error("Diagram unavailable.");
+    if(valid(scope)){out[alias]=url;onImage(alias,url);}
   }));
+  if(settled.some(x=>x.status==="rejected")&&foreground)throw Error("Some diagrams could not be loaded. Retry the missing diagrams.");
   if(!valid(scope))throw Error("Account changed.");
   return out;
 }

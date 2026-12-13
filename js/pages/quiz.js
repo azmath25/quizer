@@ -256,7 +256,13 @@ async function runner(root, initial, session) {
   function fillQuestionImages(bindings, version) {
     if (!Object.keys(bindings).length) return;
     const apply = async () => {
-      const urls = await loadQuizImages(local,bindings,ctx);
+      const urls = await loadQuizImages(local,bindings,ctx,{foreground:true,onImage:(alias,url)=>{
+        if(stopped||version!==viewSequence||getSession().epoch!==epoch)return;
+        for(const img of question.querySelectorAll("img[data-quiz-image-pending]")){
+          if(!resolveAsset({[alias]:url},img.alt))continue;
+          img.src=url;img.removeAttribute("data-quiz-image-pending");
+        }
+      }});
       if (stopped || version !== viewSequence || getSession().epoch !== epoch)
         return;
       const imgs = question.querySelectorAll("img[data-quiz-image-pending]");
@@ -266,14 +272,14 @@ async function runner(root, initial, session) {
           img.src = url;
           img.removeAttribute("data-quiz-image-pending");
         } else {
-          img.alt = "Diagram unavailable.";
+          img.title = "Diagram unavailable.";
         }
       }
     };
     apply().catch((error) => {
       if (stopped || version !== viewSequence) return;
       for (const img of question.querySelectorAll("img[data-quiz-image-pending]"))
-        img.alt = "Diagram could not be loaded.";
+        img.title = "Diagram could not be loaded.";
       if (!question.querySelector("#retry-diagrams")) {
         const button = document.createElement("button");
         button.id = "retry-diagrams";
@@ -281,7 +287,7 @@ async function runner(root, initial, session) {
         button.type = "button";
         button.textContent = "Retry diagrams";
         button.onclick = () => {
-          button.remove();
+          button.remove();feedback.remove();
           fillQuestionImages(bindings, version);
         };
         const feedback = document.createElement("p");
@@ -334,7 +340,7 @@ async function runner(root, initial, session) {
         const bindings={};
         for(const entry of items)if(entry.status==="fulfilled")
           for(const assetId of Object.values(entry.value.questionAssetBindings||{}))bindings[assetId]=assetId;
-        try{await loadQuizImages(local,bindings,ctx);items.forEach((entry,j)=>{if(entry.status==="fulfilled")warmed.add(ids[j]);});}catch{}
+        try{const urls=await loadQuizImages(local,bindings,ctx);items.forEach((entry,j)=>{if(entry.status==="fulfilled"&&Object.values(entry.value.questionAssetBindings||{}).every(id=>urls[id]))warmed.add(ids[j]);});}catch{}
       }
     }finally{warming=false;}
   }
