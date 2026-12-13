@@ -1,6 +1,6 @@
 # Combined Quizer AI release
 
-Branch: release/ai-full-test-20261213. Core and AI editions remain separate.
+Branch: release/ai-full-test-20261213. Core and AI editions remain separate. Core uses perf/quizer-latency-20261213 (edb2178), including the latency and browser PDF export changes.
 
 Included: prior latency fixes; owner-authorized browser PDF print export; PDF page/image attachment through existing vision extraction; whole-document review with a single confirmation and per-page durable receipts; responsive layout pass; private admin compiler tool (XeLaTeX/pdfLaTeX and independent TikZ figures). Long extraction jobs remain durable and visible in Documents.
 

@@ -30,7 +30,7 @@ for(const [k,v] of Object.entries(e)){
   if(!allowed.test(k)){if(!known.test(k))throw Error("Unrecognized environment key "+k+"; preserve it manually before release.");continue;}
   if(/KEY|SECRET|PASSWORD|DATABASE_URL|TOKEN/.test(k))throw Error("Unexpected sensitive dotenv key "+k);
   if(!/^[a-zA-Z0-9_.:/-]+$/.test(v))throw Error("Non-simple environment value for "+k);
-  config.push(k+"="+v);
+  if(!["QUIZER_TIKZ_COMPILER_URL","QUIZER_PDF_COMPILER_URL"].includes(k))config.push(k+"="+v);
 }
 fs.writeFileSync("functions/.env.sat-quiz-fd317",config.join("\n")+"\n",{mode:0o600});
 NODE
@@ -68,7 +68,8 @@ npm run prepare:backend
 npm run build
 ./node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --only 'functions:mathquiz:api,functions:mathquiz:mimoAiHub,functions:mathquiz:mimoExtractStatus,functions:mathquiz:mimoCompileDocument'
 # The existing Hosting site receives both editions. Core remains distinct.
-git clone --quiet --single-branch --branch main https://github.com/azmath25/quizer.git "$work/core"
+git clone --quiet --single-branch --branch perf/quizer-latency-20261213 https://github.com/azmath25/quizer.git "$work/core"
+[[ "$(git -C "$work/core" rev-parse HEAD)" == edb2178e3fff88a06325e6890b6e57dc6b0c6ce9 ]] || { echo "Core release head changed; stop before hosting."; exit 2; }
 (cd "$work/core"; node scripts/build.mjs)
 mkdir -p "$work/site/ai"
 cp -a "$work/core/dist/." "$work/site/"
