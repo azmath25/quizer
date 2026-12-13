@@ -345,4 +345,4 @@ export const mimoAiMemorySweep=onSchedule({
   }
 });
 
-export const mimoCompileDocument=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,enforceAppCheck:ENFORCE_APP_CHECK},request=>compileAdminDocument(db,request));
+export const mimoCompileDocument=onCall({region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,serviceAccount:"476816329871-compute@developer.gserviceaccount.com",enforceAppCheck:ENFORCE_APP_CHECK},request=>compileAdminDocument(db,request));
