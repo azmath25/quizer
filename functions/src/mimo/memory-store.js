@@ -32,7 +32,7 @@ function identifier(value) { if (typeof value !== "string" || !UUID.test(value))
 function cleanThread(row) {
   return {id:row.id, title:row.title, createdAt:row.created_at, updatedAt:row.updated_at,
     memorySummary:String(row.memory_summary||"").slice(0,1600),
-    memoryTurnCount:Number(row.memory_turn_count||0),turnCount:Number(row.turn_count||0)};
+    memoryTurnCount:Number(row.memory_turn_count||0),turnCount:Number(row.turn_count||0), pinned:row.pinned===true, archived:!!row.archived_at};
 }
 function cleanMessage(row) {
   return {id:row.id, role:row.role, content:row.body, requestId:row.request_id,
@@ -57,19 +57,56 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
   });
 
   return Object.freeze({
-    async listThreads(uid, limit = 50) {
+    async listThreads(uid, limit = 50, {archived=false,before=null,search=""}={}) {
       owner(uid);
-      if (!Number.isInteger(limit) || limit < 1 || limit > 100) invalid();
-      const result = await db.query(
-        "SELECT id,title,created_at,updated_at,memory_summary,memory_turn_count,turn_count FROM quizer_ai.threads WHERE owner_uid=$1 ORDER BY updated_at DESC,id DESC LIMIT $2",
-        [uid,limit]);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100 || typeof archived!=="boolean") invalid();
+      if(before!==null)identifier(before);
+      search=string(search,120,false);
+      const result=await db.query(
+        `SELECT id,title,created_at,updated_at,pinned,archived_at,turn_count
+          FROM quizer_ai.threads WHERE owner_uid=$1 AND deleted_at IS NULL
+          AND (archived_at IS NOT NULL)=$3
+          AND ($4::uuid IS NULL OR (updated_at,id)<(SELECT updated_at,id FROM quizer_ai.threads WHERE owner_uid=$1 AND id=$4::uuid))
+          AND ($5='' OR strpos(lower(title),lower($5))>0)
+          ORDER BY updated_at DESC,id DESC LIMIT $2`,[uid,limit,archived,before,search]);
       return result.rows.map(cleanThread);
+    },
+    async updateThread(uid,threadId,patch){
+      owner(uid);identifier(threadId);
+      if(!patch||typeof patch!=="object"||Array.isArray(patch)||!Object.keys(patch).length||Object.keys(patch).some(k=>!["title","pinned","archived"].includes(k)))invalid();
+      const title=Object.hasOwn(patch,"title")?string(patch.title,120):null;
+      const pinned=Object.hasOwn(patch,"pinned")?patch.pinned:null;
+      const archived=Object.hasOwn(patch,"archived")?patch.archived:null;
+      if(Object.hasOwn(patch,"pinned")&&typeof pinned!=="boolean"||Object.hasOwn(patch,"archived")&&typeof archived!=="boolean")invalid();
+      const result=await db.query(`UPDATE quizer_ai.threads SET
+        title=COALESCE($3,title), pinned=COALESCE($4,pinned),
+        archived_at=CASE WHEN $5::boolean IS NULL THEN archived_at WHEN $5 THEN COALESCE(archived_at,now()) ELSE NULL END
+        WHERE owner_uid=$1 AND id=$2 AND deleted_at IS NULL
+        RETURNING id,title,created_at,updated_at,pinned,archived_at,turn_count`,[uid,threadId,title,pinned,archived]);
+      if(!result.rowCount)throw new AiMemoryError("THREAD_NOT_FOUND");
+      return cleanThread(result.rows[0]);
+    },
+    async deleteThread(uid,threadId){
+      owner(uid);identifier(threadId);
+      const client=await db.connect();
+      try{
+        await client.query("BEGIN");
+        const row=await client.query("SELECT id FROM quizer_ai.threads WHERE owner_uid=$1 AND id=$2 FOR UPDATE",[uid,threadId]);
+        if(!row.rowCount)throw new AiMemoryError("THREAD_NOT_FOUND");
+        // Keep only an ID tombstone to prevent an in-flight save resurrecting a deleted chat.
+        await client.query("DELETE FROM quizer_ai.messages WHERE owner_uid=$1 AND thread_id=$2",[uid,threadId]);
+        await client.query(`UPDATE quizer_ai.threads SET deleted_at=COALESCE(deleted_at,now()),title='Deleted conversation',
+          pinned=false,archived_at=NULL,memory_summary='',turn_count=0,memory_turn_count=0,memory_status='idle',
+          memory_claim_id=NULL,memory_claimed_at=NULL WHERE owner_uid=$1 AND id=$2`,[uid,threadId]);
+        await client.query("COMMIT");
+        return {deleted:true,threadId};
+      }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
     },
     async getThread(uid, threadId, beforeId=null) {
       owner(uid);identifier(threadId);
       if(beforeId!==null)identifier(beforeId);
       const meta=await db.query(
-        "SELECT id,title,created_at,updated_at,memory_summary,memory_turn_count,turn_count FROM quizer_ai.threads WHERE owner_uid=$1 AND id=$2",
+        "SELECT id,title,created_at,updated_at,memory_summary,memory_turn_count,turn_count,pinned,archived_at FROM quizer_ai.threads WHERE owner_uid=$1 AND id=$2 AND deleted_at IS NULL",
         [uid,threadId]);
       if(!meta.rowCount)throw new AiMemoryError("THREAD_NOT_FOUND");
       const data=await db.query(
@@ -104,7 +141,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
           "INSERT INTO quizer_ai.threads(id,owner_uid,title) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING",
           [id,uid,input.slice(0,120)]);
         const row = await client.query(
-          "SELECT id FROM quizer_ai.threads WHERE id=$1 AND owner_uid=$2 FOR UPDATE",
+          "SELECT id FROM quizer_ai.threads WHERE id=$1 AND owner_uid=$2 AND deleted_at IS NULL AND archived_at IS NULL FOR UPDATE",
           [id,uid]);
         if (!row.rowCount) throw new AiMemoryError("THREAD_NOT_FOUND");
         const prior = await client.query(
@@ -145,7 +182,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
         const found=await client.query(
           `SELECT id,owner_uid,turn_count,memory_turn_count,memory_summary
             FROM quizer_ai.threads
-            WHERE memory_status='pending' AND turn_count-memory_turn_count>=3
+            WHERE memory_status='pending' AND deleted_at IS NULL AND archived_at IS NULL AND turn_count-memory_turn_count>=3
             ORDER BY updated_at ASC FOR UPDATE SKIP LOCKED LIMIT 1`);
         if (!found.rowCount) { await client.query("COMMIT"); return null; }
         const row=found.rows[0],claimId=randomUUID();

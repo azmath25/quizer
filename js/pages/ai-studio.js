@@ -52,12 +52,14 @@ const MODES={
     prompts:[["Find ambiguity","Flag ambiguity and missing assumptions"],["Improve grammar","Polish wording without changing the math"],["Check consistency","Check numbering, formulas and notation"],["Proof referee","Identify unproved steps and possible counterexamples"]]},
 };
 let studioMode="chat",pinnedOnly=false,inspectorVisible=false;
+let chatManagement=false,archivedOnly=false,chatHasMore=false,threadListEpoch=0,renameId=null,chatSearchTimer=null;
+const threadMutations=new Set();
 let documentView="library", jobsLoading=null, jobsLoaded=false, documentFilter="all", jobsLoadedAt=0;
 let documentEpoch=0;
 let libraryTimer=null,jobListError=false;
 const ACTIVE_DOCUMENT_STATES=new Set(["queued","running","submitted","accepted","pending","processing"]);
 const documentActive=job=>ACTIVE_DOCUMENT_STATES.has(job?.state);
-const documentLabel=state=>({attention:"Needs repair",ready_review:"Ready",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Preparing",pending:"Queued",processing:"Processing",budget_exhausted:"Budget paused",failed:"Failed",completed:"Completed",succeeded:"Completed",cancelled:"Cancelled"})[state]||"Status unavailable";
+const documentLabel=state=>({attention:"Needs repair",ready_review:"Extracted",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Preparing",pending:"Queued",processing:"Processing",budget_exhausted:"Budget paused",failed:"Failed",completed:"Completed",succeeded:"Completed",cancelled:"Cancelled"})[state]||"Status unavailable";
 const detailSnapshots=new Map();
 const isCurrentDocument=(id,epoch)=>selectedJob===id&&documentEpoch===epoch&&documentView==="detail"&&app.classList.contains("documents-mode");
 let PIN_STORAGE=null, ALIAS_STORAGE=null;
@@ -69,9 +71,34 @@ function loadLocalThreadPrefs(uid){
   try{aliases=JSON.parse(localStorage.getItem(ALIAS_STORAGE)||"{}")||{};}catch{aliases={};}
 }
 const persistPins=()=>{try{if(PIN_STORAGE)localStorage.setItem(PIN_STORAGE,JSON.stringify([...pins]));}catch{}};
-const displayTitle=t=>t?(String(aliases[t.id]||t.title||"New conversation").slice(0,100)):"New conversation";
+const displayTitle=t=>t?(String((chatManagement?t.title:aliases[t.id]||t.title)||"New conversation").slice(0,100)):"New conversation";
 const persistAliases=()=>{try{if(ALIAS_STORAGE)localStorage.setItem(ALIAS_STORAGE,JSON.stringify(aliases));}catch{}};
 
+function isPinned(t){return chatManagement?t?.pinned===true:pins.has(t?.id);}
+async function manageThread(entry,action,patch={}){
+  if(!chatManagement||threadMutations.has(entry.id))return;
+  if(action==="chat.delete"&&busyChat&&threadId===entry.id){status("Wait for this reply to finish before deleting the conversation.",true);return;}
+  if(action==="chat.delete"&&!confirm("Delete this conversation and its saved messages? This cannot be undone."))return;
+  threadMutations.add(entry.id);
+  try{
+    await teacherChatHistory(action,{threadId:entry.id,...patch});
+    if((action==="chat.delete"||patch.archived===true)&&threadId===entry.id)newThread();
+    await loadThreads();
+    status(action==="chat.delete"?"Conversation deleted.":patch.archived===true?"Conversation archived.":patch.archived===false?"Conversation restored.":"Conversation updated.");
+  }catch(e){status(mimoHistoryErrorMessage(e),true);}
+  finally{threadMutations.delete(entry.id);}
+}
+function conversationMenu(entry){
+  const more=node("details","","chat-options thread-menu");
+  const summary=node("summary","");summary.setAttribute("aria-label","Actions for "+displayTitle(entry));summary.textContent="⋯";more.append(summary);
+  const actions=node("div","","chat-actions");
+  const add=(label,fn,danger=false)=>{const b=node("button",label,danger?"danger-text":"");b.type="button";b.onclick=()=>{more.open=false;fn();};actions.append(b);};
+  add("Rename",()=>{renameId=entry.id;$("rename-input").value=displayTitle(entry);$("rename-dialog").showModal();});
+  add(isPinned(entry)?"Unpin":"Pin",()=>void manageThread(entry,"chat.update",{pinned:!isPinned(entry)}));
+  add(entry.archived?"Restore":"Archive",()=>void manageThread(entry,"chat.update",{archived:!entry.archived}));
+  add("Delete",()=>void manageThread(entry,"chat.delete"),true);
+  more.append(actions);more.addEventListener("toggle",()=>{if(!more.open)return;for(const other of document.querySelectorAll(".thread-menu[open]"))if(other!==more)other.open=false;const r=summary.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-185))+"px";});return more;
+}
 function studioHead(){
   const current=threads.find(t=>t.id===threadId),mode=MODES[studioMode]||MODES.chat;
   const head=$("conversation-head");head.replaceChildren();
@@ -112,7 +139,9 @@ function studioHead(){
     const link=node("a");link.href=url;link.download="ai-studio-conversation.json";
     link.click();setTimeout(()=>URL.revokeObjectURL(url),0);more.open=false;
   };
-  menu.append(pin,rename,exportButton);more.append(menu);actions.append(more);head.append(actions);
+  if(chatManagement&&current){actions.append(conversationMenu(current));menu.append(exportButton);}else menu.append(pin,rename,exportButton);more.append(menu);actions.append(more);head.append(actions);
+  $("ai-prompt").readOnly=!!(chatManagement&&current?.archived);
+  $("ai-send").disabled=busyChat||!!(chatManagement&&current?.archived);
   const route=$("ai-route-name");if(route)route.textContent=displayTitle(current);
   const modeText=$("compose-mode");modeText.replaceChildren(icon(mode.icon,true),
     document.createTextNode(" "+mode.name));
@@ -209,13 +238,14 @@ function openNewExtraction(){
 function drawThreads(){
   const target=$("ai-threads"),needle=$("ai-chat-search").value.toLowerCase();
   target.replaceChildren();
-  const visible=threads.filter(t=>(!pinnedOnly||pins.has(t.id))&&
+  const visible=threads.filter(t=>(!pinnedOnly||isPinned(t))&&
     displayTitle(t).toLowerCase().includes(needle))
-    .sort((a,b)=>Number(pins.has(b.id))-Number(pins.has(a.id))||
+    .sort((a,b)=>Number(isPinned(b))-Number(isPinned(a))||
       String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
   $("chat-count").textContent=String(threads.length);
   $("history-count").textContent=String(visible.length);
-  $("history-label").textContent=pinnedOnly?"Pinned":"Recent";
+  $("history-label").textContent=archivedOnly?"Archived":pinnedOnly?"Pinned":"Recent";
+  $("ai-archive-chats").hidden=!chatManagement;$("ai-archive-chats").querySelector("span").textContent=archivedOnly?"Back to recent chats":"Archived chats";$("ai-more-chats").hidden=!chatHasMore;
   $("ai-pin-filter").setAttribute("aria-pressed",String(pinnedOnly));
   for(const entry of visible){
     const row=node("div","","history-row");
@@ -235,7 +265,7 @@ function drawThreads(){
     pin.append(icon("pin",true));
     pin.onclick=()=>{if(pins.has(entry.id))pins.delete(entry.id);else pins.add(entry.id);
       persistPins();drawThreads();};
-    row.append(b,pin);target.append(row);
+    row.append(b,chatManagement?conversationMenu(entry):pin);target.append(row);
   }
   if(!target.childElementCount)target.append(node("div","No saved conversations match this view.","empty-box"));
   studioHead();
@@ -298,13 +328,20 @@ function drawMessages({preserveScroll=false}={}){
   scroller.scrollTop=preserveScroll?Math.max(0,beforeTop+scroller.scrollHeight-beforeHeight):scroller.scrollHeight;
   studioHead();
 }
-async function loadThreads(){
+async function loadThreads({append=false}={}){
+  const epoch=++threadListEpoch;
   try {
-    const result=await teacherChatHistory("chat.list",{limit:100});
-    threads=Array.isArray(result?.threads)?result.threads:[];
+    const search=$("ai-chat-search").value.trim().slice(0,120);
+    const result=await teacherChatHistory("chat.list",chatManagement?{limit:100,archived:archivedOnly,search,...(append&&threads.length?{before:threads.at(-1).id}:{})}:{limit:100});
+    if(epoch!==threadListEpoch)return false;
+    chatManagement=result?.managementVersion===1;
+    const rows=Array.isArray(result?.threads)?result.threads:[];
+    chatHasMore=chatManagement&&rows.length===100;
+    threads=append?[...new Map([...threads,...rows].map(t=>[t.id,t])).values()]:rows;
     drawThreads();
     return true;
   } catch(error) {
+    if(epoch!==threadListEpoch)return false;
     const detail=mimoHistoryErrorMessage(error);
     const target=$("ai-threads");target.replaceChildren();
     const message=node("p",detail,"ai-error");
@@ -352,7 +389,7 @@ function newThread(){
   $("ai-prompt").focus();
 }
 async function sendText(message,context=""){
-  if(busyChat||!message.trim())return;
+  if(busyChat||!message.trim()||threads.find(t=>t.id===threadId)?.archived)return;
   busyChat=true;$("ai-send").disabled=true;
   pendingReply=true;pendingViewEpoch=chatViewEpoch;
   const snapshot=messages.slice();
@@ -380,8 +417,7 @@ async function sendText(message,context=""){
     drawMessages();
     if(answer.saved&&threadId){
       if(!app.classList.contains("documents-mode"))history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
-      try{await loadThreads();status("");}
-      catch{status("Reply saved, but the conversation list could not refresh.",true);}
+      void loadThreads().catch(()=>status("Reply saved, but the conversation list could not refresh.",true));
     } else status("Reply received, but history could not be saved. Copy the answer before closing.",true);
     selectedImage=null;
     return true;
@@ -397,7 +433,7 @@ async function sendText(message,context=""){
   finally{
     pendingReply=false;busyChat=false;
     $("ai-pending-reply")?.remove();
-    $("ai-send").disabled=false;
+    $("ai-send").disabled=!!threads.find(t=>t.id===threadId)?.archived;
   }
 }
 async function chatSubmit(event){
@@ -852,7 +888,7 @@ function renderSimpleQuizJob(id,job,stale){
   const done=Math.max(0,Number(job.completed)||0),total=Math.max(0,Number(job.pageCount)||0);
   if(total){const progress=node("progress");progress.max=total;progress.value=Math.min(done,total);progress.setAttribute("aria-label","Document progress");
     card.append(node("p",done+" of "+total+" pages completed","ai-progress-label"),progress);}
-  const message=ready?"Your private quiz is ready to open and review.":job.state==="attention"?"Some content needs repair. Retry the document to let Mimo fix the remaining work.":job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
+  const message=ready?"Extraction complete. Open quiz to save or reopen the private draft.":job.state==="attention"?"Some content needs repair. Retry the document to let Mimo fix the remaining work.":job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
   card.append(node("p",message,"ai-document-message"));
   if(stale){target.replaceChildren(card);return;}
   const actions=node("div","","ai-buttons ai-document-primary-actions");
@@ -1289,10 +1325,12 @@ function wireOriginalChrome(){
   });
   listen("rename-form","submit",event=>{
     event.preventDefault();
-    if(!threadId)return;
-    const name=$("rename-input").value.trim();
-    if(name){aliases[threadId]=name.slice(0,100);persistAliases();drawThreads();studioHead();}
-    $("rename-dialog").close();
+    const id=renameId||threadId,name=$("rename-input").value.trim();
+    const entry=threads.find(t=>t.id===id);
+    if(!entry||!name)return;
+    renameId=null;$("rename-dialog").close();
+    if(chatManagement)void manageThread(entry,"chat.update",{title:name});
+    else {aliases[id]=name.slice(0,100);persistAliases();drawThreads();studioHead();}
   });
   listen("ai-chat-text-file","change",async()=>{
     const file=$("ai-chat-text-file").files?.[0];
@@ -1402,10 +1440,12 @@ async function boot(){
       input:$("ai-job-file"),container:$("ai-local-source-preview"),
       onSourceChange:()=>{$("ai-upload-consent").checked=false;},
     });
-    listen("ai-new-chat","click",()=>{studioMode="chat";pinnedOnly=false;newThread();});
+    listen("ai-new-chat","click",()=>{studioMode="chat";pinnedOnly=false;const wasArchived=archivedOnly;archivedOnly=false;newThread();if(wasArchived)void loadThreads();});
     listen("ai-choose-mode","click",()=>$("type-dialog").showModal());
     listen("ai-load-older","click",()=>void loadOlder());
-    listen("ai-chat-search","input",drawThreads);
+    listen("ai-chat-search","input",()=>{drawThreads();if(chatManagement){clearTimeout(chatSearchTimer);chatSearchTimer=setTimeout(()=>void loadThreads(),250);}});
+    listen("ai-more-chats","click",()=>void loadThreads({append:true}));
+    listen("ai-archive-chats","click",()=>{archivedOnly=!archivedOnly;pinnedOnly=false;$("ai-chat-search").value="";void loadThreads();});
     listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();if(!threads.length&&canUseMimoTeacherChat(getSession()))void loadThreads();});
     listen("ai-tab-jobs","click",openDocuments);
 
@@ -1454,7 +1494,7 @@ async function boot(){
         queueMicrotask(()=>unsub());
         resolve(value);
       };
-      const timeout=setTimeout(()=>finish({...getSession(),authTimedOut:true}),12000);
+      const timeout=setTimeout(()=>{status("Still connecting to your account…");},12000);
       unsub=watchSession(value=>{
         if(value.status==="error"||value.status==="unconfigured"||
           (value.authResolved&&(!value.user||value.roleResolved)))finish(value);
@@ -1477,6 +1517,7 @@ async function boot(){
       status("Verified teacher or administrator access is required for AI Studio.",true);
       return;
     }
+    status("");
     const owner=session.user.uid;
     loadLocalThreadPrefs(owner);
     watchSession(value=>{

@@ -12,7 +12,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "chat.send","chat.list","chat.get","document.create_text","document.list","document.get",
+  "chat.send","chat.list","chat.get","chat.update","chat.delete","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -62,17 +62,26 @@ export function createAiHub({
       return sendMimo({auth,data});
     object(data,["action","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before",
-      "imageAssetId","imageJobId"]);
+      "imageAssetId","imageJobId","archived","pinned","search"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
     if (data.action === "chat.list") {
-      object(data,["action","limit"]);
-      return {threads:await store().listThreads(uid,data.limit??25)};
+      object(data,["action","limit","archived","before","search"]);
+      return {managementVersion:1,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
     }
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);
       return await store().getThread(uid,uuid(data.threadId),
         data.before ? uuid(data.before) : null);
+    }
+    if (data.action === "chat.update") {
+      object(data,["action","threadId","title","archived","pinned"]);
+      const {action,threadId,...patch}=data;
+      return {thread:await store().updateThread(uid,uuid(threadId),patch)};
+    }
+    if (data.action === "chat.delete") {
+      object(data,["action","threadId"]);
+      return await store().deleteThread(uid,uuid(data.threadId));
     }
     if (data.action === "document.list") {
       object(data,["action","limit"]);
@@ -136,6 +145,7 @@ export function createAiHub({
 
     if (threadId) {
       const thread=await store().getThread(uid,threadId);
+      if(thread.thread?.archived)fail("THREAD_ARCHIVED");
       // Full transcripts remain accessible in Neon. Send just the compact
       // memory plus a few latest, as-yet-unsummarized turns to the cheap model.
       const compact=String(thread.thread?.memorySummary||"").slice(0,1600);

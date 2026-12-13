@@ -16,7 +16,7 @@ function fakePool({ownerExists=true,priorThread=null,failAt=""}={}) {
       ? {rowCount:1,rows:[{id:THREAD}]} : {rowCount:0,rows:[]};
     if(sql.includes("SELECT DISTINCT thread_id"))return priorThread
       ? {rowCount:1,rows:[{thread_id:priorThread}]} : {rowCount:0,rows:[]};
-    if(sql.includes("SELECT id,title,created_at,updated_at,memory_summary,memory_turn_count,turn_count FROM quizer_ai.threads"))return ownerExists
+    if(sql.includes("SELECT id,title,created_at,updated_at,memory_summary,memory_turn_count,turn_count,pinned,archived_at FROM quizer_ai.threads"))return ownerExists
       ? {rowCount:1,rows:[{id:THREAD,title:"Math",created_at:new Date(0),updated_at:new Date(0)}]}
       : {rowCount:0,rows:[]};
     if(sql.includes("FROM quizer_ai.documents WHERE owner_uid=$1 AND id=$2"))return {rowCount:0,rows:[]};

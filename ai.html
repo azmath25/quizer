@@ -17,9 +17,9 @@
 <link rel="stylesheet" href="assets/css/polish.css?v=13">
 <script src="js/math-config.js" defer></script><script src="assets/mathjax.js" defer></script>
 
-<script type="module" src="js/pages/ai-studio.js?v=20261213-workspace-rebuild"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261213-chat-management"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
-<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261213-workspace-rebuild">
+<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261213-chat-management">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -73,7 +73,7 @@
           <small id="history-count"></small>
           <button id="ai-pin-filter" class="ai-pin-filter" type="button" aria-label="Show pinned conversations" title="Show pinned chats" aria-pressed="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-pin"/></svg></button>
         </div>
-        <div class="history" id="ai-threads" aria-label="Saved conversations"></div>
+        <div class="history" id="ai-threads" aria-label="Saved conversations"></div><button id="ai-more-chats" class="mini-btn" type="button" hidden>Load more chats</button><button id="ai-archive-chats" class="ai-secondary" type="button" hidden><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg><span>Archived chats</span></button>
         <span id="chat-count" hidden>0</span><span id="job-count" hidden>0</span>
         <div class="axiom-sidebar-footer ai-native-session" hidden>Private AI workspace</div>
       </div>
@@ -173,7 +173,7 @@
 <nav id="mobile-nav" aria-label="Mobile navigation"></nav><footer id="site-footer" hidden></footer>
 <div class="toast-area" id="toast" role="status" aria-live="polite"></div>
 <dialog id="type-dialog" aria-labelledby="type-title"><div class="modal"><div class="modal-head"><div><h2 id="type-title">What shall we work on?</h2><p>Choose the type of work for your next conversation.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><div class="types" id="types"></div></div></dialog>
-<dialog id="rename-dialog" aria-labelledby="rename-title"><div class="modal"><div class="modal-head"><div><h2 id="rename-title">Rename conversation</h2><p>This display name is saved on this device; the server history stays unchanged.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><form id="rename-form"><input id="rename-input" class="modal-input" maxlength="100" required aria-label="New conversation title"><div class="modal-actions"><button class="secondary" type="button" data-act="close-dialog">Cancel</button><button class="primary" type="submit">Save title</button></div></form></div></dialog>
+<dialog id="rename-dialog" aria-labelledby="rename-title"><div class="modal"><div class="modal-head"><div><h2 id="rename-title">Rename conversation</h2><p>Choose a name for this conversation.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><form id="rename-form"><input id="rename-input" class="modal-input" maxlength="100" required aria-label="New conversation title"><div class="modal-actions"><button class="secondary" type="button" data-act="close-dialog">Cancel</button><button class="primary" type="submit">Save title</button></div></form></div></dialog>
 <dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
   <div class="preferences-panel">
     <header class="preferences-head">
