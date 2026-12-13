@@ -868,6 +868,23 @@ async function openSimpleDraft(id,job,epoch,button){
       data=results.map(r=>({page:r.page,edits:r.page.questions.map(()=>({edits:{},figure_assets:{}}))}));
       for(let i=0;i<results.length;i++){
         const r=results[i],entry=data[i];
+        if(Array.isArray(r.figures)){
+          for(const fig of r.figures.filter(x=>x.status==="completed")){
+            const k=fig.question_index-1,q=r.page.questions[k],patch=entry.edits[k];
+            if(!q||!patch)continue;
+            try{
+              const blob=decodeMimoPng(await readMimoBatchImage(id,r.page.source.page_number,fig.index));
+              if(!isCurrentDocument(id,epoch))return;
+              const asset=await uploadAsset(new File([blob],fig.alias,{type:"image/png"}),()=>{},"image");
+              if(!isCurrentDocument(id,epoch))return;
+              patch.figure_assets[fig.alias]=asset;
+              const statement=patch.edits.statement_latex??q.statement_latex;
+              const aliases=[...statement.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim());
+              patch.edits.statement_latex=statement+(aliases.includes(fig.alias)?"":"\n\\includegraphics{"+fig.alias+"}");
+            }catch(err){status("A diagram could not be loaded: "+safeError(err),true);}
+          }
+          continue;
+        }
         const figures=r.page.questions.map((q,k)=>({q,k})).filter(x=>x.q.has_figure);
         // A legacy page PNG can only safely map to a single question and single alias.
         if(!r.hasReconstruction||figures.length!==1)continue;
@@ -1443,7 +1460,7 @@ async function boot(){
       }
     });
     const params=new URLSearchParams(location.search);
-    if(params.get("target")==="bank")$("ai-job-target").value="bank";
+
     const initialThread=params.get("thread");
     const artifactJob=params.get("artifact");
     // Failure of history must never block the assistant or the job UI.

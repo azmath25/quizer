@@ -140,7 +140,7 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     },
     async startDocument(job) {
       const body={artifact_id:job.artifactId,workflow_id:EXTRACTION_WORKFLOW.id,
-        version:EXTRACTION_WORKFLOW.version,page_start:job.pageStart,page_end:job.pageEndRequested||null,
+        version:job.workflowVersion??1,page_start:job.pageStart,page_end:job.pageEndRequested||null,
         instructions:"Extract only the visible PDF page. Retain printed question numbers and all diagram descriptions."};
       const result=await call("/v1/document-jobs",{method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":"quizer-doc-"+job.jobId}});
@@ -159,9 +159,9 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     async ingest(id) {
       return call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/ingest",{method:"POST"});
     },
-    async start(input,uid,requestId) {
+    async start(input,uid,requestId,version=EXTRACTION_WORKFLOW.version) {
       const key="quizer-extract-"+sha(uid+":"+requestId);
-      const body={input,version:EXTRACTION_WORKFLOW.version,background:true};
+      const body={input,version,background:true};
       const run=await call("/v1/workflows/"+EXTRACTION_WORKFLOW.id+"/runs",{
         method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":key},
@@ -178,9 +178,9 @@ export function createExtractionTransport(projectKey, fetchImpl) {
       if(!UUID.test(id))fail("INVALID_FIELDS");
       return call("/v1/runs/"+encodeURIComponent(id)+"/timeline?after=0&limit=20");
     },
-    png(id) {
-      if (!UUID.test(id)) fail("INVALID_FIELDS");
-      return call("/v1/runs/"+encodeURIComponent(id)+"/artifacts/compile_png",{
+    png(id,index=0) {
+      if (!UUID.test(id)||!Number.isInteger(index)||index<0||index>11) fail("INVALID_FIELDS");
+      return call("/v1/runs/"+encodeURIComponent(id)+"/artifacts/compile_png?index="+index,{
         binary:true,limit:MAX_PNG,
       });
     },

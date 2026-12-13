@@ -131,8 +131,8 @@ function cachedPng(key,fetchImage){
   }).finally(()=>{if(pngFlights.get(scoped)===task)pngFlights.delete(scoped);});
   pngFlights.set(scoped,task);return task;
 }
-export const readMimoBatchImage=(jobId,pageNumber)=>
-  cachedPng(["batch",jobId,pageNumber],()=>invoke("mimoBatchImage",{jobId,pageNumber},30000));
+export const readMimoBatchImage=(jobId,pageNumber,figureIndex)=>
+  cachedPng(["batch",jobId,pageNumber,figureIndex??null],()=>invoke("mimoBatchImage",{jobId,pageNumber,...(figureIndex===undefined?{}:{figureIndex})},30000));
 export const saveMimoBatchReview=(jobId,pageNumber,sourceSha256,expectedVersion,decisions)=>
   invoke("mimoBatchReviewPage",{
     jobId,pageNumber,sourceSha256,expectedVersion,decisions,

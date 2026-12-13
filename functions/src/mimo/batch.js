@@ -64,6 +64,28 @@ function validateBatch(data){
   return {...file,target,start,end};
 }
 
+// A v2 manifest links each independently compiled PNG to a single question
+// and alias. Never guess an association from the legacy composite PNG.
+function figureManifest(run,page){
+  const rows=run?.output?.exports?.reconstructed_png?.figures;
+  if(!Array.isArray(rows)||rows.length>12)return null;
+  const result=[],seen=new Set(),indices=new Set();
+  for(const row of rows){
+    if(!row||!Number.isInteger(row.question_index)||row.question_index<1||
+       row.question_index>page.questions.length||
+       typeof row.alias!=="string"||!new RegExp("^fig-q"+row.question_index+"-[1-9][0-9]?\\.png$").test(row.alias))continue;
+    const q=page.questions[row.question_index-1];
+    if(!q.has_figure)continue;
+    const aliases=[...q.statement_latex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim());
+    if(!aliases.includes(row.alias)&&!(aliases.length===0&&row.alias==="fig-q"+row.question_index+"-1.png"))continue;
+    if(seen.has(row.alias))continue;
+    seen.add(row.alias);
+    if(row.status==="completed"&&Number.isInteger(row.index)&&row.index>=0&&row.index<12&&!indices.has(row.index)){
+      indices.add(row.index);result.push({question_index:row.question_index,alias:row.alias,status:"completed",index:row.index});
+    }else result.push({question_index:row.question_index,alias:row.alias,status:"failed"});
+  }
+  return result;
+}
 const pageSource=(job,n)=>({
   document_id:job.jobId,source_artifact_id:job.artifactId,
   page_artifact_id:null,page_number:n,page_count:job.documentPages,
@@ -111,7 +133,7 @@ export function createBatchService({
       tx.create(ref,{
         jobId,uid,requestId:file.requestId,digest:file.digest,
         fileName:file.fileName,contentType:file.contentType,
-        target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
+        workflowVersion:2,target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
         needsAttentionPolling:false,
@@ -239,19 +261,27 @@ export function createBatchService({
     if(!snap.exists||snap.data().uid!==job.uid)fail("JOB_NOT_READY");
     return {jobId:job.jobId,pageNumber:n,
       page:snap.data().page,review:snap.data().review||null,
+      figures:snap.data().figures??null,
       reviewVersion:snap.data().reviewVersion||0,
       hasReconstruction:job.pages.find(p=>p.number===n).hasReconstruction===true,
       recoveredFromCheckpoint:job.pages.find(p=>p.number===n).recoveredFromCheckpoint===true,
       verificationUnusable:job.pages.find(p=>p.number===n).verificationUnusable===true};
   }
   async function image({auth,data}){
-    if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber"].includes(k)))
+    if(!isObj(data)||Object.keys(data).some(k=>!["jobId","pageNumber","figureIndex"].includes(k)))
       fail("INVALID_FIELDS");
     const {job}=await owned(auth,data.jobId);
     const p=job.pages?.find(p=>p.number===data.pageNumber);
     if(!p||p.state!=="completed"||!p.hasReconstruction||!p.runId)
       fail("JOB_NOT_READY");
-    const bytes=await transport().png(p.runId);
+    const index=data.figureIndex??0;
+    if(!Number.isInteger(index)||index<0||index>11)fail("INVALID_FIELDS");
+    if(data.figureIndex!==undefined){
+      const record=await recordRef(job.jobId,p.number).get();
+      if(!record.exists||record.data()?.uid!==job.uid||
+         !record.data()?.figures?.some(x=>x.status==="completed"&&x.index===index))fail("JOB_NOT_READY");
+    }
+    const bytes=await transport().png(p.runId,index);
     if(bytes.length>4*1024*1024||!bytes.subarray(0,8)
       .equals(Buffer.from([137,80,78,71,13,10,26,10])))fail("MIMO_INVALID_RESPONSE");
     return {contentType:"image/png",base64:bytes.toString("base64"),
@@ -413,7 +443,7 @@ export function createBatchService({
     try{
       const mimo=transport();
       const run=await mimo.start(sourceInput(job,page.number),
-        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48));
+        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48),job.workflowVersion??1);
       await mark(jobId,page.number,{state:"claiming",claimId:page.claimId},
         {state:"submitted",runId:run.id,stage:"processor",stageStatus:"queued",error:null});
     }catch(error){
@@ -431,7 +461,8 @@ export function createBatchService({
           ({page,recoveredFromCheckpoint,verificationUnusable}=completedPageForReview(
             run,pageSource(job,p.number),{contentType:job.contentType}));
         }catch{fail("MIMO_INVALID_EXTRACTION");}
-        const hasReconstruction=run.output?.nodes?.compile_png?.status==="completed";
+        const figures=figureManifest(run,page);
+        const hasReconstruction=figures===null?run.output?.nodes?.compile_png?.status==="completed":figures.some(x=>x.status==="completed");
         // Persist the validated result exactly once. Competing sweep and
         // owner reconciliation calls must NEVER overwrite a teacher's review.
         const checkpoint=recordRef(job.jobId,p.number);
@@ -442,7 +473,7 @@ export function createBatchService({
             return;
           }
           tx.create(checkpoint,{
-            uid:job.uid,jobId:job.jobId,pageNumber:p.number,page,
+            uid:job.uid,jobId:job.jobId,pageNumber:p.number,page,figures,
             review:null,reviewVersion:0,completedAt:time(),
             recoveredFromCheckpoint,verificationUnusable,
           });
@@ -558,12 +589,13 @@ export function createBatchService({
           next[at]={...old,state:"attention",error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed"};
         }else{
           const {page,recoveredFromCheckpoint,verificationUnusable}=validated;
-          if(!existing.exists)tx.create(record,{uid:job.uid,jobId:job.jobId,pageNumber:r.page_number,page,review:null,reviewVersion:0,completedAt:time(),recoveredFromCheckpoint,verificationUnusable});
+          const figures=figureManifest(result,page);
+          if(!existing.exists)tx.create(record,{uid:job.uid,jobId:job.jobId,pageNumber:r.page_number,page,figures,review:null,reviewVersion:0,completedAt:time(),recoveredFromCheckpoint,verificationUnusable});
           else if(existing.data()?.uid!==job.uid)fail("JOB_NOT_FOUND");
           const saved=existing.exists?existing.data().page:page;
           next[at]={...old,state:"completed",questionCount:saved.questions.length,
             ...(!saved.questions.length?{reviewSaved:true,approvedCount:0}:{}),figureCount:saved.questions.filter(q=>q.has_figure).length,
-            hasReconstruction:result.output?.nodes?.compile_png?.status==="completed",recoveredFromCheckpoint,verificationUnusable,
+            hasReconstruction:figures===null?result.output?.nodes?.compile_png?.status==="completed":figures.some(x=>x.status==="completed"),recoveredFromCheckpoint,verificationUnusable,
             stage:"output",stageStatus:"completed",error:null,retryAt:null};
         }
         const all=next.every(p=>p.state==="completed"),active=next.some(p=>["submitted","queued"].includes(p.state));
@@ -596,7 +628,7 @@ export function createBatchService({
       !Number.isInteger(data.pageNumber)||!Number.isSafeInteger(data.expectedAttempt)||data.expectedAttempt<1)fail("INVALID_FIELDS");
     const {ref,job}=await owned(auth,data.jobId);
     const page=(job.pages||[]).find(p=>p.number===data.pageNumber);
-    if(!page||page.state!=="attention"||!page.runId||(page.attempt||1)!==data.expectedAttempt)fail("JOB_NOT_READY");
+    if(!page||page.state!=="attention"||!page.runId||(page.attempt||1)!==data.expectedAttempt||data.expectedAttempt>=3)fail("JOB_NOT_READY");
     if(job.orchestrator==="mimo"){
       if(!job.mimoDocumentId)fail("JOB_NOT_READY");
       await transport().retryDocumentPage(job.mimoDocumentId,page.number,data.expectedAttempt);
@@ -604,6 +636,7 @@ export function createBatchService({
       return summarize((await ref.get()).data());
     }
     const run=await transport().run(page.runId);
+    if(/unknown|cost_approval_required|provider_authorization_rejected|provider_model_or_endpoint_unavailable|provider_invalid_request|provider_payload_too_large|provider_unprocessable_request/.test(String(run.output?.error_code||"")))fail("JOB_NOT_READY");
     // Never replay an unknown delivery or a run requiring approval.
     if(!["failed","cancelled","completed"].includes(run.status))fail("JOB_NOT_READY");
     if(run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION")fail("JOB_NOT_READY");
