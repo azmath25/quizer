@@ -28,9 +28,12 @@ export async function mountJobs(root,{valid=()=>true}={}){
     const active=rows.filter(j=>pending.has(j.status)).length,needs=rows.filter(j=>attention.has(j.status)).length;
     summary.textContent=active+" active · "+needs+" need attention"+([...issues,...mimoIssues].length?" · "+[...issues,...mimoIssues].join(" · "):"");
     for(const b of root.querySelectorAll("[data-job-filter]"))b.setAttribute("aria-pressed",String(b.dataset.jobFilter===filter));
+    const receiptMap=new Map(readJobReceipts().map(x=>[x.jobId,x]));
     const visible=rows.filter(j=>filter==="all"||(filter==="active"?pending.has(j.status):attention.has(j.status)));
     list.innerHTML=visible.length?visible.map(j=>{
       const id=j.jobId||j.id,kind=j.kind||"",mimo=j.provider==="mimo";
+      const hint=receiptMap.get(id)?.resumeUrl;
+      const resume=MIMO_ENABLED&&typeof hint==="string"&&/^ai\.html\?artifact=[a-f0-9]{64}$/.test(hint)?hint:"upload.html"+(j.bankOnly?"?bank=1":"");
       const stage=j.status==="staging"?"Receiving input — keep upload tab open":j.progress?.stage||j.status, total=Number(j.progress?.total)||0, done=Math.max(0,Number(j.status==="staging"?j.stagedCount:j.progress?.processed)||0);
       const exported=kind.startsWith("export")&&j.status==="succeeded";
       const state=({unknown:"Status unavailable",staging:"Receiving input",ready_review:"Ready for review",attention:"Needs action",budget_exhausted:"Paused",succeeded:"Completed"})[j.status]||j.status;
@@ -43,7 +46,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
       (!mimo&&exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
       (!mimo&&j.status==="failed"&&(kind!=="import"||j.background===true)?'<button type="button" class="button secondary small" data-job-retry="'+e(id)+'">Retry</button>':"")+
       (!mimo&&((j.status==="failed"&&["publish_quiz","duplicate_quiz","import"].includes(kind))||(kind==="import"&&j.status==="staging"&&j.background===true))?'<button type="button" class="button ghost small" data-job-cancel="'+e(id)+'">Cancel</button>':"")+
-      (!mimo&&kind==="import"&&j.status==="staging"?linkButton("Resume intake","upload.html"+(j.bankOnly?"?bank=1":""),"secondary"):"")+
+      (!mimo&&kind==="import"&&j.status==="staging"?linkButton("Reopen source",resume,"secondary"):"")+
       (!mimo&&j.status==="succeeded"&&j.result?.quizId?linkButton(kind==="import"?"Open draft":"Open quiz",(kind==="import"?"upload.html?id=":"quiz-manage.html?id=")+encodeURIComponent(j.result.quizId),"secondary"):"")+
       '</div></div>';
     }).join(""):empty("No matching jobs",loaded?"New jobs will appear here after submission.":"");

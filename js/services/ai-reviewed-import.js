@@ -55,8 +55,15 @@ export async function importApprovedExtraction(prepared,{
     recovery={jobId:created.jobId,sourceAssetId,fingerprint};
     try{localStorage.setItem(checkpointKey,JSON.stringify(recovery));}catch{}
   }
-  checkActor();rememberJob(recovery.jobId,"Reviewed document import");
-  const checkpoint=await api("getImportCheckpoint",{jobId:recovery.jobId});
+  checkActor();let checkpoint=await api("getImportCheckpoint",{jobId:recovery.jobId});
+  if(checkpoint.status==="cancelled"&&checkpoint.background&&checkpoint.sealed===false&&checkpoint.sourceFingerprint===fingerprint&&checkpoint.sourceAssetId===recovery.sourceAssetId&&checkpoint.itemCount===records.length&&checkpoint.bankOnly===(target==="bank")){
+    // Deterministic new intent: an ambiguous response must not create multiple replacement jobs.
+    const restart=nonce+"_r_"+(await sourceDigest(recovery.jobId)).slice(0,24);
+    checkActor();const created=await api("createImportJob",{name:title,sourceAssetId:recovery.sourceAssetId,itemCount:records.length,bankOnly:target==="bank",sourceFingerprint:fingerprint,background:true},restart);
+    recovery={...recovery,jobId:created.jobId};try{localStorage.setItem(checkpointKey,JSON.stringify(recovery));}catch{}
+    checkpoint=await api("getImportCheckpoint",{jobId:recovery.jobId});
+  }
+  checkActor();rememberJob(recovery.jobId,"Reviewed document import","ai.html?artifact="+sourceJobId);
   if(checkpoint.sourceFingerprint!==fingerprint||checkpoint.itemCount!==records.length||
       checkpoint.bankOnly!==(target==="bank")||
       checkpoint.sourceAssetId!==recovery.sourceAssetId)
