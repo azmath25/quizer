@@ -643,3 +643,32 @@ body[data-page="activity"] [data-job-list] .list-row{border:1px solid var(--bord
  body:not([data-page="ai"]) .list-row{align-items:flex-start;flex-wrap:wrap}
  body:not([data-page="ai"]) .list-row .actions{justify-content:flex-start}
 }
+
+/* Workspace polish: native colors, consistent spacing and responsive actions. */
+body:not([data-page="ai"]) .page-heading>div:first-child{min-width:0}
+body:not([data-page="ai"]) .page-heading h1{overflow-wrap:anywhere}
+body:not([data-page="ai"]) :is(.toolbar,.editor-actions,.section-head){min-width:0;gap:10px}
+body:not([data-page="ai"]) :is(.toolbar,.editor-actions) :is(input,select,button,a){max-width:100%;min-width:0}
+body:not([data-page="ai"]) .toolbar .field{min-width:0}
+body:not([data-page="ai"]) .list-row .actions{align-items:center}
+body:not([data-page="ai"]) .list-row .row-main h3{line-height:1.45}
+body:not([data-page="ai"]) .panel-title{overflow-wrap:anywhere}
+body[data-page="quiz"] .runner-question{min-width:0;overflow-wrap:anywhere}
+body[data-page="quiz"] .runner-question .math-content{min-width:0}
+body[data-page="quiz"] .choices .choice{min-width:0}
+body[data-page="quiz-editor"] .editor-panel{min-width:0}
+body[data-page="problems"] .selection-panel{min-width:0}
+@media(min-width:761px){body:not([data-page="ai"]) .page-heading .actions .button{white-space:nowrap}}
+@media(max-width:760px){
+ body:not([data-page="ai"]) .page-heading .actions{justify-content:flex-start}
+ body:not([data-page="ai"]) .page-heading .actions>.button{flex:0 1 auto;min-height:44px}
+ body:not([data-page="ai"]) .toolbar{gap:8px}
+ body:not([data-page="ai"]) .list-row .actions{justify-content:flex-start;flex-wrap:wrap}
+ body:not([data-page="ai"]) .list-row .actions>.button{min-height:40px}
+ body:not([data-page="ai"]) .editor-actions{flex-wrap:wrap}
+ body:not([data-page="ai"]) .editor-actions>.button{min-height:44px}
+ body[data-page="quiz"] .choice{min-height:55px}
+}
+@media(max-width:400px){
+ body:not([data-page="ai"]) .page-heading .actions>.button{flex:1 1 auto;white-space:normal;text-align:center}
+}
