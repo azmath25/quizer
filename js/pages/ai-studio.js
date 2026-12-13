@@ -1,3 +1,4 @@
+import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact} from "../../shared/quiz-artifact.js";
 import {startCapability} from "../services/mimo-chat.js";
 import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
@@ -341,6 +342,29 @@ function drawThreads(){
   if(!target.childElementCount)target.append(node("div","No saved conversations match this view.","empty-box"));
   studioHead();
 }
+// Recheck the original reply on reopen. Keep literal delimiters outside MathJax.
+function latexReport(text){
+  const issues=latexDiagnostics(text);
+  const report=node("details","","ai-latex-report");
+  report.open=issues.length>0;
+  report.append(node("summary",issues.length
+    ?"Check LaTeX delimiters in this reply"
+    :"LaTeX delimiters look balanced · View source"));
+  if(issues.length){
+    const list=node("ul");
+    for(const issue of issues){
+      const lines=text.slice(0,issue.index).split("\n");
+      const where="Line "+lines.length+", column "+([...lines.at(-1)].length+1);
+      const row=node("li",where+(issue.unexpected?" · Unexpected ":" · Missing closing "));
+      row.append(node("code",issue.unexpected||issue.end));
+      list.append(row);
+    }
+    report.append(list);
+    if(issues.length===10)report.append(node("small","Showing up to 10 issues."));
+  }
+  report.append(node("pre",text));
+  return report;
+}
 function drawMessages({preserveScroll=false}={}){
   const scroller=$("conversation");const beforeHeight=scroller.scrollHeight,beforeTop=scroller.scrollTop;
   $("ai-load-older").hidden=!hasOlder;
@@ -410,7 +434,9 @@ function drawMessages({preserveScroll=false}={}){
         box.append(save);body.append(box);
       }else body.append(node("p","Quiz validation failed. Check the source before importing.","ai-error"));
     }
-    content.append(meta,body,actions);
+    content.append(meta,body);
+    if(role==="assistant"&&m.capability==="latex.check")content.append(latexReport(m.content||""));
+    content.append(actions);
     article.append(avatar,content);target.append(article);
     if(m.imageAssetId){
       const img=node("img");img.alt="Private attached mathematics image";img.loading="lazy";

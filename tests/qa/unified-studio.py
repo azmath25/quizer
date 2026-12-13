@@ -14,8 +14,14 @@ if(name==="api")window.unexpectedApi=x.action;
 if(name==="mimoQuizPdf"){window.exportArgs=x;return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
 if(x.action==="chat.list")return {managementVersion:1,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
 if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
-if(x.action==="chat.get")return {thread:{id:threadId},messages:[]};
+if(x.action==="chat.get")return {thread:{id:threadId},messages:[
+ {role:"assistant",capability:"latex.check",content:"Saved\n\\frac{1}{2"},
+ {role:"assistant",capability:"latex.check",content:"$x^2$"},
+ {role:"assistant",capability:"chat.general",content:"Not checked }"}
+]};
 if(x.schema){window.lastPayload=x;return {status:"running",threadId,requestId:x.request_id};}
+if(x.action==="chat.status"&&window.lastPayload?.capability==="latex.check")
+ return {status:"completed",reply:"A\n😀}",saved:true,threadId};
 if(x.action==="chat.status")return {status:"completed",reply:String.raw`\quiztitle{Algebra}
 \begin{problem}Solve $x=2$.\answer{2}\end{problem}`,saved:true,threadId};
 if(name==="mimoBatchList")return {jobs:[{jobId:"a".repeat(64),target:"quiz",state:"ready_review",quizId:"cloud-001",draftStatus:"ready",autoDraft:true,fileName:"Test.pdf",createdAt:new Date().toISOString()}]};
@@ -55,6 +61,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.get_by_text('Edit',exact=True).first.click()
   assert page.locator('#ai-prompt').input_value()=='Generate algebra'
   page.get_by_text('Cancel edit').click()
+  assert page.locator('.ai-latex-report').count()==0
+  page.locator('#ai-choose-mode').click()
+  page.locator('[data-mode=latex]').click()
+  page.locator('#ai-prompt').fill("Check this formula")
+  page.locator('#ai-send').click()
+  page.get_by_text("Line 2, column 2 · Unexpected }",exact=True).wait_for()
+  page.reload()
+  page.get_by_text("Line 2, column 9 · Missing closing }",exact=True).wait_for()
+  assert page.locator('.ai-latex-report').count()==2
+  assert page.locator('.ai-latex-report[open]').count()==1
+  assert page.locator('.ai-latex-report[open] pre').text_content()=="Saved\n\\frac{1}{2"
+  page.locator('.ai-latex-report:not([open]) summary').click()
+  page.get_by_text("$x^2$",exact=True).last.wait_for()
+  assert page.evaluate('document.documentElement.scrollWidth')<=width
   page.locator('#ai-tab-history').click()
   page.get_by_text('Quiz imports and exports').wait_for()
   page.locator('#ai-tab-jobs').click()
