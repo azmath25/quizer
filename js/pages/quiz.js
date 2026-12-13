@@ -166,12 +166,13 @@ async function runner(root, initial, session) {
     basePerf = performance.now();
   }
   function remember() {
-    if (pending.size)
+    try {if (pending.size)
       saveRecovery(uid, attemptId, {
         answerVersion: a.answerVersion,
         changes: [...pending].map(([itemId, p]) => ({ itemId, ...p })),
       });
     else clearRecovery(uid, attemptId);
+    }catch{/* Storage quota or private browsing must not prevent server saves. */}
   }
   function grid() {
     root.querySelector("#answered-count").textContent =

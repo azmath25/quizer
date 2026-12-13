@@ -63,7 +63,7 @@ export async function problemForm(
           { id: crypto.randomUUID(), textLatex: "" },
           { id: crypto.randomUUID(), textLatex: "" },
         ],
-    correct = g.correctOptionId ?? choices[0].id;
+    correct = choices.some(o=>o.id===g.correctOptionId)?g.correctOptionId:(choices[0]?.id??null);
   let questionBindings = { ...c.questionAssetBindings },
     solutionBindings = { ...g.solutionAssetBindings },
     images = {};
@@ -348,7 +348,7 @@ export async function problemForm(
   imageRows();
   modeChanged();
   savedBaseline = structuredClone(collect());
-  if(context)void (async()=>{const entries=Object.entries({...questionBindings,...solutionBindings});const links=await Promise.allSettled(entries.map(async ([alias,id])=>[alias,(await resolveImages({[alias]:id},context))[alias]]));if(!root.isConnected)return;for(const row of links)if(row.status==="fulfilled"&&row.value[1])images[row.value[0]]=row.value[1];if(links.some(row=>row.status==="rejected"))root.querySelector("[data-image-status]").textContent="Some existing images could not load. You can still edit the source or replace/remove image links.";imageRows();preview();})();
+  if(context)void (async()=>{const entries=Object.entries({...questionBindings,...solutionBindings});const links=await Promise.allSettled(entries.map(async ([alias,id])=>[alias,(await resolveImages({[alias]:id},context))[alias]]));if(!root.isConnected)return;for(const row of links)if(row.status==="fulfilled"&&row.value[1]&&Object.hasOwn({...questionBindings,...solutionBindings},row.value[0]))images[row.value[0]]=row.value[1];if(links.some(row=>row.status==="rejected"))root.querySelector("[data-image-status]").textContent="Some existing images could not load. You can still edit the source or replace/remove image links.";imageRows();preview();})();
   const saved = readOnly ? null : store.read();
   if (saved)
     draftBanner(root, saved, {

@@ -36,7 +36,7 @@ export async function mountJobs(root,{valid=()=>true}={}){
       const title=j.fileName||j.label||labels[kind]||(mimo?"Document extraction":kind.replaceAll("_"," "))||"Processing job";
       return '<div class="list-row job-row"><div class="row-main"><h3>'+e(title)+'</h3><p>'+e(stage)+(j.updatedAt||j.createdAt?" · "+date(j.updatedAt||j.createdAt):"")+'</p>'+
       (total>0?'<div class="job-progress"><progress max="'+total+'" value="'+Math.min(done,total)+'" aria-label="Job progress"></progress><span>'+done+' / '+total+'</span></div>':"")+
-      (j.error?.message?'<p class="small danger-text">'+e(j.error.message)+'</p>':"")+
+      (j.error?.message?'<p class="small danger-text">'+e(j.error.message)+'</p>':"")+(id?'<p class="muted small">Job ID: <code>'+e(id)+'</code></p>':"")+
       '</div><div class="actions">'+badge(state,j.status==="succeeded"||j.status==="completed"?"green":attention.has(j.status)?"amber":"")+
       (mimo?linkButton("Open document","ai.html?artifact="+encodeURIComponent(id),"secondary"):"")+
       (!mimo&&exported?'<button type="button" class="button secondary small" data-job-export="'+e(id)+'">Download</button>':"")+
@@ -57,11 +57,11 @@ export async function mountJobs(root,{valid=()=>true}={}){
   async function getQuizer(next){
     try{const page=await api("listMyJobs",{limit:50,...(next?{cursor:next}:{})});if(next)return page;const known=new Set((page.items||[]).map(j=>j.jobId||j.id));const receipts=readJobReceipts().filter(x=>!known.has(x.jobId)).slice(0,10);const extra=await Promise.allSettled(receipts.map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));return {...page,items:[...(page.items||[]),...extra.filter(x=>x.status==="fulfilled").map(x=>x.value)]};}
     catch(err){
-      // Only fall back for a missing endpoint on an older backend, not
-      // for connectivity, permissions or rate-limit failures.
+      // A failed list query must not hide the job IDs already issued to this user.
       if(next)throw err;
-      const results=await Promise.allSettled(readJobReceipts().slice(0,10).map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));
-      return {items:results.map((x,i)=>x.status==="fulfilled"?x.value:{jobId:readJobReceipts()[i]?.jobId,label:readJobReceipts()[i]?.label,status:"unknown",error:{message:"Status unavailable; refresh to retry."}}),fallback:true,issue:err.message};
+      const receipts=readJobReceipts().slice(0,10);
+      const results=await Promise.allSettled(receipts.map(x=>api("getJob",{jobId:x.jobId}).then(j=>({...j,label:x.label}))));
+      return {items:results.map((x,i)=>x.status==="fulfilled"?x.value:{jobId:receipts[i].jobId,label:receipts[i].label,status:"unknown",error:{message:"Status unavailable; refresh to retry."}}),fallback:true,issue:err.message};
     }
   }
   function load(older=false){
@@ -72,11 +72,12 @@ export async function mountJobs(root,{valid=()=>true}={}){
     if(!loaded)list.innerHTML=loading("Loading jobs…");
     refresh.disabled=true;
     flight=(async()=>{
-      const sources=older?[getQuizer(next)]:[getQuizer(null),listMimoExtractions(),listMimoBatches()];
-      const result=await Promise.allSettled(sources);
+      // Paint Quizer jobs as soon as their own request finishes. Slow Mimo
+      // services must not hold the publication history hostage.
+      const mimoResults=older?null:Promise.allSettled([listMimoExtractions(),listMimoBatches()]);
+      const [q]=await Promise.allSettled([getQuizer(next)]);
       if(!current())return;
       issues=[];
-      const q=result[0];
       if(q.status==="fulfilled"){
         const fresh=(q.value.items||[]).map(normalized);
         const byId=new Map(rows.filter(j=>j.provider!=="mimo").map(j=>[j.jobId||j.id,j]));
@@ -85,13 +86,14 @@ export async function mountJobs(root,{valid=()=>true}={}){
         if(older||!loaded||!cursor)cursor=q.value.nextCursor||null;
         if(q.value.fallback)issues.push("Recent browser receipts only: "+(q.value.issue||"Job list unavailable"));
       }else issues.push("Quizer jobs unavailable");
-      if(!older)for(let i=1;i<3;i++){
-        const kind=i===1?"single":"batch",r=result[i];
+      rows.sort((a,b)=>String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||"")));loaded=true;render();
+      if(mimoResults){const result=await mimoResults;if(!current())return;for(let i=0;i<2;i++){
+        const kind=i===0?"single":"batch",r=result[i];
         if(r.status==="fulfilled"){
           rows=rows.filter(j=>!(j.provider==="mimo"&&j.kind===kind));
           rows.push(...(r.value.jobs||[]).map(j=>normalized({...j,provider:"mimo",kind})));
         }else issues.push(kind==="single"?"AI page jobs unavailable":"AI document jobs unavailable");
-      }
+      }}
       rows.sort((a,b)=>String(b.updatedAt||b.createdAt||"").localeCompare(String(a.updatedAt||a.createdAt||"")));
       loaded=true;render();
     })().catch(err=>{if(current())message(root,err.message);}).finally(()=>{
