@@ -4,7 +4,7 @@ set -Eeuo pipefail
 umask 077
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
-MIMO_PIN=1a14238f8869b3f05c6057b87ed78c549d1934c3
+MIMO_PIN=406af29939a813d275fdc0cad06047992306f13a
 MODE="${1:-full}"
 [[ "$MODE" == full || "$MODE" == --quizer-only || "$MODE" == --mimo-only ]] || { echo "Usage: $0 [--quizer-only | --mimo-only]"; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
