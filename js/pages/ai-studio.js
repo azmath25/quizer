@@ -161,7 +161,7 @@ function activeTab(tab){
   $("ai-chat-panel").hidden=!chat;$("ai-jobs-panel").hidden=chat;
   $("ai-tab-chat").setAttribute("aria-selected",String(chat));
   $("ai-tab-jobs").setAttribute("aria-selected",String(!chat));
-  $("ai-tab-chat").classList.toggle("active",chat&&!pinnedOnly);
+  $("ai-tab-chat").classList.toggle("active",chat);
   $("ai-tab-jobs").classList.toggle("active",!chat);
   $("ai-pin-filter").classList.toggle("active",chat&&pinnedOnly);
   app.classList.remove("show-sidebar");
@@ -173,8 +173,9 @@ function activeTab(tab){
     if(button){button.setAttribute("aria-selected",String(selected));
       button.classList.toggle("active",selected);}
   }
-  if(chat)studioHead();
-  else {const route=$("ai-route-name");if(route)route.textContent="Documents";}
+  if(chat){studioHead();history.replaceState(null,"","ai.html"+(threadId?"?thread="+encodeURIComponent(threadId):""));}
+  else history.replaceState(null,"","ai.html?mode=job");
+  if(!chat){const route=$("ai-route-name");if(route)route.textContent="Documents";}
 
 }
 // Documents are a library first, not an automatic extraction form.
@@ -189,7 +190,7 @@ function setDocumentView(view){
   $("ai-library-refresh").hidden=view!=="library";
   $("ai-new-extraction").hidden=view==="new";
   $("ai-doc-title").textContent=view==="new"?"Create quiz":view==="detail"?"Document":"Documents";
-  $("ai-doc-description").textContent=view==="new"?"Upload your source to prepare a private quiz.":view==="detail"?"":"Create and manage quizzes from PDFs and images.";
+  $("ai-doc-description").textContent=view==="new"?"Upload your source to prepare a private quiz.":view==="detail"?"":"Upload a PDF, then open the resulting private quiz.";
   $("ai-doc-description").hidden=view==="detail";
   $("ai-new-extraction").hidden=view!=="library";
   clearTimeout(libraryTimer);clearTimeout(quizStatusTimer);
@@ -239,7 +240,8 @@ function drawThreads(){
   if(!target.childElementCount)target.append(node("div","No saved conversations match this view.","empty-box"));
   studioHead();
 }
-function drawMessages(){
+function drawMessages({preserveScroll=false}={}){
+  const scroller=$("conversation");const beforeHeight=scroller.scrollHeight,beforeTop=scroller.scrollTop;
   $("ai-load-older").hidden=!hasOlder;
   const target=$("ai-messages");target.replaceChildren();
   const empty=!messages.length&&!pendingReply;
@@ -293,7 +295,7 @@ function drawMessages(){
     loading.append(dots,node("span","Generating reply…","ai-reply-progress-label"));
     content.append(loading);pending.append(avatar,content);target.append(pending);
   }
-  const scroller=$("conversation");scroller.scrollTop=scroller.scrollHeight;
+  scroller.scrollTop=preserveScroll?Math.max(0,beforeTop+scroller.scrollHeight-beforeHeight):scroller.scrollHeight;
   studioHead();
 }
 async function loadThreads(){
@@ -337,7 +339,7 @@ async function loadOlder(){
     const seen=new Set(messages.map(m=>m.id));
     messages=[...older.filter(m=>!seen.has(m.id)),...messages];
     hasOlder=result?.hasMore===true;
-    drawMessages();
+    drawMessages({preserveScroll:true});
   }catch(e){status(safeError(e),true);}
   finally{$("ai-load-older").disabled=false;}
 }
@@ -377,7 +379,7 @@ async function sendText(message,context=""){
     pendingReply=false;
     drawMessages();
     if(answer.saved&&threadId){
-      history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
+      if(!app.classList.contains("documents-mode"))history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
       try{await loadThreads();status("");}
       catch{status("Reply saved, but the conversation list could not refresh.",true);}
     } else status("Reply received, but history could not be saved. Copy the answer before closing.",true);
@@ -437,10 +439,10 @@ function drawJobs(){
   $("job-count").textContent=String(activeCount);
   const badge=$("ai-active-job-badge");badge.hidden=!activeCount;badge.textContent=String(activeCount);
   const search=$("ai-document-search").value.trim().toLowerCase();
-  for(const target of [$("ai-job-list"),$("ai-library-list")]){
+  for(const target of [$("ai-library-list")]){
     target.replaceChildren();
     const active=new Set(["queued","running","submitted","accepted","pending","processing"]);
-    const attention=new Set(["attention","ready_review","failed","budget_exhausted"]);
+    const attention=new Set(["attention","failed","budget_exhausted"]);
     const visible=target.id==="ai-library-list"?jobs.filter(j=>
       (!search||String(j.fileName||j.jobId).toLowerCase().includes(search))&&
       (documentFilter==="all"||(documentFilter==="active"?active.has(j.state):attention.has(j.state)))):jobs;
@@ -1404,7 +1406,7 @@ async function boot(){
     listen("ai-choose-mode","click",()=>$("type-dialog").showModal());
     listen("ai-load-older","click",()=>void loadOlder());
     listen("ai-chat-search","input",drawThreads);
-    listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();});
+    listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();if(!threads.length&&canUseMimoTeacherChat(getSession()))void loadThreads();});
     listen("ai-tab-jobs","click",openDocuments);
 
     listen("ai-new-extraction","click",openNewExtraction);
@@ -1462,7 +1464,8 @@ async function boot(){
       }));
     });
     if(session.authTimedOut||session.status==="error"||session.status==="unconfigured"){
-      status("Account services are still loading. Your workspace remains available; retry after connection is restored.",true);
+      status("Account services could not connect. Reload to reconnect.",true);
+      const reconnect=node("button","Reconnect","ai-secondary");reconnect.onclick=()=>location.reload();$("ai-status").append(" ",reconnect);
       return;
     }
     if(!session?.user){location.replace(loginURL());return;}
@@ -1494,7 +1497,7 @@ async function boot(){
     const artifactJob=params.get("artifact");
     // Failure of history must never block the assistant or the job UI.
     // Avoid two document-list calls on every chat entry.
-    const historyLoad=loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
+    const historyLoad=params.get("mode")==="job"&&!initialThread?Promise.resolve(true):loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
     if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
       await historyLoad;
       try{await openThread(initialThread);}catch(e){status("Saved chat is unavailable for this account.",true);newThread();}
