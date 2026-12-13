@@ -11,7 +11,8 @@ import {submitMimoExtraction,readMimoExtraction,retryMimoExtraction,readMimoPng,
   readMimoBatchImage,saveMimoBatchReview,readMimoBatchPrepared,
   buildTeacherReview,decideTeacherReview,exportTeacherReview,
   extractionError,describeMimoRunFailure,decodeMimoPng} from "../services/mimo-extraction.js";
-import {importApprovedExtraction} from "../services/ai-reviewed-import.js";
+import {importApprovedExtraction,existingExtractionDraft} from "../services/ai-reviewed-import.js";
+import {api} from "../services/api.js";
 import {announceJob} from "../services/job-receipts.js";
 import {uploadAsset,resolveImages} from "../services/assets.js";
 import {snipPageContent} from "../components/page-snip.js";
@@ -821,9 +822,10 @@ async function selectBatch(id,summary,{silent=false}={}){
 }
 
 let quizStatusTimer=null;
+const importPollTimers=new Map();
 const quizDraftFlights=new Map();
 const draftCache=new Map();
-document.addEventListener("session-cleared",()=>{draftCache.clear();clearTimeout(quizStatusTimer);});
+document.addEventListener("session-cleared",()=>{draftCache.clear();clearTimeout(quizStatusTimer);for(const timer of importPollTimers.values())clearTimeout(timer);importPollTimers.clear();});
 async function retryQuizDocument(id){
   if(busyJob)return;
   busyJob=true;
@@ -858,11 +860,46 @@ function renderSimpleQuizJob(id,job,stale){
   card.append(actions);target.replaceChildren(card);
   if(active)quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},10000);
 }
+// The document has exactly one normal quiz editor destination. Do not
+// send users to the generic Jobs screen merely because import is asynchronous.
+function openSavedQuiz(id,quizId,epoch){
+  if(isCurrentDocument(id,epoch))location.assign("upload.html?id="+encodeURIComponent(quizId));
+}
+function followQuizImport(id,importJobId,epoch){
+  clearTimeout(importPollTimers.get(id));
+  const target=$("ai-job-result"),card=node("section","","ai-status ai-document-detail");
+  card.append(node("h2","Preparing your quiz"),node("p","The questions are being saved as a private quiz. You can leave this page and reopen this document later.","ai-muted"));
+  const progress=node("progress");progress.setAttribute("aria-label","Saving quiz");card.append(progress);
+  const actions=node("div","","ai-buttons"),back=node("button","All documents","ai-secondary");
+  back.type="button";back.onclick=openDocuments;actions.append(back);card.append(actions);
+  const label=node("p","","ai-muted");card.append(label);target.replaceChildren(card);
+  let failures=0;
+  const poll=async()=>{
+    if(!isCurrentDocument(id,epoch)){importPollTimers.delete(id);return;}
+    try{
+      const receipt=await api("getJob",{jobId:importJobId});
+      if(!isCurrentDocument(id,epoch))return;
+      failures=0;
+      if(receipt.status==="succeeded"&&receipt.result?.quizId){importPollTimers.delete(id);openSavedQuiz(id,receipt.result.quizId,epoch);return;}
+      if(["failed","cancelled"].includes(receipt.status)){
+        progress.remove();label.textContent="Quiz saving stopped. Your Mimo extraction is retained; no new AI processing is needed.";
+        const resume=node("a","Open saved import","ai-secondary");resume.href="activity.html#jobs";actions.append(resume);importPollTimers.delete(id);return;
+      }
+      label.textContent="Saving private quiz…";
+    }catch(e){if(!isCurrentDocument(id,epoch))return;failures++;label.textContent="Connection interrupted. The saved job is retained.";}
+    importPollTimers.set(id,setTimeout(()=>void poll(),Math.min(20000,4000+failures*4000)));
+  };
+  void poll();
+}
 async function openSimpleDraft(id,job,epoch,button){
   if(quizDraftFlights.has(id))return;
   const target=$("ai-job-result");
   button.disabled=true;button.textContent="Preparing quiz…";
   const task=(async()=>{
+    const previous=await existingExtractionDraft(id);
+    if(!isCurrentDocument(id,epoch))return;
+    if(previous?.quizId){openSavedQuiz(id,previous.quizId,epoch);return;}
+    if(previous?.background){followQuizImport(id,previous.jobId,epoch);return;}
     const title=(job.fileName||"Imported mathematics quiz").replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N} ._-]/gu," ").trim().slice(0,120)||"Imported mathematics quiz";
     let data=draftCache.get(id);
     if(!data){
@@ -918,43 +955,19 @@ async function openSimpleDraft(id,job,epoch,button){
       const prepared=preparePrivateExtractionDraft(data,{title});
       const result=await importApprovedExtraction(prepared,{title,sourceJobId:id,target:"quiz",onProgress:m=>status(m)});
       if(!isCurrentDocument(id,epoch))return;
-      if(result.quizId){location.assign("upload.html?id="+encodeURIComponent(result.quizId));return;}
-      if(result.background){announceJob(result.jobId,"Preparing quiz");target.replaceChildren(node("h2","Quiz draft is being saved"),node("p","You can leave this page. Your quiz will appear in My activity / Jobs."));const link=node("a","Open Jobs","ai-primary");link.href="activity.html#jobs";target.append(link);return;}
+      if(result.quizId){openSavedQuiz(id,result.quizId,epoch);return;}
+      if(result.background){followQuizImport(id,result.jobId,epoch);return;}
       throw Error("Draft receipt unavailable.");
     };
+    // Keep the ordinary editor as the only editing surface. No substitute
+    // form and no fake answer/diagram to satisfy the strict importer.
     try{preparePrivateExtractionDraft(data,{title});}
     catch(e){
-      const form=node("section","","ai-card");
-      form.append(node("h2","Check questions before opening quiz"),node("p",safeError(e),"ai-muted"));
-      for(const entry of data)for(let k=0;k<entry.page.questions.length;k++){
-        const q=entry.page.questions[k],p=entry.edits[k];
-        const card=node("div","","ai-review-card");card.append(node("h3","Question "+q.printed_number+" · page "+entry.page.source.page_number));
-        const statement=field(card,"Question",p.edits.statement_latex??q.statement_latex);
-        statement.oninput=()=>{p.edits.statement_latex=statement.value;};
-        const options=q.options.map((o,j)=>{const input=field(card,o.label,p.edits.options?.[j]?.latex??o.latex,"input");input.oninput=()=>{p.edits.options=q.options.map((item,n)=>({label:item.label,latex:options[n].value}));};return input;});
-        const answer=field(card,"Answer",p.edits.answer??q.answer??"","input");answer.oninput=()=>{p.edits.answer=answer.value.trim()||null;};
-        if(q.has_figure){
-          const figure=node("input");figure.type="file";figure.accept="image/png,image/jpeg";figure.multiple=true;
-          const label=node("label","Attach missing diagrams (in question order)");label.append(figure);card.append(label);
-          figure.onchange=async()=>{
-            const files=[...figure.files];if(!files.length)return;
-            const aliases=[...new Set([...statement.value.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim()))];
-            const remaining=aliases.filter(a=>!p.figure_assets[a]);
-            if(remaining.length&&files.length!==remaining.length){status("Select "+remaining.length+" missing diagram(s).",true);return;}
-            try{
-              for(let j=0;j<files.length;j++){
-                const alias=remaining[j]||(!remaining.length&&files.length===1&&aliases.length===1?aliases[0]:"diagram-"+(aliases.length+j+1)+".png");
-                const asset=await uploadAsset(files[j],()=>{},"image");if(!isCurrentDocument(id,epoch))return;
-                p.figure_assets[alias]=asset;if(!aliases.includes(alias))statement.value+="\n\\includegraphics{"+alias+"}";
-              }
-              p.edits.figure_description=q.figure_description||"Diagram supplied by teacher";
-              p.edits.statement_latex=statement.value;status("Diagram attached.");
-            }catch(err){status(safeError(err),true);}
-          };
-        }
-        form.append(card);
-      }
-      const finish=node("button","Open quiz","ai-primary");finish.onclick=async()=>{finish.disabled=true;try{await save();}catch(err){status(safeError(err),true);finish.disabled=false;}};form.append(finish);target.replaceChildren(form);return;
+      const issue=node("p","The document is not yet importable: "+String(e?.message||e).slice(0,240),"ai-error");
+      const card=target.querySelector(".ai-document-detail");
+      if(card){card.querySelector(".ai-import-issue")?.remove();issue.classList.add("ai-import-issue");card.append(issue);}
+      status("Mimo must repair the incomplete source before the quiz can be opened.",true);
+      return;
     }
     await save();
   })();

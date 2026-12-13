@@ -16,6 +16,24 @@ const safeRecord=value=>value&&typeof value==="object"&&
   /^[a-zA-Z0-9_-]{1,128}$/.test(value.sourceAssetId||"")&&
   /^[0-9a-f]{64}$/.test(value.fingerprint||"");
 
+// Reopen the same saved quiz rather than uploading its pictures and importing
+// its questions again. This receipt is only a hint; the authenticated server
+// must confirm the owner, source fingerprint and final result.
+export async function existingExtractionDraft(sourceJobId){
+  const uid=getSession().user?.uid;
+  if(!uid||!/^[a-f0-9]{64}$/.test(sourceJobId||""))return null;
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(recoveryKey(uid,sourceJobId,"quiz"))||"null");}catch{return null;}
+  if(!safeRecord(saved))return null;
+  const checkpoint=await api("getImportCheckpoint",{jobId:saved.jobId});
+  if(getSession().user?.uid!==uid)throw Error("Account changed.");
+  if(checkpoint.sourceFingerprint!==saved.fingerprint||checkpoint.sourceAssetId!==saved.sourceAssetId||checkpoint.bankOnly!==false)
+    throw Error("Saved quiz receipt does not match this document.");
+  if(checkpoint.status==="succeeded"&&checkpoint.result?.quizId)return {quizId:checkpoint.result.quizId};
+  if(checkpoint.background&&["queued","running","failed"].includes(checkpoint.status))return {jobId:saved.jobId,background:true,status:checkpoint.status};
+  return null;
+}
+
 export async function importApprovedExtraction(prepared,{
   title="Reviewed mathematics extraction",sourceJobId,target="quiz",
   visibility="private",onProgress=()=>{},
