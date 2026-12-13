@@ -245,7 +245,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
         ?{kind:"mimo_pdf_artifact",artifact_id:artifact.id,mode:"vision_page",
           page_number:file.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
         :{kind:"mimo_image_artifact",artifact_id:artifact.id,
-          text:"Extract the actual visible image; do not invent questions."};
+          text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
       await jobRef.update({source});
       const run=await mimo.start(input,uid,file.requestId);
       await jobRef.update({state:"submitted",runId:run.id,source,error:null});
@@ -326,7 +326,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     }
     let page,recoveredFromCheckpoint,verificationUnusable;
     try { ({page,recoveredFromCheckpoint,verificationUnusable}=
-      completedPageForReview(run,job.source)); }
+      completedPageForReview(run,job.source,{contentType:job.contentType})); }
     catch { return {jobId:data.jobId,state:"failed",runId:job.runId,stages:stageRows,error:"MIMO_INVALID_EXTRACTION"}; }
     const decision=run.output?.exports?.diagram_decision_json;
     await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.runId===job.runId)tx.update(ref,{state:"completed"});});
@@ -344,7 +344,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     const mimo=createExtractionTransport(projectKey,fetchImpl),previous=await mimo.run(job.runId);
     if(previous.status==="completed"){
       let valid=false;
-      try{completedPageForReview(previous,job.source);valid=true;}catch{}
+      try{completedPageForReview(previous,job.source,{contentType:job.contentType});valid=true;}catch{}
       if(valid)fail("JOB_NOT_READY");
     }else if(!["failed","cancelled"].includes(previous.status))fail("JOB_NOT_READY");
     const requestId="retry_"+sha(data.jobId+":"+job.runId).slice(0,48),startedAt=new Date(now()).toISOString();
@@ -356,7 +356,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     });
     const input=job.contentType==="application/pdf"
       ?{kind:"mimo_pdf_artifact",artifact_id:job.source.source_artifact_id,mode:"vision_page",page_number:job.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
-      :{kind:"mimo_image_artifact",artifact_id:job.source.source_artifact_id,text:"Extract the actual visible image; do not invent questions."};
+      :{kind:"mimo_image_artifact",artifact_id:job.source.source_artifact_id,text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
     try{
       const run=await mimo.start(input,job.uid,requestId);
       await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.retryRequestId===requestId&&!row.runId)tx.update(ref,{state:"submitted",runId:run.id,error:null});});
