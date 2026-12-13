@@ -36,14 +36,15 @@ test("bank flip container and both faces share the card width", () => {
   assert.match(bankCss, /\.flip-card\.is-flipped\s*\{\s*transform:\s*rotateY\(180deg\);/);
 });
 
-test("teacher card shows disabled Download PDF after Manage and on touch", () => {
+test("teacher card offers saved-quiz PDF download after Manage and on touch", () => {
   const teacher = renderQuiz({ quizId:"quiz-123", title:"Teacher quiz" }, { management:true });
   const student = renderQuiz({ quizId:"quiz-123", title:"Student quiz" });
   const back = teacher.slice(teacher.indexOf('class="qc-face qc-back"'));
-  assert.match(back, /<span class="qc-go">Manage[\s\S]*?<button class="qc-pdf-soon" type="button" disabled/);
-  assert.match(teacher, /class="qc-pdf-soon qc-pdf-front" type="button" disabled/);
-  assert.equal((teacher.match(/title="PDF download coming soon"/g) || []).length, 2);
-  assert.doesNotMatch(student, /qc-pdf-soon|Download PDF/);
+  assert.match(back, /<span class="qc-go">Manage[\s\S]*?<button class="qc-pdf" tabindex="-1" type="button" data-quiz-pdf="quiz-123"/);
+  assert.match(teacher, /class="qc-pdf qc-pdf-front" type="button" data-quiz-pdf="quiz-123"/);
+  assert.equal((teacher.match(/data-quiz-pdf="quiz-123"/g) || []).length, 2);
+  assert.doesNotMatch(renderQuiz({quizId:"trash",title:"Trash",lifecycle:"trashed"},{management:true}),/data-quiz-pdf/);
+  assert.doesNotMatch(student, /qc-pdf|Download PDF/);
   assert.match(flipCss, /\.qc-pdf-front\s*\{\s*display:\s*none;/);
   assert.match(flipCss, /@media \(hover: none\), \(pointer: coarse\), \(prefers-reduced-motion: reduce\)\s*\{\s*\.qc-pdf-front\s*\{\s*display:\s*inline-flex;/);
 });

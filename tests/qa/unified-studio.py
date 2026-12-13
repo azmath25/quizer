@@ -9,6 +9,9 @@ const s={epoch:1,authResolved:true,roleResolved:true,accountStatus:"active",user
 export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{},errorMessage=e=>e.message;
 const threadId="11111111-1111-4111-8111-111111111111";
 const data=async(name,x)=>{
+if(name==="api"&&x.action==="getQuizDraft")return {data:{draft:{title:"Algebra",version:4,itemOrder:["item_1"]}}};
+if(name==="api")window.unexpectedApi=x.action;
+if(name==="mimoQuizPdf"){window.exportArgs=x;return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
 if(x.action==="chat.list")return {managementVersion:1,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
 if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
 if(x.action==="chat.get")return {thread:{id:threadId},messages:[]};
@@ -58,6 +61,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('.job-select').first.click()
   page.get_by_text('Open quiz',exact=True).wait_for()
   assert page.locator('a[href="upload.html?id=cloud-001"]').count()==1
+  with page.expect_download() as dl:
+   page.evaluate('async()=>{ const mod=await import("./js/services/quiz-pdf.js"); await mod.openQuizPdf("quiz_saved"); }')
+  assert dl.value.suggested_filename=="Algebra.pdf"
+  assert page.evaluate('window.exportArgs')==dict(quizId="quiz_saved",draftVersion=4)
+  assert not page.evaluate("window.unexpectedApi")
   assert not errors, errors
   assert page.evaluate('document.documentElement.scrollWidth')<=width
   print('PASS',width,page.evaluate('document.documentElement.scrollWidth'))

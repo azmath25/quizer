@@ -182,10 +182,10 @@ body[data-page="quiz"] .runner-question::after {
 .brand .logo-flip-container { display: inline-flex; align-items: center; align-self: center; line-height: 1; padding-bottom: 4px; }
 .brand .logo-face { line-height: 1; }
 
-/* Teacher quiz cards: PDF buttons are visible feature placeholders.
+/* Teacher quiz cards.
    Desktop: below Manage on the reverse; touch: accessible on the front,
    because touch cards deliberately never flip. */
-.qc-pdf-soon {
+.qc-pdf {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -198,12 +198,13 @@ body[data-page="quiz"] .runner-question::after {
   font: inherit;
   font-size: .78rem;
   font-weight: 650;
-  opacity: .72;
-  cursor: not-allowed;
+  cursor: pointer;
 }
-.qc-pdf-soon .icon { width: 15px; height: 15px; }
-.qc-back .qc-pdf-soon { margin-top: 2px; }
+.qc-pdf .icon { width: 15px; height: 15px; }
+.qc-back .qc-pdf { margin-top: 2px; }
 .qc-pdf-front { display: none; }
+.quiz-card:focus-within .qc-pdf-front { display:inline-flex; }
+.quiz-card:has(.qc-back .qc-pdf:focus) .qc-inner { transform: rotateY(180deg); }
 @media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
   .qc-pdf-front { display: inline-flex; margin-top: 6px; color: var(--muted); }
 }

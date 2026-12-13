@@ -147,6 +147,14 @@ watchSession((next) => {
 // compete with the foreground quiz and increase both latency and cost.
 await startRouter(renderPage);
 document.addEventListener("click", (event) => {
+  const pdf=event.target.closest("[data-quiz-pdf]");
+  if(pdf){
+    event.preventDefault();
+    void import("./services/quiz-pdf.js").then(({openQuizPdf})=>{
+      if(pdf.isConnected)return openQuizPdf(pdf.dataset.quizPdf);
+    }).catch(()=>{if(pdf.isConnected)pdf.textContent="PDF unavailable. Retry";});
+    return;
+  }
   const back = event.target.closest(".qc-back");
   if (back) {
     go(back.closest(".quiz-card").querySelector("a[href]").getAttribute("href"));

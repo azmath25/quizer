@@ -17,7 +17,8 @@ export async function openQuizPdf(quizId){
   const fallback=document.createElement("button");fallback.className="button secondary";fallback.textContent="Print / Save as PDF";fallback.hidden=true;
   const state=document.createElement("span");state.setAttribute("role","status");state.textContent="Loading saved quiz…";
   const content=document.createElement("article");content.className="quizer-print-content";
-  controls.append(close,state,print,fallback);sheet.append(controls,content);document.body.append(sheet);
+  const preview=document.createElement("button");preview.className="button secondary";preview.textContent="Preview";preview.disabled=true;
+  controls.append(close,state,print,preview,fallback);sheet.append(controls,content);document.body.append(sheet);
   const css=document.createElement("style");
   css.textContent=".quizer-print-dialog{position:fixed;inset:0;z-index:100000;overflow:auto;background:var(--surface,#fff);color:var(--text,#111)}.quizer-print-controls{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--border,#ddd);background:var(--surface,#fff)}.quizer-print-controls span{flex:1;min-width:120px}.quizer-print-content{max-width:820px;margin:24px auto;padding:24px;color:#111;background:#fff}.quizer-print-content .preview-question{break-inside:avoid;padding:14px 0;border:0;border-bottom:1px solid #ddd}.quizer-print-content img{max-width:100%;max-height:300px;object-fit:contain}.quizer-print-content .answer-key{display:none}@media(max-width:600px){.quizer-print-content{padding:12px;margin:0}.quizer-print-controls{padding:9px}}@media print{body>*:not(.quizer-print-dialog){display:none!important}html,body{height:auto!important;overflow:visible!important;background:white!important}.quizer-print-dialog{position:static!important;overflow:visible!important;height:auto!important;color:black!important;background:white!important}.quizer-print-controls{display:none!important}.quizer-print-content{margin:0!important;padding:0!important;max-width:none!important}.quizer-print-content .preview-question{break-inside:avoid;box-shadow:none!important}.quizer-print-content .problem-image{break-inside:avoid}@page{size:A4;margin:15mm}}";
   document.head.append(css);
@@ -27,40 +28,47 @@ export async function openQuizPdf(quizId){
   fallback.onclick=()=>{if(current())window.print();};
   sheet.focus();
   try{
-    const {draft,questions:saved}=await api("getQuizDraft",{quizId,includeContent:true}).catch(error=>{
-      if(error.details?.reason!=="INVALID_FIELDS")throw error;
-      return api("getQuizDraft",{quizId});
-    });
+    const {draft}=await api("getQuizDraft",{quizId});
     if(!current())return;
     const ids=draft.itemOrder;
     if(!ids.length)throw Error("Add problems to the saved draft first.");
     const heading=document.createElement("h1");heading.textContent=draft.title||"Quiz";content.append(heading);
-    const rows=saved||[];
-    for(let i=0;!saved&&i<ids.length;i+=40){
-      const pages=[];for(let j=i;j<Math.min(i+40,ids.length);j+=20)pages.push(api("getQuizDraftItems",{quizId,itemIds:ids.slice(j,j+20)}));
-      for(const page of await Promise.all(pages))rows.push(...page.items);
-      if(!current())return;
-      state.textContent="Loaded "+rows.length+" / "+ids.length+" problems";
-    }
-    const fresh=saved?{draft}:await api("getQuizDraft",{quizId});
-    if(!current())return;
-    if(fresh.draft.version!==draft.version||rows.length!==ids.length||rows.some((row,i)=>row.itemId!==ids[i]))throw Error("Draft changed while preparing the PDF. Close and reopen.");
-    const bindings={};for(const row of rows)for(const id of Object.values(row.content.questionAssetBindings||{}))bindings[id]=id;
-    const urls=await resolveImages(bindings,{kind:"quiz_draft",id:quizId});
-    if(!current())return;
-    const questions=document.createElement("div");
-    questions.innerHTML=rows.map((row,i)=>problemPreview(row.content,null,Object.fromEntries(Object.entries(row.content.questionAssetBindings||{}).map(([alias,id])=>[alias,urls[id]])),i,row.points)).join("");
-    content.append(questions);
-    const images=[...questions.querySelectorAll("img")];for(const img of images)img.loading="eager";
-    state.textContent="Preparing mathematics and diagrams…";
-    await Promise.all([typeset(content,{strict:true}),...images.map(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error("Diagram loading timed out.")),20000))]))]);
-    if(!current())return;
-    if(questions.querySelector(".missing-image"))throw Error("A diagram is not available. Repair the draft before exporting.");
+    preview.onclick=async()=>{
+      if(!current()||preview.disabled)return;
+      preview.disabled=true;print.disabled=true;
+      try{
+        const rows=[];
+        for(let i=0;i<ids.length;i+=40){
+          const pages=[];for(let j=i;j<Math.min(i+40,ids.length);j+=20)pages.push(api("getQuizDraftItems",{quizId,itemIds:ids.slice(j,j+20)}));
+          for(const page of await Promise.all(pages))rows.push(...page.items);
+          if(!current())return;
+          state.textContent="Loaded "+rows.length+" / "+ids.length+" problems";
+        }
+        const fresh=await api("getQuizDraft",{quizId});
+        if(!current())return;
+        if(fresh.draft.version!==draft.version||rows.length!==ids.length||rows.some((row,i)=>row.itemId!==ids[i]))throw Error("Draft changed while preparing the PDF. Close and reopen.");
+        const bindings={};for(const row of rows)for(const id of Object.values(row.content.questionAssetBindings||{}))bindings[id]=id;
+        const urls=await resolveImages(bindings,{kind:"quiz_draft",id:quizId});
+        if(!current())return;
+        const questions=document.createElement("div");
+        questions.innerHTML=rows.map((row,i)=>problemPreview(row.content,null,Object.fromEntries(Object.entries(row.content.questionAssetBindings||{}).map(([alias,id])=>[alias,urls[id]])),i,row.points)).join("");
+        content.append(questions);
+        const images=[...questions.querySelectorAll("img")];for(const img of images)img.loading="eager";
+        state.textContent="Preparing mathematics and diagrams…";
+        await Promise.all([typeset(content,{strict:true}),...images.map(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error("Diagram loading timed out.")),20000))]))]);
+        if(!current())return;
+        if(questions.querySelector(".missing-image"))throw Error("A diagram is not available. Repair the draft before exporting.");
+        state.textContent="Ready to print";fallback.hidden=false;preview.hidden=true;
+      }catch(error){
+        if(current()){state.textContent=error.message||"Preview unavailable.";preview.disabled=false;content.replaceChildren(heading);}
+      }finally{if(current())print.disabled=false;}
+    };
+    preview.disabled=false;
     state.textContent="Ready";print.disabled=false;
     let downloading=false;
     print.onclick=async()=>{
       if(!current()||downloading)return;
-      downloading=true;print.disabled=true;fallback.hidden=true;
+      downloading=true;print.disabled=true;preview.disabled=true;
       try{
         state.textContent="Preparing PDF…";
         const services=await getFirebaseServices();
@@ -76,8 +84,9 @@ export async function openQuizPdf(quizId){
         document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
         state.textContent="PDF downloaded.";
       }catch(error){
-        if(current()){state.textContent="Direct PDF unavailable. You can save the rendered quiz using Print / Save as PDF.";fallback.hidden=false;}
-      }finally{downloading=false;if(current())print.disabled=false;}
+        if(current())state.textContent=preview.hidden?"Download failed. Use Print / Save as PDF.":"Download failed. Select Preview to print or save as PDF.";
+      }finally{downloading=false;if(current()){print.disabled=false;preview.disabled=false;}}
     };
+    await print.onclick();
   }catch(error){if(current())state.textContent=error.message||"Could not prepare the PDF.";}
 }
