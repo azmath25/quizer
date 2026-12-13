@@ -15,7 +15,7 @@ export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 git clone --quiet --single-branch --branch release/quizer-simple-20261213 https://github.com/azmath25/mimo-backend.git "$WORK/mimo"
-git -C "$WORK/mimo" checkout --quiet --detach c01d294177a2c42bae2ae609cfe4e086d8eade48
+git -C "$WORK/mimo" checkout --quiet --detach c9b55c3440fef82823c12ecae0fcf2ac136b7da3
 gcloud config set project "$MIMO_PROJECT" --quiet
 (cd "$WORK/mimo" && python3 deployment/quizer-simple-release-cloudshell.py --apply && python3 deployment/publish-quizer-v2-cloudshell.py)
 gcloud config set project "$PROJECT" --quiet
