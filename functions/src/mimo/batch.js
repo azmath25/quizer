@@ -122,7 +122,17 @@ export function createBatchService({
     // instead of repeating a potentially billable operation.
     const mimo=transport();
     try{
+      const native=file.contentType==="application/pdf"&&await mimo.supportsDocuments();
       const artifact=await mimo.upload(file);
+      if(native){
+        // Persist the complete deterministic intent before sending. Recovery
+        // uses the same parent idempotency key, never the legacy page loop.
+        const patch={artifactId:artifact.id,orchestrator:"mimo",state:"running",error:null,updatedAt:time()};
+        await ref.update(patch);
+        const saved={...(await ref.get()).data(),...patch};
+        try{await syncNative(saved);}catch{/* Durable intent will be reconciled by the next sweep. */}
+        return summarize((await ref.get()).data());
+      }
       const ingest=file.contentType==="application/pdf"
         ?await mimo.ingest(artifact.id):{page_count:1};
       const total=ingest?.page_count;
@@ -165,7 +175,7 @@ export function createBatchService({
       documentPages:job.documentPages||0,pageCount:job.pages?.length||0,
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
-      budgetAuthority:"mimo",
+      budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",
       pages:(job.pages||[]).map(p=>({
         number:p.number,state:p.state,runId:p.runId||null,attempt:p.attempt||1,
         priorRunIds:p.priorRunIds||[],
@@ -490,10 +500,82 @@ export function createBatchService({
   // Owner-invoked recovery of durable, known run IDs. There are NO artifact
   // uploads or /runs POST calls here. A failed run remains failed; an
   // indeterminate dispatch with no runId is intentionally not replayed.
+  async function syncNative(job){
+    const mimo=transport(),ref=parentRef(job.jobId);
+    // Only a durable native intent may create/recover the parent. POST is
+    // idempotent at Mimo. Never fall back to independent paid page runs.
+    const remote=job.mimoDocumentId?await mimo.document(job.mimoDocumentId):await mimo.startDocument(job);
+    if(!Array.isArray(remote.pages)||remote.pages.length<1||remote.pages.length>100||
+      !Number.isInteger(remote.document_pages)||remote.document_pages<1||remote.document_pages>100||
+      remote.artifact_id!==job.artifactId)fail("MIMO_INVALID_RESPONSE");
+    const remotePages=remote.pages;
+    if(new Set(remotePages.map(p=>p.page_number)).size!==remotePages.length||
+      remotePages.some(p=>!Number.isInteger(p.page_number)||p.page_number<job.pageStart||p.page_number>remote.document_pages||
+      (job.pageEndRequested&&p.page_number>job.pageEndRequested)||!Number.isInteger(p.revision)||p.revision<1))fail("MIMO_INVALID_RESPONSE");
+    // Commit the parent ID before fetching results. Older polls cannot
+    // replace a newer page revision or a teacher-reviewed checkpoint.
+    await db.runTransaction(async tx=>{
+      const row=(await tx.get(ref)).data();
+      if(!row||row.orchestrator!=="mimo"||row.artifactId!==job.artifactId||
+        (row.mimoDocumentId&&row.mimoDocumentId!==remote.id))fail("JOB_NOT_READY");
+      const old=new Map((row.pages||[]).map(p=>[p.number,p]));
+      const pages=remotePages.map(r=>{
+        const before=old.get(r.page_number);
+        if(before?.state==="completed"||(before?.attempt||1)>r.revision)return before;
+        if(before?.state==="attention"&&before.error==="MIMO_INVALID_EXTRACTION"&&before.runId===r.run_id&&(before.attempt||1)===r.revision)return before;
+        const status=r.status;
+        const terminal=["failed","cancelled","waiting_for_review","quality_failed","missing_run"].includes(status);
+        return {...(before||{}),number:r.page_number,attempt:r.revision,runId:r.run_id||null,priorRunIds:r.prior_run_ids||[],
+          state:terminal?"attention":r.run_id?"submitted":"queued",
+          stage:status==="completed"?"output":before?.stage||"processor",
+          stageStatus:terminal?"failed":status==="completed"?"running":status==="running"?"running":"pending",
+          error:terminal?(status==="quality_failed"?"MIMO_INVALID_EXTRACTION":"MIMO_RUN_"+status.toUpperCase()):null,
+          retryAt:r.next_attempt_at||null,questionCount:before?.questionCount||0,figureCount:before?.figureCount||0};
+      });
+      const all=pages.every(p=>p.state==="completed");
+      const active=pages.some(p=>["submitted","queued"].includes(p.state));
+      tx.update(ref,{mimoDocumentId:remote.id,documentPages:remote.document_pages,pages,
+        state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",
+        error:null,updatedAt:time()});
+    });
+    // Retrieve only newly completed page output. Existing review rows are
+    // never replaced; fetches are bounded per sweep.
+    const current=(await ref.get()).data();
+    const todo=remotePages.filter(r=>r.status==="completed"&&current.pages.some(p=>p.number===r.page_number&&p.state==="submitted"&&p.runId===r.run_id));
+    for(const r of todo.slice(0,5)){
+      let result;
+      try{result=await mimo.run(r.run_id);}catch{continue;}
+      let validated;
+      try{validated=completedPageForReview(result,pageSource(current,r.page_number));}catch{}
+      await db.runTransaction(async tx=>{
+        const snap=await tx.get(ref),record=recordRef(job.jobId,r.page_number),existing=await tx.get(record),row=snap.data();
+        const pages=row?.pages||[],at=pages.findIndex(p=>p.number===r.page_number),old=pages[at];
+        if(!old||old.runId!==r.run_id||old.attempt!==r.revision||old.state!=="submitted")return;
+        const next=pages.slice();
+        if(!validated){
+          next[at]={...old,state:"attention",error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed"};
+        }else{
+          const {page,recoveredFromCheckpoint,verificationUnusable}=validated;
+          if(!existing.exists)tx.create(record,{uid:job.uid,jobId:job.jobId,pageNumber:r.page_number,page,review:null,reviewVersion:0,completedAt:time(),recoveredFromCheckpoint,verificationUnusable});
+          else if(existing.data()?.uid!==job.uid)fail("JOB_NOT_FOUND");
+          const saved=existing.exists?existing.data().page:page;
+          next[at]={...old,state:"completed",questionCount:saved.questions.length,figureCount:saved.questions.filter(q=>q.has_figure).length,
+            hasReconstruction:result.output?.nodes?.compile_png?.status==="completed",recoveredFromCheckpoint,verificationUnusable,
+            stage:"output",stageStatus:"completed",error:null,retryAt:null};
+        }
+        const all=next.every(p=>p.state==="completed"),active=next.some(p=>["submitted","queued"].includes(p.state));
+        tx.update(ref,{pages:next,state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",updatedAt:time()});
+      });
+    }
+  }
   async function reconcile({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>k!=="jobId"))
       fail("INVALID_FIELDS");
     const {job}=await owned(auth,data.jobId);
+    if(job.orchestrator==="mimo"){
+      await syncNative(job);
+      return {...summarize((await parentRef(job.jobId).get()).data()),checkedExistingRuns:0,neverStartedNewRuns:!!job.mimoDocumentId};
+    }
     const known=(job.pages||[]).filter(p=>
       p.state==="attention"&&typeof p.runId==="string"&&p.runId.length>0);
     // A bounded number of status GETs avoids an untrusted client demanding
@@ -512,6 +594,12 @@ export function createBatchService({
     const {ref,job}=await owned(auth,data.jobId);
     const page=(job.pages||[]).find(p=>p.number===data.pageNumber);
     if(!page||page.state!=="attention"||!page.runId||(page.attempt||1)!==data.expectedAttempt)fail("JOB_NOT_READY");
+    if(job.orchestrator==="mimo"){
+      if(!job.mimoDocumentId)fail("JOB_NOT_READY");
+      await transport().retryDocumentPage(job.mimoDocumentId,page.number,data.expectedAttempt);
+      await syncNative(job);
+      return summarize((await ref.get()).data());
+    }
     const run=await transport().run(page.runId);
     // Never replay an unknown delivery or a run requiring approval.
     if(!["failed","cancelled","completed"].includes(run.status))fail("JOB_NOT_READY");
@@ -557,6 +645,10 @@ export function createBatchService({
     let visited=0;
     for(const doc of jobs.values()){
       const job=doc.data();visited++;
+      if(job.orchestrator==="mimo"){
+        try{await syncNative(job);}catch{await parentRef(job.jobId).update({updatedAt:time()});}
+        continue;
+      }
       const stale=(job.pages||[]).find(p=>p.state==="claiming"&&
         now()-Date.parse(p.claimedAt)>180000);
       if(stale){

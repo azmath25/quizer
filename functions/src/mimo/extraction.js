@@ -134,6 +134,28 @@ export function createExtractionTransport(projectKey, fetchImpl) {
         fail("MIMO_INVALID_RESPONSE");
       return artifact;
     },
+    async supportsDocuments() {
+      const cap=await call("/v1/capabilities");
+      return cap?.run_api?.document_jobs_enabled===true;
+    },
+    async startDocument(job) {
+      const body={artifact_id:job.artifactId,workflow_id:EXTRACTION_WORKFLOW.id,
+        version:EXTRACTION_WORKFLOW.version,page_start:job.pageStart,page_end:job.pageEndRequested||null,
+        instructions:"Extract only the visible PDF page. Retain printed question numbers and all diagram descriptions."};
+      const result=await call("/v1/document-jobs",{method:"POST",body:JSON.stringify(body),
+        header:{"Content-Type":"application/json","Idempotency-Key":"quizer-doc-"+job.jobId}});
+      if(!UUID.test(result?.id)||!Array.isArray(result.pages))fail("MIMO_INVALID_RESPONSE");
+      return result;
+    },
+    async document(id) {
+      if(!UUID.test(id))fail("INVALID_FIELDS");
+      return call("/v1/document-jobs/"+encodeURIComponent(id));
+    },
+    async retryDocumentPage(id,n,revision) {
+      if(!UUID.test(id)||!Number.isInteger(n)||n<1||n>100||!Number.isInteger(revision)||revision<1)fail("INVALID_FIELDS");
+      return call("/v1/document-jobs/"+encodeURIComponent(id)+"/pages/"+n+"/retry",
+        {method:"POST",body:JSON.stringify({expected_revision:revision}),header:{"Content-Type":"application/json"}});
+    },
     async ingest(id) {
       return call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/ingest",{method:"POST"});
     },
