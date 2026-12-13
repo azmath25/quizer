@@ -50,7 +50,7 @@ export async function mount(root) {
         result.items
           .map(
             (u) =>
-              `<div class="list-row"><span class="avatar">${e(u.displayName.slice(0, 1).toUpperCase())}</span><div class="row-main"><h3>${e(u.displayName)} ${badge(u.role, "blue")}</h3><p>${e(u.email)} · ${u.emailVerified ? "Verified" : "Unverified"} · ${e(u.accountStatus)}</p><details><summary class="small">Account ID</summary><code class="inline-code">${e(u.id)}</code></details></div><div class="actions"><button class="button secondary small" data-role="${e(u.id)}">Change role</button><button class="button secondary small" data-status="${e(u.id)}">${u.accountStatus === "disabled" ? "Enable" : "Disable"}</button><button class="button ghost small" data-user-events="${e(u.id)}">Activity</button></div></div>`,
+              `<div class="list-row"><span class="avatar">${e(u.displayName.slice(0, 1).toUpperCase())}</span><div class="row-main"><h3>${e(u.displayName)} ${badge(u.role, "blue")}</h3><p>${e(u.email)} · ${u.emailVerified ? "Verified" : "Unverified"} · ${e(u.accountStatus)}</p><details><summary class="small">Account ID</summary><code class="inline-code">${e(u.id)}</code></details></div><div class="actions"><button class="button secondary small" data-role="${e(u.id)}">Change role</button><button class="button secondary small" data-status="${e(u.id)}">${u.accountStatus === "disabled" ? "Enable" : "Disable"}</button><button class="button secondary small" data-ai-access="${e(u.id)}">AI access</button><button class="button ghost small" data-user-events="${e(u.id)}">Activity</button></div></div>`,
           )
           .join(""),
       );
@@ -133,6 +133,24 @@ export async function mount(root) {
               root,
             )),
       );
+      list.querySelectorAll("[data-ai-access]").forEach(b=>{
+        b.onclick=()=>busy(b,async()=>{
+          const targetUid=b.dataset.aiAccess,user=rows.find(u=>u.id===targetUid);
+          const info=await api("getAiAccess",{targetUid});
+          const values=await dialog({
+            title:"AI access",
+            body:"<p>"+e(user.displayName)+" · "+e(user.email)+"</p><p>Chat requests on "+e(info.day)+" UTC · "+info.chatRequests+"</p>"+
+              select("Access within this role","access",[["on","Enabled"],["off","Disabled"]],info.enabled?"on":"off")+
+              textarea("Reason for change","reason","","required maxlength=500"),
+            confirm:"Save",
+          });
+          if(!values)return;
+          const enabled=values.get("access")==="on";
+          if(enabled===info.enabled)return;
+          await api("setAiAccess",{targetUid,enabled,expectedVersion:info.version,reason:values.get("reason")});
+          await load();
+        },root);
+      });
       list
         .querySelectorAll("[data-user-events]")
         .forEach(

@@ -8,8 +8,8 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
   const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
   const client=()=>createMimoClient({...MIMO_CHAT_CONFIG,projectKey,fetchImpl,timeoutMs:15000});
   const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null});
-  async function start(turn,send){
-    const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify(turn));
+  async function start(turn,send,source={}){
+    const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
     const row={...turn,threadId:turn.threadId||randomUUID(),digest,status:"starting",createdAt:now(),nextAt:now()+150000};
     const existing=await db.runTransaction(async tx=>{
       const snap=await tx.get(doc);
@@ -49,7 +49,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
   }
   async function sweep(){
-    const due=await db.collection("mimoChatJobs").where("nextAt","<=",now()).limit(10).get();
+    const due=await db.collection("mimoChatJobs").where("nextAt",">",0).where("nextAt","<=",now()).limit(10).get();
     await Promise.all(due.docs.map(async doc=>{
       const row=doc.data();
       try{

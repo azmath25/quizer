@@ -1,0 +1,66 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import os
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+mock=r"""
+const s={epoch:1,authResolved:true,roleResolved:true,accountStatus:"active",user:{uid:"tester",emailVerified:true,email:"tester@example.invalid"},role:"teacher",capabilities:{teach:true,admin:false},profile:{displayName:"Demo"}};
+export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{},errorMessage=e=>e.message;
+const threadId="11111111-1111-4111-8111-111111111111";
+const data=async(name,x)=>{
+if(x.action==="chat.list")return {managementVersion:1,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
+if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
+if(x.action==="chat.get")return {thread:{id:threadId},messages:[]};
+if(x.schema){window.lastPayload=x;return {status:"running",threadId,requestId:x.request_id};}
+if(x.action==="chat.status")return {status:"completed",reply:String.raw`\quiztitle{Algebra}
+\begin{problem}Solve $x=2$.\answer{2}\end{problem}`,saved:true,threadId};
+if(name==="mimoBatchList")return {jobs:[{jobId:"a".repeat(64),target:"quiz",state:"ready_review",quizId:"cloud-001",draftStatus:"ready",autoDraft:true,fileName:"Test.pdf",createdAt:new Date().toISOString()}]};
+if(name==="mimoBatchStatus")return (await data("mimoBatchList",{})).jobs[0];
+if(name==="mimoExtractList")return {jobs:[]};
+throw Error("unexpected "+name+" "+x.action);
+};
+export const getFirebaseServices=async()=>({functionsSDK:{httpsCallable:(f,name)=>async x=>({data:await data(name,x)})}});
+"""
+dist = Path(__file__).resolve().parents[2] / "dist"
+assert (dist / "ai.html").exists(), "Run npm run build first"
+with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=str(dist))) as server, sync_playwright() as p:
+ Thread(target=server.serve_forever, daemon=True).start()
+ base=f"http://127.0.0.1:{server.server_port}/"
+ b=p.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
+ for width in [390,1280,320]:
+  page=b.new_page(viewport=dict(width=width,height=800))
+  page.set_default_timeout(5500)
+  errors=[]
+  page.on("pageerror",lambda e:errors.append(e))
+  page.on("console",lambda m:print(m.type,m.text[:150]) if m.type=="error" and not m.text.startswith("Failed to load") else None)
+  page.route("**/*",lambda r:r.fulfill(body=mock,content_type="application/javascript") if 'firebase-client.js' in r.request.url else r.continue_() if r.request.url.startswith(base) else r.abort())
+  page.goto(base+"ai.html")
+  page.locator('#ai-choose-mode').wait_for()
+  assert page.evaluate('document.documentElement.scrollWidth')<=width
+  page.locator('#ai-prompt').fill('First request')
+  page.locator('#ai-send').click()
+  page.wait_for_function("window.lastPayload !== undefined")
+  page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
+  assert page.locator('#ai-send').is_enabled()
+  page.locator('#ai-choose-mode').click()
+  page.locator('[data-mode=quiz]').click()
+  page.locator('#ai-prompt').fill('Generate algebra')
+  page.locator('#ai-send').click()
+  page.get_by_text("Preview quiz",exact=True).wait_for()
+  assert page.evaluate('lastPayload.capability')=='quiz.generate'
+  page.get_by_text('Edit',exact=True).first.click()
+  assert page.locator('#ai-prompt').input_value()=='Generate algebra'
+  page.get_by_text('Cancel edit').click()
+  page.locator('#ai-tab-history').click()
+  page.get_by_text('Quiz imports and exports').wait_for()
+  page.locator('#ai-tab-jobs').click()
+  page.locator('.job-select').first.click()
+  page.get_by_text('Open quiz',exact=True).wait_for()
+  assert page.locator('a[href="upload.html?id=cloud-001"]').count()==1
+  assert not errors, errors
+  assert page.evaluate('document.documentElement.scrollWidth')<=width
+  print('PASS',width,page.evaluate('document.documentElement.scrollWidth'))
+  page.close()
+ b.close()
+ server.shutdown()

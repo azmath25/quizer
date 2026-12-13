@@ -43,3 +43,21 @@ test("batched content cannot bypass final draft version recheck",async()=>{
   const f=fixture({fresh:false});await assert.rejects(f.load(),/changed while loading/);
   assert.equal(f.calls.recheck,1);
 });
+
+test("a 100-question snapshot keeps order, chunks SQL and rechecks the complete pin set once",async()=>{
+  const rows=Array.from({length:100},(_,i)=>({itemId:"i_"+i,problemId:"p_"+i,problemRevisionId:"v_"+i,points:1}));
+  let checks=0,groups=0,fresh=true;
+  const reader=createQuizerDraftCompatibility({enabled:true,resolveActor:async()=>actor,
+    loadOwnedDraft:async()=>({quiz:{ownerId:actor.uid},draft:{version:8,itemOrder:rows.map(r=>r.itemId)}}),
+    loadSlots:async()=>rows,resolveOrigin:async()=>{throw Error();},
+    resolveOrigins:async({problemIds})=>{assert.equal(problemIds.length,50);return problemIds.map(()=>"neon_revision");},
+    neonReader:{getProblemForTeacher:async()=>{throw Error();},getProblemBatchForTeacher:async({pins})=>{
+      groups++;assert.equal(pins.length,50);return pins.map(source);}},
+    readLegacySource:async()=>{throw Error();},readRetainedSource:async()=>{throw Error();},
+    recheckDraft:async({problemRefs})=>{checks++;assert.equal(problemRefs.length,100);return fresh;}});
+  const load=()=>reader.snapshot({auth:{uid:actor.uid},quizId:"q"});
+  const result=await load();
+  assert.deepEqual(result.items,rows);assert.equal(result.questions.length,100);
+  assert.equal(groups,2);assert.equal(checks,1);
+  fresh=false;await assert.rejects(load(),/changed/);
+});

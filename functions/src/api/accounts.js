@@ -312,7 +312,10 @@ async function changeAuthority(c, r, mode) {
     updatedAt: c.now,
     updatedBy: c.actor.uid,
   };
-  if (mode === "role")
+  if (mode === "ai") {
+    assert(typeof r.enabled==="boolean","INVALID_FIELDS","Choose an AI access setting.");
+    next.aiEnabled=r.enabled;
+  } else if (mode === "role")
     next.role = enumeration(r.role, ["student", "teacher", "admin"], "role");
   else
     next.accountStatus = enumeration(
@@ -342,24 +345,34 @@ async function changeAuthority(c, r, mode) {
   c.set(p, next);
   const eventId = c.key("chg_", uid);
   c.set(`users/${uid}/authorityChanges/${eventId}`, {
-    before: { role: old.role, accountStatus: old.accountStatus ?? "active" },
-    after: { role: next.role, accountStatus: next.accountStatus ?? "active" },
+    before: { aiEnabled:old.aiEnabled!==false, role: old.role, accountStatus: old.accountStatus ?? "active" },
+    after: { aiEnabled:next.aiEnabled!==false, role: next.role, accountStatus: next.accountStatus ?? "active" },
     reason: r.reason,
     actorId: c.actor.uid,
     changedAt: c.now,
   });
   c.audit(
-    mode === "role" ? "role.changed" : "account.status_changed",
+    mode==="ai" ? "account.ai_changed" : mode === "role" ? "role.changed" : "account.status_changed",
     "user",
     uid,
     {
       affectedUserId: uid,
-      changedFields: [mode === "role" ? "role" : "accountStatus"],
+      changedFields: [mode==="ai" ? "aiEnabled" : mode === "role" ? "role" : "accountStatus"],
     },
   );
   c.notify(uid, "account", "Your account permissions have changed.", null, uid);
   return next;
 }
+// M08, M12. The admin sees quota totals only, never prompts or request fingerprints.
+define("getAiAccess","admin",["targetUid"],async(c,r)=>{
+  const uid=id(r.targetUid),role=await c.get("roles/"+uid);
+  const usage=await c.get("mimoTeacherChatLimits/"+uid,false);
+  const day=c.now.toDate().toISOString().slice(0,10);
+  return {enabled:role.aiEnabled!==false,version:role.version??0,day,
+    chatRequests:usage?.day===day&&Number.isSafeInteger(usage.count)?usage.count:0};
+});
+define("setAiAccess","admin",["targetUid","expectedVersion","enabled","reason"],
+  (c,r)=>changeAuthority(c,r,"ai"),{mutation:true});
 define(
   "setUserRole",
   "admin",

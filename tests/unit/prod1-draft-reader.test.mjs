@@ -9,7 +9,7 @@ const actor={uid:"teacher_1",role:"teacher",
 function fixture(){
   const data={
     "roles/teacher_1":{role:"teacher",accountStatus:"active"},
-    "quizzes/quiz_1":{ownerId:"teacher_1",lifecycle:"active",
+    "quizzes/quiz_1":{schemaVersion:2,ownerId:"teacher_1",lifecycle:"active",
       publishedRevisionId:"pub_1"},
     "quizzes/quiz_1/drafts/current":{version:5},
     "quizzes/quiz_1/draftItems/itm_1":{
@@ -99,4 +99,9 @@ test("Neon outage is never treated as permission-revocation fallback",async()=>{
 test("cannot save draft slots via unapproved hybrid code path",async()=>{
   const reader=createProd1DraftReader(deps(fixture()));
   await assert.rejects(reader.prepareUpserts({}),/release gate/);
+});
+test("the bulk draft endpoint preserves the existing migration boundary",async()=>{
+  const db=fixture(),reader=createProd1DraftReader(deps(db));
+  db.data["quizzes/quiz_1"].schemaVersion=1;
+  await assert.rejects(reader.snapshot({auth,quizId:"quiz_1"}),{reason:"MIGRATION_REQUIRED"});
 });

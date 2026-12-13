@@ -30,11 +30,11 @@ test("Waiting indicator appears on send, uses accessible role, clears in all out
   assert.match(ui,/node\("span","Generating reply…","ai-reply-progress-label"\)/);
   assert.match(ui,/pendingReply&&pendingViewEpoch===chatViewEpoch/);
   assert.match(ui,/pendingReply=false;\s*drawMessages\(\)/);
-  assert.match(ui,/\}catch\(error\)\{\s*pendingReply=false;/);
+  assert.match(ui,/\}catch\(error\)\{\s*if\(sentView!==chatViewEpoch\)return false;\s*pendingReply=false;/);
   assert.match(ui,/\$\("ai-pending-reply"\)\?\.remove\(\)/);
-  assert.match(ui,/chatViewEpoch\+\+;\s*threadId=null/);
-  assert.match(ui,/const view=\+\+chatViewEpoch;/);
-  assert.match(ui,/if\(view!==chatViewEpoch\)return;/);
+  assert.match(ui,/detachChat\(\);\s*threadId=null/);
+  assert.match(ui,/const view=\+\+threadNavigation;/);
+  assert.match(ui,/if\(view!==threadNavigation\)return;\s*detachChat\(\);/);
   assert.equal((ui.match(/sendTeacherChatMessage\(\{/g)||[]).length,1);
   assert.doesNotMatch(ui,/setInterval\(.*(pending|reply|dots)/);
 });

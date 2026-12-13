@@ -112,7 +112,8 @@ export function createAiHub({
       return db.runTransaction(async tx=>{
         const row=await tx.get(ref);
         if(!row.exists||row.data()?.uid!==uid)fail("JOB_NOT_FOUND");
-        if(patch.removed===true&&["queued","running","submitted","accepted","pending","processing"].includes(row.data().state))fail("JOB_ACTIVE");
+        if(patch.removed===true&&(Number.isFinite(row.data().draftNextAt)||
+          ["queued","running","submitted","accepted","pending","processing"].includes(row.data().state)))fail("JOB_ACTIVE");
         tx.update(ref,patch);
         return {updated:true};
       });
@@ -214,7 +215,7 @@ export function createAiHub({
       const {binding,revisionOf}=typed;
       if(binding.instruction)context=(binding.instruction+"\n"+context).slice(0,4000);
       return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:binding.id,revisionOf},
-        ()=>sendMimo({auth,data:{message,context,history,requestId}},binding));
+        ()=>sendMimo({auth,data:{message,context,history,requestId}},binding),{context:data.context,documentId});
     }
     const answer=await sendMimo({auth,data:{message,context,history,requestId}});
     try {

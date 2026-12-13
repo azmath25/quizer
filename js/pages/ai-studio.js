@@ -45,6 +45,7 @@ const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",pro
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
 const MODES={
+  diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
   hint:{name:"Hint",icon:"math",desc:"Get the next step without revealing the solution.",placeholder:"Where are you stuck?"},
   proof:{name:"Proof review",icon:"review",desc:"Identify gaps and possible repairs.",placeholder:"Paste a proof…"},
   designer:{name:"Problem design",icon:"quiz",desc:"Create one problem with a solution.",placeholder:"Describe a problem and difficulty…"},
@@ -483,10 +484,19 @@ async function loadThreads({append=false}={}){
     return false;
   }
 }
+// The server keeps running the detached job. A late callback must never
+// clear a newer prompt, cancel its polling or unlock its send button.
+let threadNavigation=0;
+function detachChat(){
+  chatViewEpoch++;
+  pendingRequest=null;pendingReply=false;busyChat=false;
+  $("ai-send").disabled=false;
+}
 async function openThread(id){
-  const view=++chatViewEpoch;
+  const view=++threadNavigation;
   const data=await teacherChatHistory("chat.get",{threadId:id});
-  if(view!==chatViewEpoch)return;
+  if(view!==threadNavigation)return;
+  detachChat();
   threadId=id;currentThreadMeta=data.thread||null;selectedImage=null;messages=Array.isArray(data?.messages)?data.messages:[];
   hasOlder=data?.hasMore===true;
   revisionOf=null;imageContext="";$("ai-chat-photo").value="";$("pending").replaceChildren();$("ai-prompt").value="";
@@ -511,7 +521,7 @@ async function loadOlder(){
 }
 function newThread(){
   revisionOf=null;
-  chatViewEpoch++;
+  threadNavigation++;detachChat();
   threadId=null;currentThreadMeta=null;messages=[];hasOlder=false;imageContext="";selectedImage=null;
   history.replaceState(null,"","ai.html");
   drawThreads();drawMessages();$("ai-prompt").value="";
@@ -537,12 +547,15 @@ async function sendText(message,context=""){
     let answer;
     if(available.has(capability)){
       answer=await startCapability({message,context,threadId,requestId,capability,revisionOf:revision,image:sentImage});
+      if(sentView!==chatViewEpoch)return false;
       pendingRequest=requestId;
       if(sentView===chatViewEpoch)drawMessages();
       const until=Date.now()+180000;
       while(["starting","running"].includes(answer.status)&&Date.now()<until){
         await new Promise(resolve=>setTimeout(resolve,1800));
+        if(sentView!==chatViewEpoch)return false;
         answer=await teacherChatHistory("chat.status",{requestId});
+        if(sentView!==chatViewEpoch)return false;
       }
       if(answer.status!=="completed"){
         if(sentView===chatViewEpoch){messages=snapshot;pendingReply=false;drawMessages();if(!input.value)input.value=message;}
@@ -575,6 +588,7 @@ async function sendText(message,context=""){
     selectedImage=null;
     return true;
   }catch(error){
+    if(sentView!==chatViewEpoch)return false;
     pendingReply=false;
     if(chatViewEpoch===sentView&&threadId===sentThreadId){
       messages=snapshot;drawMessages();
@@ -584,9 +598,11 @@ async function sendText(message,context=""){
     return false;
   }
   finally{
-    pendingRequest=null;pendingReply=false;busyChat=false;
-    $("ai-pending-reply")?.remove();
-    $("ai-send").disabled=!!(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived;
+    if(sentView===chatViewEpoch){
+      pendingRequest=null;pendingReply=false;busyChat=false;
+      $("ai-pending-reply")?.remove();
+      $("ai-send").disabled=!!(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived;
+    }
   }
 }
 async function chatSubmit(event){
@@ -611,7 +627,9 @@ async function chatSubmit(event){
       const result=await submitMimoExtraction(file,pageNumber,{
         target:"chat",imageAssetId,
       });
+      if(attachmentEpoch!==getSession().epoch)return;
       originalSources.set(result.jobId,file);
+      if(!sameChat())return;
       if(sameChat()){$("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();}
       status("Reading your attachment…");
       if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
@@ -628,8 +646,8 @@ async function chatSubmit(event){
         await new Promise(resolve=>setTimeout(resolve,5000));
       }
       if(attachmentEpoch===getSession().epoch)status("Attachment processing is saved in Documents. You can reopen it without submitting the file again.");
-    }catch(error){status(extractionError(error),true);}
-    finally{busyChat=false;$("ai-send").disabled=false;}
+    }catch(error){if(sameChat())status(extractionError(error),true);}
+    finally{if(attachmentView===chatViewEpoch){busyChat=false;$("ai-send").disabled=false;}}
     return;
   }
   const confirmed=await sendText(prompt,imageContext);

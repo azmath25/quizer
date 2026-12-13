@@ -126,7 +126,7 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
 
 export async function sweepDrafts(deps){
   const {db}=deps;
-  const due=await db.collection("mimoBatchJobs").where("draftNextAt","<=",Date.now()).limit(3).get();
+  const due=await db.collection("mimoBatchJobs").where("draftNextAt",">",0).where("draftNextAt","<=",Date.now()).limit(3).get();
   await Promise.all(due.docs.map(async doc=>{
     const ref=doc.ref,lease=randomUUID();
     const job=await db.runTransaction(async tx=>{

@@ -28,6 +28,7 @@ export function createProd1DraftReader({
     assert(quiz?.lifecycle==="active"&&draft&&
       (quiz.ownerId===actor.uid||actor.role==="admin"),
       "RESOURCE_UNAVAILABLE","Quiz draft unavailable.");
+    assert(quiz.schemaVersion===2,"MIGRATION_REQUIRED","This quiz needs to be migrated before editing.");
     return {quiz,draft};
   };
   const loadSlots=async({actor,quizId,itemIds})=>{
@@ -99,10 +100,10 @@ export function createProd1DraftReader({
   })=>db.runTransaction(async tx=>{
     const paths=["roles/"+actor.uid,"quizzes/"+id(quizId),
       "quizzes/"+id(quizId)+"/drafts/current"];
-    const [r,q,d]=await Promise.all(paths.map(async p=>{
-      const snap=await tx.get(db.doc(p));
-      return snap.exists?snap.data():null;
-    }));
+    // One consistent read for the authority, version and every pinned slot.
+    const refsToRead=[...paths,...itemIds.map(itemId=>"quizzes/"+id(quizId)+"/draftItems/"+id(itemId))].map(p=>db.doc(p));
+    const all=typeof tx.getAll==="function"?await tx.getAll(...refsToRead):await Promise.all(refsToRead.map(ref=>tx.get(ref)));
+    const [r,q,d]=all.slice(0,3).map(s=>s.exists?s.data():null);
     if(!r||r.accountStatus==="disabled"||
        !["teacher","admin"].includes(r.role)||
        r.role!==actor.role||
@@ -111,9 +112,8 @@ export function createProd1DraftReader({
        d?.version!==draftVersion)return false;
     const refs=new Map(problemRefs.map(x=>[x.itemId,x]));
     if(refs.size!==itemIds.length)return false;
-    const found=await Promise.all(itemIds.map(itemId=>
-      tx.get(db.doc("quizzes/"+id(quizId)+
-        "/draftItems/"+id(itemId)))));
+    const found=all.slice(3);
+    if(found.length!==itemIds.length)return false;
     return found.every((snap,i)=>{
       const pin=refs.get(itemIds[i]);
       return snap.exists&&

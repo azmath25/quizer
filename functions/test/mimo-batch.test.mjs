@@ -749,3 +749,61 @@ test("T1: malformed Mimo media type and invalid PNG are rejected without replay"
     assert.equal(calls.filter(v=>v.url.endsWith("/runs")&&v.options.method==="POST").length,postCount);
   }
 });
+
+test("native PDF caps all revisions, schedules one private import and preserves its receipt",async()=>{
+  const db=firestore(),calls=[],fallback=upstream(calls),sent=[];
+  const remote={id:runId(51),artifact_id:ART,document_pages:3,status:"completed",
+    pages:[1,2,3].map(n=>({page_number:n,status:"completed",run_id:runId(n),revision:1}))};
+  const fetchImpl=async(url,opts)=>{
+    if(url.endsWith("/v1/capabilities"))return json({run_api:{document_jobs_enabled:true}});
+    if(url.endsWith("/v1/document-jobs")){sent.push(JSON.parse(opts.body));return json(remote);}
+    if(url.endsWith("/v1/document-jobs/"+remote.id))return json(remote);
+    return fallback(url,opts);
+  };
+  const app=createBatchService({db,projectKey:secret,fetchImpl,autoDraft:true});
+  const started=await app.start({auth:auth(uid),data:request()});
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].quality_retries,0);
+  assert.ok(sent[0].per_page_usd>0&&sent[0].per_page_usd*5*3<=1);
+  assert.equal(sent[0].version,3);
+  assert.equal(started.draftStatus,"pending");
+  const saved=db.records.get("mimoBatchJobs/"+started.jobId);
+  assert.equal(saved.pages.length,3);
+  const {advanceDraft}=await import("../src/mimo/private-draft.js");
+  db.getAll=async(...refs)=>Promise.all(refs.map(ref=>ref.get()));
+  const callsById=new Map(),actions=[];
+  const deps={db,batch:app,storage:{file:path=>({save:async raw=>assert.match(raw.toString(),/quiztitle/)})},
+    account:async id=>({uid:id,emailVerified:true}),
+    dispatch:async(actor,req)=>{
+      assert.equal(actor.uid,uid);
+      if(req.requestId&&callsById.has(req.requestId))return callsById.get(req.requestId);
+      actions.push(req.action);
+      let data={};
+      if(req.action==="createAssetUpload"){
+        db.records.set("assets/ast_source",{ownerId:uid,kind:"source",status:"awaiting_upload"});
+        data={assetId:"ast_source",stagingPath:"temporary"};
+      }else if(req.action==="finalizeAssetUpload")db.records.get("assets/ast_source").status="processing";
+      else if(req.action==="createImportJob"){
+        assert.equal(req.bankOnly,false);assert.equal(req.itemCount,3);assert.equal(req.background,true);
+        data={jobId:"import_1"};
+      }else if(req.action==="stageImportBatch"){
+        assert.equal(req.records.length,3);
+        for(const r of req.records)assert.equal(r.metadata.bankVisibility,"private");
+      }else if(req.action==="getJob")data={status:"succeeded",result:{quizId:"cloud-123"}};
+      else assert.equal(req.action,"sealImportJob");
+      if(req.requestId)callsById.set(req.requestId,{data});
+      return {data};
+    }};
+  assert.equal((await advanceDraft(saved,deps)).draftStatus,"source");
+  db.records.get("assets/ast_source").status="ready";
+  const queued=await advanceDraft(saved,deps);
+  assert.equal(queued.importJobId,"import_1");
+  assert.deepEqual(await advanceDraft(saved,deps),queued);
+  assert.equal(actions.filter(x=>x==="createImportJob").length,1);
+  const result=await advanceDraft({...saved,...queued},deps);
+  assert.deepEqual(result,{draftStatus:"ready",quizId:"cloud-123"});
+  await assert.rejects(advanceDraft({...saved,uid:uid2},deps));
+  await assert.rejects(advanceDraft({...saved,target:"bank"},deps));
+  await assert.rejects(advanceDraft(saved,{...deps,account:async()=>({uid,emailVerified:false})}));
+  assert.equal(sent.length,1);
+});

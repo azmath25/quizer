@@ -379,6 +379,24 @@ test("Teacher marking, penalties, release isolation, statistics and audit", asyn
   assert(events.items.some((e) => e.action === "grade.manually_changed"));
   assert(!JSON.stringify(events).includes("Here is my proof."));
 });
+test("AI access is independent of role, admin-only, audited and version checked",async()=>{
+  const targetUid="student_b",request={targetUid,enabled:false,reason:"Pause assistant",expectedVersion:1};
+  await assert.rejects(call("teacher_b","setAiAccess",request));
+  await assert.rejects(call(targetUid,"getAiAccess",{targetUid}));
+  const day=new Date().toISOString().slice(0,10);
+  await db.doc("mimoTeacherChatLimits/"+targetUid).set({day,count:3,requests:{private:"hidden"}});
+  const info=await call("admin_a","getAiAccess",{targetUid});
+  assert.deepEqual(info,{day,chatRequests:3,enabled:true,version:1});
+  await call("admin_a","setAiAccess",request);
+  await assert.rejects(call("admin_a","setAiAccess",request));
+  const session=await call(targetUid,"getSessionInfo");
+  assert.equal(session.capabilities.resultAi,false);
+  assert.equal((await db.doc("roles/"+targetUid).get()).data().role,"student");
+  assert.equal((await db.collection("users/"+targetUid+"/authorityChanges").get()).size,1);
+  await call("admin_a","setAiAccess",{...request,enabled:true,expectedVersion:2});
+  assert.equal((await call(targetUid,"getSessionInfo")).capabilities.resultAi,true);
+});
+
 test("Canonical role changes with existing tokens; concurrent last-admin protection", async () => {
   await call("admin_a", "setUserRole", {
     targetUid: "teacher_b",
