@@ -25,6 +25,7 @@ export async function importApprovedExtraction(prepared,{
       !(actor.capabilities?.teach||actor.capabilities?.admin))
     throw Error("Verified teacher access required.");
   if(!/^[a-f0-9]{64}$/.test(sourceJobId||""))throw Error("Invalid source job.");
+  const checkActor=()=>{if(getSession().epoch!==actor.epoch||getSession().user?.uid!==actor.user.uid)throw Error("Account changed; reopen the review.");};
   const records=buildApprovedImportRecords(prepared,{title,target,visibility});
   if(typeof prepared.latex!=="string"||!prepared.latex.trim())
     throw Error("Missing verified LaTeX source.");
@@ -47,14 +48,14 @@ export async function importApprovedExtraction(prepared,{
     });
     const sourceAssetId=await uploadAsset(sourceFile,(progress)=>
       onProgress("Source: "+progress.stage),"source");
-    const created=await api("createImportJob",{
+    checkActor();const created=await api("createImportJob",{
       name:title,sourceAssetId,itemCount:records.length,
       bankOnly:target==="bank",sourceFingerprint:fingerprint,background:true,
     },nonce);
     recovery={jobId:created.jobId,sourceAssetId,fingerprint};
     try{localStorage.setItem(checkpointKey,JSON.stringify(recovery));}catch{}
   }
-  rememberJob(recovery.jobId,"Reviewed document import");
+  checkActor();rememberJob(recovery.jobId,"Reviewed document import");
   const checkpoint=await api("getImportCheckpoint",{jobId:recovery.jobId});
   if(checkpoint.sourceFingerprint!==fingerprint||checkpoint.itemCount!==records.length||
       checkpoint.bankOnly!==(target==="bank")||
@@ -73,13 +74,13 @@ export async function importApprovedExtraction(prepared,{
     for(let i=0;i<batches.length;i++){
       const group=batches[i];
       const requestId="aireview_stage_"+(await sourceDigest(JSON.stringify([recovery.jobId,i,group]))).slice(0,40);
-      await api("stageImportBatch",{jobId:recovery.jobId,batchIndex:i,records:group},requestId);
+      checkActor();await api("stageImportBatch",{jobId:recovery.jobId,batchIndex:i,records:group},requestId);
       onProgress("Accepted input "+(i+1)+" of "+batches.length);
     }
     const finish={jobId:recovery.jobId,title,description:"Imported from teacher-reviewed Mimo extraction",
       settings:DEFAULT_SETTINGS,order:records.map(x=>x.importItemKey)};
     const sealId="aireview_seal_"+(await sourceDigest(JSON.stringify(finish))).slice(0,40);
-    await api("sealImportJob",finish,sealId);
+    checkActor();await api("sealImportJob",finish,sealId);
     return {jobId:recovery.jobId,background:true,status:"queued"};
   }
   if(checkpoint.status!=="running")throw Error("Existing import requires manual reconciliation.");

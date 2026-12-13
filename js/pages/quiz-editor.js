@@ -50,6 +50,8 @@ export async function mount(root) {
   if (quizId) return edit(root, quizId);
   return importPage(root);
 }
+// One intake per account in this SPA. File objects must remain alive until seal.
+const activeIntakes=new Set();
 async function importPage(root) {
   const bankOnly = new URLSearchParams(location.search).has("bank");
   let backupManifest = null;
@@ -317,6 +319,12 @@ async function importPage(root) {
     const actor=getSession(),uid=actor.user?.uid;
     if (!uid) throw new Error("Sign in again to import problems.");
     const checkActor=()=>{if(getSession().epoch!==actor.epoch||getSession().user?.uid!==uid)throw Error("Account changed; reopen the import to continue.");};
+    if(activeIntakes.has(uid))throw Error("An import is still receiving files in this tab. Check Jobs before starting another.");
+    activeIntakes.add(uid);
+    const controls=[...root.querySelectorAll("#import-panel input,#import-panel select,#import-panel textarea,#import-panel button")].map(node=>[node,node.disabled]);
+    for(const [node] of controls)node.disabled=true;
+    const unload=e=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",unload);
+    try{
     const progress = (text) => {
       status.textContent = text;
     };
@@ -356,7 +364,7 @@ async function importPage(root) {
         if (existing.status==="succeeded") {
           clearImportRecovery(sessionStorage,uid,bankOnly);
           progress("Import already completed");
-          go(bankOnly?"problems.html":`upload.html?id=${existing.result.quizId}`);
+          if(root.isConnected)go(bankOnly?"problems.html":`upload.html?id=${existing.result.quizId}`);
           return;
         }
         if(existing.background && ["queued","running","failed"].includes(existing.status)){
@@ -364,11 +372,14 @@ async function importPage(root) {
           announceJob(importState.jobId,"Quiz import");
           progress("Import submitted — check Jobs for progress.");return;
         }
-        if (!["running","staging"].includes(existing.status))
-          throw new Error("This import can no longer be resumed.");
-        importState.background=existing.background===true;
-        importState.sourceAssetId=existing.sourceAssetId;
-        importedKeys=existing.processedKeys;
+        if(existing.status==="cancelled"&&existing.background&&existing.sealed===false){
+          importState.jobId=null;importState.importNonce=crypto.randomUUID();importState.background=true;persist();
+        }else{
+          if (!["running","staging"].includes(existing.status))throw new Error("This import can no longer be resumed.");
+          importState.background=existing.background===true;
+          importState.sourceAssetId=existing.sourceAssetId;
+          importedKeys=existing.processedKeys;
+        }
         progress(`Resuming import: ${importedKeys.length} of ${parsed.questions.length} saved`);
       }
       // Create the durable staging receipt as soon as the source is ready.
@@ -484,11 +495,13 @@ async function importPage(root) {
       const q=await api("finishImportJob",finish);
       clearImportRecovery(sessionStorage,uid,bankOnly);
       progress("Saved to Firebase");
-      go(bankOnly?"problems.html":`upload.html?id=${q.quizId}`);
+      if(root.isConnected)go(bankOnly?"problems.html":`upload.html?id=${q.quizId}`);
     } catch(error) {
       progress("Import paused — retry to continue from the last saved problem. Re-select the same files after reloading.");
+      if(!root.isConnected&&getSession().epoch===actor.epoch)toast("Import paused: "+(error.message||"reopen the same files to retry"),{label:"View jobs",onAction:()=>go("activity.html#jobs")});
       throw error;
     }
+    }finally{activeIntakes.delete(uid);window.removeEventListener("beforeunload",unload);for(const [node,disabled] of controls)node.disabled=disabled;}
   });
 }
 async function edit(root, quizId) {
