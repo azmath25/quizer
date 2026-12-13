@@ -1,3 +1,3 @@
 Explicit production publish 2026-12-13
 Core c096ec6296fb3be05febf430643396cb741c1cb3
-AI 760aaf9de119856118ea1418c3670339d6eb6b31
+AI 3421e6c7a2e89e0ba17bc0cc55e53e56f5e400ae
