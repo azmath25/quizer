@@ -39,7 +39,7 @@ test("first question is safely seeded and old backend response still works",()=>
   assert.match(quiz,/if \(a\.firstQuestion\?\.itemId === a\.order\[index\]\)\s*seedItem\(a\.firstQuestion\);/);
   assert.match(quiz,/api\("getAttemptQuestions"/);
   assert.match(legacy,/firstQuestion:?\s*[={]/);
-  assert.match(privateStart,/firstQuestion:/);
+  assert.match(privateStart,/firstQuestion=studentQuestion\(first\)/);
   assert.match(privateStart,/studentItem\(/);
   assert.match(privateStart,/return commitStart\(/);
 });

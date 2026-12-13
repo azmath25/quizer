@@ -28,7 +28,7 @@ test("M1: chat, old threads, PDF jobs and T1 visual artifact remain in one docum
     "ai-chat-form","ai-prompt","ai-messages","ai-snip-math",
     "ai-job-form","ai-job-result","ai-local-source-preview",
     "ai-job-list","ai-tab-chat","ai-tab-jobs","ai-workbench-jobs",
-    "ai-workbench-extract","ai-upload-consent","ai-job-budget"]) {
+    "ai-workbench-extract","ai-upload-consent","ai-destination"]) {
     assert.match(html, new RegExp('id="' + id + '"'), "missing "+id);
   }
   assert.match(ui,/teacherChatHistory\("chat.list"/);
@@ -39,8 +39,8 @@ test("M1: chat, old threads, PDF jobs and T1 visual artifact remain in one docum
   assert.match(ui,/reconcileMimoBatch\(/);
   assert.match(ui,/mountLocalSourcePreview\(/);
   assert.match(ui,/snipPageContent\(/);
-  assert.match(html,/assets\/css\/ai-studio-native-m1.css\?v=m1-20261108/);
-  assert.match(html,/js\/pages\/ai-studio.js\?v=m1-native-20261108/);
+  assert.match(html,/assets\/css\/ai-workspace-native.css\?v=\d+/);
+  assert.match(html,/js\/pages\/ai-studio.js\?v=\d+/);
 });
 
 test("M1: completed PNG viewer exposes download and clear failure state without AI POST", () => {

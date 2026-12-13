@@ -7,7 +7,7 @@ import { getFirebaseServices, getSession } from "../firebase-client.js";
 
 export function canUseMimoTeacherChat(session = getSession()) {
   return !!(
-    session?.roleResolved &&
+    session?.roleResolved && session?.capabilities?.ai!==false &&
     session?.accountStatus === "active" &&
     session?.user?.uid &&
     session.user.emailVerified === true &&

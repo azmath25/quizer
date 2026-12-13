@@ -118,7 +118,9 @@ test("STG1-F.3 captures actual source baseline without modifying functions",()=>
   assert.match(functions,/every 1 minutes/);
   assert.match(functions,/maxInstances:\s*10/);
   assert.match(functions,/maxInstances:\s*5/);
-  assert.doesNotMatch(functions,/serviceAccount\s*:/);
+  const bindings=functions.split("\n").filter(line=>/serviceAccount\s*:/.test(line));
+  assert.equal(bindings.length,2);
+  for(const line of bindings)assert.match(line,/^export const mimo(?:CompileDocument|QuizPdf)=onCall.*serviceAccount:"476816329871-compute@developer\.gserviceaccount\.com"/);
   assert.match(config,/europe-west1/);
 });
 

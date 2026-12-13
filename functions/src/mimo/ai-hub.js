@@ -44,7 +44,7 @@ async function authorize(db,auth) {
   if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
   const role = await db.doc("roles/"+auth.uid).get();
   const value = role.exists ? role.data() : null;
-  if (!value || !["teacher","admin"].includes(value.role) ||
+  if (!value || value.aiEnabled===false || !["teacher","admin"].includes(value.role) ||
       (value.accountStatus ?? "active") !== "active") fail("ROLE_REQUIRED");
   return auth.uid;
 }

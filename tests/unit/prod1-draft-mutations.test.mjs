@@ -124,7 +124,7 @@ test("revoked Firebase role fails under transaction even after SQL preflight",as
     f.db.documents["roles/teacher_1"].accountStatus="disabled";
     return original(fn);
   };
-  await assert.rejects(g.handle(auth,request(item)),/Quiz, author or draft changed/);
+  await assert.rejects(g.handle(auth,request(item)),error=>error.reason==="ACCOUNT_DISABLED");
   assert.equal(f.db.writes,0);
 });
 test("hybrid save enforces draft version and rejects duplicate order",async()=>{

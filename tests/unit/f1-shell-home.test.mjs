@@ -41,7 +41,7 @@ test("F1 home guest has exactly one next action and no decorative/empty second c
     publicQuizzes:[{id:"quiz1",title:"Algebra"}],attempts:[],
   }).run(guest);
   assert.equal(calls.length,1);
-  assert.equal(calls[0].key,"getDashboard");
+  assert.equal(calls[0].key,"getHomeSummary");
   assert.equal((html.match(/Browse quizzes/g)||[]).length,1);
   assert.match(html,/Mathematics quizzes/);
   assert.match(html,/home-content-single/);
@@ -128,7 +128,7 @@ function shellNav(session,{compact=false,page="home"}={}) {
     .replace(/^import .*\n/gm,"")
     .replace(/^export /gm,"")+"\nreturn mountShell;";
   const elements={};
-  const make=()=>({innerHTML:"",style:{setProperty(){}},
+  const make=()=>({dataset:{},innerHTML:"",style:{setProperty(){}},
     addEventListener(){},setAttribute(k,v){this[k]=v},
     removeAttribute(k){delete this[k]},classList:{remove(){},add(){}}});
   for(const selector of ["#site-header","#desktop-nav","#account-link","#mobile-nav",
@@ -144,9 +144,9 @@ function shellNav(session,{compact=false,page="home"}={}) {
   };
   const storage={getItem:()=>null,setItem(){}};
   const window={matchMedia:()=>({matches:compact,addEventListener(){}})};
-  const mount=new Function("watchSession","getSession","icon","e","document",
+  const mount=new Function("location","watchSession","getSession","icon","e","document",
     "window","localStorage",code)(
-      callback=>callback(session),()=>session,icon,escape,dom,window,storage);
+      {hash:""},callback=>callback(session),()=>session,icon,escape,dom,window,storage);
   mount({showAssistant:false,showBackdrop:false});
   return {
     desktop:elements["#desktop-nav"].innerHTML,

@@ -34,9 +34,9 @@ test("timer runs while the first problem loads or a recovery prompt is shown",()
 
 test("question and answer controls no longer block on diagram byte downloads",()=>{
   assert.doesNotMatch(runner,/await loadImages\(/);
-  assert.match(runner,/import \{ resolveImages \} from "\.\.\/services\/assets\.js"/);
-  assert.match(runner,/fillQuestionImages\(bindings, view\);\s*function change/);
-  assert.match(runner,/const images = Object\.fromEntries/);
+  assert.match(runner,/await loadQuizImages\(local,bindings,ctx,\{foreground:true/);
+  assert.match(runner,/fillQuestionImages\(bindings, view\);[\s\S]*?function change/);
+  assert.match(runner,/const images = \{\.\.\.Object\.fromEntries/);
   assert.match(runner,/img\.dataset\.quizImagePending = "true"/);
   assert.match(runner,/img\.src = url/);
   assert.match(runner,/id = "retry-diagrams"/);
@@ -55,10 +55,10 @@ test("rules start is route-safe, and results retry does not silently consume an 
 });
 
 test("home headings align at the same hierarchy outside their cards",()=>{
-  assert.match(home,/<section class="home-section home-results">\s*<div class="section-head">/);
-  assert.match(home,/<div class="panel home-results-panel">/);
+  assert.match(home,/<section class="home-section">\s*<div class="section-head"><h2>Recent results/);
+  assert.match(home,/<div class="panel home-side-panel">/);
   assert.match(homeCSS,/\.home-simple \.home-section > \.section-head[\s\S]*?min-height: 40px/);
-  assert.match(homeCSS,/\.home-results-panel[\s\S]*?display: flex/);
+  assert.match(home, /home-side-panel[\s\S]*?recent\.slice\(0, 3\)/);
 });
 
 test("opening teacher tabs performs no detailed listing request",()=>{

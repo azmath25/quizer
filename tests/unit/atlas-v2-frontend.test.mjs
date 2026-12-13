@@ -16,7 +16,7 @@ test("Atlas v2 is linked in all public entrypoints, once and before body", () =>
     const ref = 'assets/css/atlas-v2.css?v=atlas-20261108';
     assert.equal(html.split(ref).length - 1, 1, name + " missing/duplicate CSS");
     assert.ok(html.indexOf(ref) < html.indexOf("</head>"), name);
-    if (name === "ai") assert.match(html, /ai-studio-atlas-v2\.css\?v=atlas-20261108/);
+    if (name === "ai") assert.match(html, /ai-workspace-native\.css\?v=\d+/);
   }
 });
 
@@ -47,7 +47,7 @@ test("Atlas typography, light/dark tokens, accessible focus and responsive layou
 test("Home has new working dashboard layout but no new API calls", () => {
   const home = read("js/pages/home.js");
   assert.match(home, /apiSWR\("getDashboard"/);
-  assert.equal((home.match(/apiSWR\(/g) || []).length, 1);
+  assert.match(home,/await apiSWR\("getHomeSummary"[\s\S]+catch\(error\)[\s\S]+await apiSWR\("getDashboard"/);
   assert.doesNotMatch(home, /fetch\(|firebase\.functions|localStorage/);
   for (const cls of ["home-intro", "home-content", "home-rail",
     "home-feed", "home-continue"]) {
@@ -114,20 +114,19 @@ test("Studio has one local mode switch and no third navigation visible by defaul
   const js = read("js/pages/ai-studio.js");
   const css = read("assets/css/ai-studio-atlas-v2.css");
   for (const id of ["ai-tab-chat", "ai-tab-jobs", "ai-job-form",
-    "ai-job-budget", "ai-job-total-budget", "ai-job-page",
-    "ai-job-last-page", "ai-upload-consent", "ai-view-jobs",
+    "ai-tab-history", "ai-job-history", "ai-destination", "ai-upload-consent", "ai-view-jobs",
     "ai-job-list", "ai-threads"]) {
     assert.equal(html.split('id="' + id + '"').length - 1, 1, "duplicate/missing " + id);
   }
   assert.match(html, /class="studio-mode-tabs" role="tablist"/);
   assert.doesNotMatch(html, /<nav class="sidenav axiom-nav"/);
-  assert.match(html, /<details class="ai-advanced-settings">/);
+  assert.match(html, /id="ai-tab-history" class="studio-mode"/);
   assert.doesNotMatch(html, /<details class="ai-advanced-settings" open/);
-  assert.match(html, /data-act="inspector" id="ai-view-jobs"/);
-  assert.match(css, /documents-mode \.sidebar\.axiom-sidebar\{display:none!important\}/);
+  assert.match(html, /id="ai-view-jobs"/);
+  assert.match(read("assets/css/ai-workspace-native.css"), /documents-mode \.sidebar\{display:none\}/);
   assert.match(js, /app\.classList\.toggle\("documents-mode",!chat\)/);
   assert.match(js, /if\(!chat\)inspectorVisible=false/);
-  assert.match(js, /inspectorVisible\?"":"none"/);
+  assert.match(js, /app\.classList\.remove\("show-inspector"\)/);
   assert.match(js, /listMimoBatches\(/);
   assert.match(js, /submitMimoBatch\(/);
 });

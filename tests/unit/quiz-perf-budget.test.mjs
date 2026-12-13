@@ -16,15 +16,14 @@ test("opening Quizer does not fire unrelated page-data reads",()=>{
   assert.match(router,/loadModule\(file\)\.catch\(\(\) => \{\}\)/);
 });
 
-test("quiz runner does not fetch every question when the first opens",()=>{
+test("quiz runner warms upcoming permitted items in bounded batches",()=>{
   assert.doesNotMatch(quiz,/warmAll\(/);
   assert.match(quiz,/function warmNearby\(/);
-  assert.match(quiz,/const start = Math\.floor\(\(index \+ 4\) \/ 20\) \* 20/);
-  assert.match(quiz,/a\.order\.slice\(start, start \+ 20\)/);
-  assert.match(quiz,/concurrency: 1/);
-  assert.match(quiz,/batchSize: 20/);
-  assert.match(quiz,/if \(warming \|\| !a\.settings\.allowBack \|\| stopped\) return/);
-  assert.match(quiz,/await prefetchQuestionBatches\(missing/);
+  assert.match(quiz,/if\(warming\|\|!a\.settings\.allowBack\|\|stopped\)return/);
+  assert.match(quiz,/a\.order\.slice\(index\+1\)[^;]*slice\(0,100\)/);
+  assert.match(quiz,/fetchBatch\(ordered\.slice\(i,i\+20\)\)/);
+  assert.match(quiz,/const ids=ordered\.slice\(i,i\+5\)/);
+  assert.match(quiz,/if\(stopped\|\|getSession\(\)\.epoch!==epoch\)return/);
   assert.match(scheduling,/shouldStop\(\)/);
   assert.match(quiz,/fetchItem\(itemId\)/);
 });

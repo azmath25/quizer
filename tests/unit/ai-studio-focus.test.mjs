@@ -38,14 +38,14 @@ test("separate accessible assistant and background jobs with explicit user conse
   assert.match(page,/aria-label="Saved jobs and progress"/);
   assert.match(page,/id="ai-upload-consent" type="checkbox" required/);
   assert.match(page,/id="ai-chat-photo" type="file"/);
-  assert.match(page,/id="ai-job-budget"/);
+  assert.match(page,/id="ai-destination"/);
   assert.match(client,/verifySource/);
   assert.match(client,/exportTeacherReview\(/);
   assert.match(client,/teacher-approved|teacher-reviewed|approved questions/i);
 });
 
 test("P1 Axiom-inspired single-page layout retains real services",()=>{
-  const css=read("assets/css/ai-studio-axiom-p1.css");
+  const css=read("assets/css/ai-workspace-native.css");
   assert.match(page,/class="shell axiom-shell" id="shell"/);
   assert.match(page,/class="sidebar axiom-sidebar"/);
   assert.match(page,/class="axiom-center"/);
@@ -56,8 +56,8 @@ test("P1 Axiom-inspired single-page layout retains real services",()=>{
   assert.match(page,/id="ai-workbench-jobs"/);
   assert.match(page,/id="ai-job-form"/);
   assert.match(page,/id="ai-messages"/);
-  assert.match(page,/assets\/css\/ai-studio-axiom-p1\.css/);
-  assert.match(css,/270px minmax\(0,1fr\)/);
+  assert.match(page,/assets\/css\/ai-workspace-native\.css/);
+  assert.match(css,/248px minmax\(0,1fr\)/);
   assert.match(css,/@media\(max-width:760px\)/);
   assert.match(client,/function openCommands\(/);
   assert.match(client,/STUDIO_COMMANDS/);
@@ -69,7 +69,7 @@ test("P1 Axiom-inspired single-page layout retains real services",()=>{
 
 test("selected job detail refresh corrects stale inspector list state",()=>{
   assert.match(client,/const job=await readMimoBatch\(id\)/);
-  assert.match(client,/state:job\.state/);
+  assert.match(client,/jobs\[index\]=\{\.\.\.jobs\[index\],\.\.\.metadata/);
   assert.match(client,/state:result\.state/);
   assert.match(client,/drawJobs\(\)/);
 });

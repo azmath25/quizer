@@ -84,6 +84,8 @@ define("getSessionInfo", "user", [], async (c) => {
     accountStatus: role.accountStatus ?? "active",
     roleVersion: role.version ?? 0,
     capabilities: {
+      resultAi: role.aiEnabled!==false && c.actor.emailVerified && role.role==="student",
+      ai: role.aiEnabled!==false && c.actor.emailVerified && ["teacher","admin"].includes(role.role),
       teach: c.actor.emailVerified && ["teacher", "admin"].includes(role.role),
       admin: c.actor.emailVerified && role.role === "admin",
     },

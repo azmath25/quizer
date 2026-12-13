@@ -1,3 +1,4 @@
+import {explainResult} from "./mimo/results-explain.js";
 import {chatJobs} from "./mimo/chat-jobs.js";
 import {sweepDrafts} from "./mimo/private-draft.js";
 import {getAuth} from "firebase-admin/auth";
@@ -300,6 +301,7 @@ export const mimoBatchSweep=onSchedule({
  * Keep old mimoTeacherChat available for previously deployed clients.
  */
 const aiHubErrors={
+  RESULT_UNAVAILABLE:"permission-denied",
   AUTH_REQUIRED:"unauthenticated",EMAIL_UNVERIFIED:"permission-denied",
   ROLE_REQUIRED:"permission-denied",INVALID_FIELDS:"invalid-argument",
   THREAD_NOT_FOUND:"not-found",DOCUMENT_NOT_FOUND:"not-found",
@@ -317,9 +319,11 @@ const aiHubErrors={
 export const mimoAiHub=onCall({
   region:REGION,memory:"512MiB",timeoutSeconds:120,maxInstances:2,
   enforceAppCheck:ENFORCE_APP_CHECK,
-  secrets:[QUIZER_MIMO_PROJECT_KEY,NEON_URL],
+  secrets:[QUIZER_MIMO_PROJECT_KEY,...PROD1_BOUND_SECRETS],
 },async request=>{
   try {
+    if(request.data?.action==="results.explain")
+      return await explainResult(request,{db,dispatch:prod1.dispatch,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
     return await createAiHub({db,projectKey:QUIZER_MIMO_PROJECT_KEY.value(),
       databaseUrl:NEON_URL.value()})({auth:request.auth,data:request.data});
   }catch(error) {

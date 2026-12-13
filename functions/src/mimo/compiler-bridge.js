@@ -38,7 +38,7 @@ export async function compileAdminDocument(db,{auth,data}){
 
 // Teacher-only structured quiz export: raw arbitrary TeX remains admin-only.
 export async function compileQuizPdf(db,{auth,data},dispatch,bucket){
-  try{await authorizeExtractionRole(db,auth);}catch{throw new HttpsError("permission-denied","Verified teacher access required.");}
+  try{await authorizeExtractionRole(db,auth,{requireAI:false});}catch{throw new HttpsError("permission-denied","Verified teacher access required.");}
   if(data?.quizId!==undefined){
     try{data=await assembleQuiz(data,{auth,dispatch,db,bucket});}
     catch{throw new HttpsError("failed-precondition","Saved quiz or diagram unavailable. Reopen the latest draft.");}

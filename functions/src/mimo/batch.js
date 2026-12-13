@@ -679,10 +679,20 @@ export function createBatchService({
       // determines which pages are defective and safely eligible.
       await syncNative(job);
       const current=(await ref.get()).data();
-      const revisions=Object.fromEntries(current.pages.map(p=>[String(p.number),p.attempt||1]));
-      const receipt=await transport().retryDocument(current.mimoDocumentId,revisions);
-      if(receipt.retry_count>0)await syncNative(current);
-      return {...summarize((await ref.get()).data()),retryCount:receipt.retry_count||0};
+      // The published Mimo API accepts page-level retries. A lost response
+      // is fenced by the expected revision. Never resubmit unknown deliveries.
+      const pages=current.pages.filter(p=>p.state==="attention"&&p.runId&&p.attempt<3&&
+        ["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION","MIMO_RUN_QUALITY_FAILED"].includes(p.error));
+      let retryCount=0;
+      for(const page of pages.slice(0,3)){
+        const run=await transport().run(page.runId);
+        if(!["failed","completed","cancelled"].includes(run.status)||
+           /unknown|cost_approval_required|provider_authorization_rejected/.test(String(run.output?.error_code||"")))continue;
+        await transport().retryDocumentPage(current.mimoDocumentId,page.number,page.attempt);
+        retryCount++;
+      }
+      if(retryCount)await syncNative(current);
+      return {...summarize((await ref.get()).data()),retryCount};
     }
     // Historical image jobs use one legacy page. Preserve their receipts.
     const pages=(job.pages||[]).filter(p=>p.state==="attention"&&p.runId&&

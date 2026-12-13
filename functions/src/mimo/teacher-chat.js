@@ -51,11 +51,11 @@ function validatePayload(data) {
   if (Buffer.byteLength(input, "utf8") > 11000) fail("INVALID_FIELDS");
   return { requestId: data.requestId, input };
 }
-function authorize(auth, role) {
+function authorize(auth, role, binding) {
   if (typeof auth?.uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(auth.uid))
     fail("AUTH_REQUIRED");
   if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
-  if (!role || !["teacher","admin"].includes(role.role) ||
+  if (!role || role.aiEnabled===false || !(binding?.id==="results.explain"?["student"]:["teacher","admin"]).includes(role.role) ||
       (role.accountStatus ?? "active") !== "active")
     fail("ROLE_REQUIRED");
   return auth.uid;
@@ -84,7 +84,7 @@ export function createTeacherChat({
       ...MIMO_CHAT_CONFIG, ...(binding?{workflowId:binding.workflowId,version:binding.version,costLimitUsd:binding.costLimitUsd}:{}),projectKey, fetchImpl, timeoutMs: 95000,
     });
     const roleDoc = await db.doc("roles/" + auth.uid).get();
-    const uid = authorize(auth, roleDoc.exists ? roleDoc.data() : null);
+    const uid = authorize(auth, roleDoc.exists ? roleDoc.data() : null,binding);
 
     // Atomic daily and rolling-minute quota. No network I/O in the transaction.
     const digest = createHash("sha256").update(body.input).digest("hex");

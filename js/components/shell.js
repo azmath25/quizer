@@ -2,13 +2,12 @@ import { watchSession, getSession } from "../firebase-client.js";
 import { icon, e } from "./ui.js";
 // Brand is the Home link. Each other destination appears only once in
 // the active global navigation (or its compact More menu).
-const AI_INTERFACE_ENABLED = true;
 const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
   ["jobs", "activity.html#jobs", "Jobs"],
   ["teach", "teaching.html", "Teaching"],
-  ...(AI_INTERFACE_ENABLED ? [["ai", "ai.html", "AI Studio"]] : []),
+  ["ai", "ai.html", "AI Studio"],
   ["admin", "admin.html", "Admin"],
 ];
 const THEMES = {
@@ -115,7 +114,9 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   let assistantModule=null;
   const draw = (s) => {
     const page = document.body.dataset.page;
+    const AI_INTERFACE_ENABLED=s.capabilities.ai!==false;
     const nav = links
+      .filter(([key]) => key !== "ai" || AI_INTERFACE_ENABLED)
       .filter(([key]) => key !== "teach" || s.capabilities.teach)
       .filter(([key]) => key !== "admin" || s.capabilities.admin)
       .filter(([key]) => key !== "ai" || s.capabilities.teach || s.capabilities.admin)

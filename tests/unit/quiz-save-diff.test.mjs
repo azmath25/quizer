@@ -59,7 +59,7 @@ test("editor save handler remains separate from TeX imports and publish", {
   skip: !existsSync(new URL("../../js/pages/quiz-editor.js", import.meta.url)),
 }, () => {
   const editor = readFileSync(new URL("../../js/pages/quiz-editor.js", import.meta.url), "utf8");
-  const save = editor.split("  async function save() {")[1]?.split("  async function previewPage(")[0];
+  const save = editor.split("  async function save() {")[1]?.split("  function previewPage(")[0];
   assert.ok(save, "editor save handler exists");
   assert.match(save, /buildFinalQuizSaveRequest/);
   assert.match(save, /changedQuizSlots/);
@@ -94,7 +94,7 @@ test("acknowledged 500-question edits do not refetch the full quiz draft",()=>{
   const editor=readFileSync(
     new URL("../../js/pages/quiz-editor.js",import.meta.url),"utf8");
   const save=editor.split("  async function save() {")[1]
-    ?.split("  async function previewPage(")[0];
+    ?.split("  function previewPage(")[0];
   assert.ok(save,"Editor save method required");
   assert.doesNotMatch(save,/api\("getQuizDraft"/,
     "A full draft read after a delta save re-fetches 500 slots");

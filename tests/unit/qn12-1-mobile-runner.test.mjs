@@ -57,7 +57,7 @@ test("QN12.1 timer digits remain fixed width",()=>{
 });
 
 test("QN12.1 gesture navigation excludes inputs, buttons and horizontally scrolling math",()=>{
-  assert.match(js,/event\.target\.closest\([\s\S]*"button, a, input, textarea, select, label, \[contenteditable\], \.math-content, \[role=button\]"/);
+  assert.match(js,/event\.target\.closest\([\s\S]*"button, a, input, textarea, select, label, canvas, \.answer-area, \[contenteditable\], \.math-content, \[role=button\]"/);
   assert.match(js,/Math\.abs\(dx\) > 90/);
   assert.match(js,/document\.documentElement\.dataset\.input !== "touch"/);
 });

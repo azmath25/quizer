@@ -54,7 +54,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       const row=doc.data();
       try{
         const role=(await db.doc("roles/"+row.uid).get()).data();
-        if(!["teacher","admin"].includes(role?.role)||(role.accountStatus??"active")!=="active"){
+        if(role?.aiEnabled===false||!["teacher","admin"].includes(role?.role)||(role.accountStatus??"active")!=="active"){
           await doc.ref.update({status:"blocked",message:null,nextAt:null});return;
         }
         await read(row.uid,row.requestId);

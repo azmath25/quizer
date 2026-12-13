@@ -34,7 +34,10 @@ test("latest backend compatibility utilities remain used on results route", () =
 });
 test("Quizer Pages deployment follows canonical main only and never deploys Firebase", () => {
   const pkg=read(".github/workflows/quizer-github-pages.yml");
-  assert.match(pkg,/branches:\s*\n\s*- main\s*\n/);
+  assert.match(pkg,/workflow_dispatch:/);
+  assert.match(pkg,/if: github\.ref_name == 'main'/);
+  assert.equal((pkg.match(/actions\/checkout/g)||[]).length,1);
+  assert.match(pkg,/ref: main/);
   assert.doesNotMatch(pkg,/work\/quizer-audit-optimization-2026-11/);
   assert.doesNotMatch(pkg,/design\/frontend-context-layout-2026-11-05/);
   assert.doesNotMatch(pkg,/firebase deploy|firebase-tools|gcloud run deploy/i);

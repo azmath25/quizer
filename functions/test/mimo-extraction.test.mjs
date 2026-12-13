@@ -33,7 +33,7 @@ function firestore(){
     collection(name){return {
       where(field,op,uid){
         if(field!=="uid"||op!=="==")throw Error("unexpected query");
-        return {limit(){return {get:async()=>({docs:[...docs.entries()]
+        return {orderBy(){return this;},limit(){return {get:async()=>({docs:[...docs.entries()]
           .filter(([key,val])=>key.startsWith(name+"/")&&val.uid===uid)
           .map(([key,val])=>({id:key.split("/").at(-1),data:()=>val}))})};}};
       },

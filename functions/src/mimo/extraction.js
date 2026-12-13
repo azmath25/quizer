@@ -40,11 +40,11 @@ function authorizeAuth(auth) {
   if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
   return auth.uid;
 }
-export async function authorizeExtractionRole(db, auth) {
+export async function authorizeExtractionRole(db, auth,{requireAI=true}={}) {
   const uid = authorizeAuth(auth);
   const role = await db.doc("roles/" + uid).get();
   const r = role.exists ? role.data() : null;
-  if (!r || !["teacher","admin"].includes(r.role) ||
+  if (!r || (requireAI&&r.aiEnabled===false) || !["teacher","admin"].includes(r.role) ||
       (r.accountStatus ?? "active") !== "active") fail("ROLE_REQUIRED");
   return uid;
 }
@@ -277,10 +277,9 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
         Object.keys(data).some(key=>key!=="limit"))) fail("INVALID_FIELDS");
     const limit=data?.limit ?? 25;
     if(!Number.isInteger(limit)||limit<1||limit>50)fail("INVALID_FIELDS");
-    // Ownership filter is executed server-side. Sorting in memory avoids an
-    // unnecessary Firestore composite index on the first deployment.
+    // Order before limiting so recent documents stay visible after the 50th upload.
     const docs=await db.collection("mimoExtractionJobs")
-      .where("uid","==",uid).limit(50).get();
+      .where("uid","==",uid).orderBy("createdAt","desc").limit(50).get();
     const rows=docs.docs.map(item=>({id:item.id,...item.data()}))
       .sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")))
       .slice(0,limit);

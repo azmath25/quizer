@@ -71,11 +71,11 @@ test("QN12-B fail-closed prefetch bounds and renderer contracts",async()=>{
       ["itm_1"],async()=>{},opts),TypeError);
   await assert.rejects(prefetchQuestionBatches(
     Array.from({length:501},(_,i)=>"itm_"+i),async()=>{}),TypeError);
-  assert.match(source,/await prefetchQuestionBatches\(missing,/);
-  assert.match(source,/Promise\.allSettled\(ids\.map\(\(id\) => fetchItem\(id\)\)\)/);
+  assert.match(source,/fetchBatch\(ordered\.slice\(i,i\+20\)\)/);
+  assert.match(source,/Promise\.allSettled\(ids\.map\(fetchItem\)\)/);
   assert.match(source,/aria-current="step"/);
   assert.match(source,/\.focus\(\{preventScroll:true\}\)/);
-  const warm=source.slice(source.indexOf("async function warmAll()"),
+  const warm=source.slice(source.indexOf("async function warmNearby()"),
     source.indexOf("async function showQuestion()"));
   assert.doesNotMatch(warm,/loadImages\(/);
 });
