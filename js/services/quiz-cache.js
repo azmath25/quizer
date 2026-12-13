@@ -40,7 +40,7 @@ document.addEventListener("session-cleared",()=>{
     return txDone(t);
   }).catch(()=>{});
 });
-export async function quizCache(attemptId,revision=null){
+export async function quizCache(attemptId,revision=null,{immediate=false,hydrate=true}={}){
   const {user,epoch}=getSession();
   const scope={uid:user?.uid,epoch,generation,key:JSON.stringify([user?.uid,attemptId]),revision,items:new Map()};
   if(!scope.uid)return scope;
@@ -48,6 +48,15 @@ export async function quizCache(attemptId,revision=null){
   if(prior&&valid(prior)&&(!revision||prior.revision===revision))return prior;
   const flightKey=JSON.stringify([scope.key,revision,epoch,generation]);
   if(scopeFlights.has(flightKey))return scopeFlights.get(flightKey);
+  const rememberScope=value=>{
+    if(!valid(value))return;
+    scopes.delete(value.key);scopes.set(value.key,value);
+    while(scopes.size>12)scopes.delete(scopes.keys().next().value);
+  };
+  // A freshly authorized, pinned revision can render without IndexedDB.
+  // Hydration only fills missing immutable content; it cannot overwrite a
+  // question already returned by the server while the local read was pending.
+  if(immediate&&revision){rememberScope(scope);if(!hydrate)return scope;}
   const task=(async()=>{
     try{
       const d=await db();if(!d||!valid(scope))return scope;
@@ -55,13 +64,13 @@ export async function quizCache(attemptId,revision=null){
       if(!valid(scope))return scope;
       const recent=rows.filter(row=>Date.now()-row.at<TTL).sort((a,b)=>b.at-a.at);
       scope.revision=revision||recent[0]?.revision||null;
-      for(const row of recent)if(row.revision===scope.revision)scope.items.set(row.item.itemId,row.item);
+      for(const row of recent)if(row.revision===scope.revision&&!scope.items.has(row.item.itemId))scope.items.set(row.item.itemId,row.item);
     }catch{}
     return scope;
   })();
   scopeFlights.set(flightKey,task);
-  task.then(value=>{if(valid(value)){scopes.delete(value.key);scopes.set(value.key,value);while(scopes.size>12)scopes.delete(scopes.keys().next().value);}}).finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
-  return task;
+  task.then(value=>{if(!immediate||!revision)rememberScope(value);}).finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
+  return immediate&&revision?scope:task;
 }
 export function pinCache(scope,revision){
   if(scope.revision!==revision){scope.items.clear();scope.revision=revision;}

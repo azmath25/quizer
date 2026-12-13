@@ -81,6 +81,8 @@ export function api(action, data = {}, requestId) {
   return p;
 }
 async function call(action, data = {}, requestId) {
+  const started=performance.now();
+  let diagnostic=false;try{diagnostic=sessionStorage.getItem('quizer:perf')==='1';}catch{}
   const before=getSession();
   const c = await getFirebaseServices();
   const epoch = getSession().epoch;
@@ -97,6 +99,7 @@ async function call(action, data = {}, requestId) {
     retryableRequests.delete(key);
   }
   let response;
+  const dispatched=performance.now();
   try {
     response = await c.functionsSDK.httpsCallable(
       c.functions,
@@ -110,6 +113,8 @@ async function call(action, data = {}, requestId) {
         getSession().epoch === epoch)
       retryableRequests.set(key, requestId);
     throw error;
+  } finally {
+    if(diagnostic)console.debug('[Quizer timing]',action,{sdkMs:Math.round(dispatched-started),rpcMs:Math.round(performance.now()-dispatched),totalMs:Math.round(performance.now()-started)});
   }
   if (getSession().epoch !== epoch)
     throw Object.assign(

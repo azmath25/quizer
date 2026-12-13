@@ -241,9 +241,8 @@ export function createSecureBundleAttemptService({
       index===c.a.currentFrontier || index===c.a.currentFrontier+1,
       "INVALID_FIELDS","You can only continue to the next problem.");
     const itemId=c.a.order[index];
-    const s=await source(c.a,true);
+    const [s,answer]=await Promise.all([source(c.a,true),loadAnswer({attemptId:c.attemptId,itemId})]);
     const item=await s.getItem(itemId);
-    const answer=await loadAnswer({attemptId:c.attemptId,itemId});
     const student={...studentItem(item),answer:sanitizedAnswer(answer)};
     assert(byteSize(student)<=MAX_RESPONSE_BYTES,"RESOURCE_UNAVAILABLE",
       "Single question exceeds the response size limit.");
