@@ -110,10 +110,10 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 <link rel="stylesheet" href="assets/css/ai-studio-production.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-axiom-p1.css?v=p1-20261107-2">
 <link rel="stylesheet" href="assets/css/ai-studio-native-m1.css?v=m1-20261108">
-<script type="module" src="js/pages/ai-studio.js?v=20261213-workspace"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261213-preferences"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
 <link rel="stylesheet" href="assets/css/ai-studio-atlas-v2.css?v=20261212-critical">
-<link rel="stylesheet" href="assets/css/ai-workspace.css?v=20261213">
+<link rel="stylesheet" href="assets/css/ai-workspace.css?v=20261213-preferences">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -282,7 +282,20 @@ dialog{border:0;padding:0;width:min(92vw,580px);max-width:580px;border-radius:20
 <div class="toast-area" id="toast" role="status" aria-live="polite"></div>
 <dialog id="type-dialog" aria-labelledby="type-title"><div class="modal"><div class="modal-head"><div><h2 id="type-title">What shall we work on?</h2><p>Choose the type of work for your next conversation.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><div class="types" id="types"></div></div></dialog>
 <dialog id="rename-dialog" aria-labelledby="rename-title"><div class="modal"><div class="modal-head"><div><h2 id="rename-title">Rename conversation</h2><p>This display name is saved on this device; the server history stays unchanged.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><form id="rename-form"><input id="rename-input" class="modal-input" maxlength="100" required aria-label="New conversation title"><div class="modal-actions"><button class="secondary" type="button" data-act="close-dialog">Cancel</button><button class="primary" type="submit">Save title</button></div></form></div></dialog>
-<dialog id="settings-dialog" aria-labelledby="settings-title"><div class="modal"><div class="modal-head"><div><h2 id="settings-title">Studio preferences</h2><p>Shape the workspace to match your focus.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><label class="setting"><span><strong>Cursor spotlight</strong><small>A soft blue glow follows the pointer.</small></span><input type="checkbox" id="spot-toggle" class="toggle"></label><label class="setting"><span><strong>Animated atmosphere</strong><small>Slow moving gradient; respects reduced-motion preference.</small></span><input type="checkbox" id="motion-toggle" class="toggle"></label><div class="setting"><span><strong>Saved history</strong><small>Conversations and job records are read from your authenticated account, not generated as a local demo.</small></span></div><div class="modal-actions"><button class="primary" type="button" data-act="close-dialog">Done</button></div></div></dialog>
+<dialog id="settings-dialog" aria-labelledby="settings-title" aria-describedby="settings-description">
+  <div class="preferences-panel">
+    <header class="preferences-head">
+      <div><h2 id="settings-title">Preferences</h2><p id="settings-description">Adjust how the AI workspace behaves.</p></div>
+      <button class="preferences-close icon-btn" type="button" data-act="close-dialog" aria-label="Close preferences" autofocus><svg class="ico" aria-hidden="true"><use href="#ic-x"/></svg></button>
+    </header>
+    <div class="preferences-options">
+      <label class="preferences-row"><span><strong>Cursor spotlight</strong><small>Highlight the pointer with a soft glow.</small></span><input type="checkbox" id="spot-toggle" class="preferences-switch" role="switch"></label>
+      <label class="preferences-row"><span><strong>Animated background</strong><small>Show subtle motion in the workspace.</small></span><input type="checkbox" id="motion-toggle" class="preferences-switch" role="switch"></label>
+    </div>
+    <div class="preferences-history"><svg class="ico" aria-hidden="true"><use href="#ic-shield"/></svg><div><strong>Saved history</strong><p>Conversations and jobs are stored in your account.</p></div><span class="preferences-account">Account-based</span></div>
+    <footer class="preferences-footer"><button id="ai-reset-preferences" type="button" class="preferences-reset">Reset to default</button><button class="button primary" type="button" data-act="close-dialog">Done</button></footer>
+  </div>
+</dialog>
 <div class="snip" id="snip"><div class="snip-info">Drag over visible conversation text · Esc to cancel</div><div class="snip-rect" id="snip-rect" hidden></div><button class="snip-exit" data-act="cancel-snip" aria-label="Cancel text snip"><svg class="ico"><use href="#ic-x"/></svg></button></div>
 
 <dialog id="ai-command-dialog" aria-labelledby="ai-command-heading" class="axiom-command-dialog">

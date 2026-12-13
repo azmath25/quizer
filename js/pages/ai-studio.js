@@ -1090,20 +1090,50 @@ function wireOriginalChrome(){
       item.append(remove);pending.append(item);
     }
   });
+  // Dialogs are siblings of #app, not children. Bind their close controls
+  // directly so X, Cancel and Done work in every Studio dialog.
+  for(const dialog of document.querySelectorAll("body[data-page='ai'] > dialog")){
+    for(const button of dialog.querySelectorAll('[data-act="close-dialog"]')){
+      button.type="button";
+      button.addEventListener("click",()=>{if(dialog.open)dialog.close();});
+    }
+  }
+  // Optional effects default OFF: the previous CSS disabled them regardless
+  // of the old stored flags. Do not unexpectedly activate animations.
   const settings=(()=>{
-    try{return JSON.parse(localStorage.getItem("quizer.ai.visual.v1")||"{}");}catch{return {};}
+    try{return JSON.parse(localStorage.getItem("quizer.ai.visual.v2")||"{}")||{};}catch{return {};}
   })();
-  $("spot-toggle").checked=settings.spot!==false;
-  $("motion-toggle").checked=settings.motion!==false;
+  $("spot-toggle").checked=settings.spot===true;
+  $("motion-toggle").checked=settings.motion===true;
+  const workspace=$("workspace");
+  let spotlightFrame=0;
+  const moveSpotlight=event=>{
+    if(spotlightFrame)return;
+    const x=event.clientX,y=event.clientY;
+    spotlightFrame=requestAnimationFrame(()=>{
+      spotlightFrame=0;
+      if(!$("spot-toggle").checked)return;
+      const rect=workspace.getBoundingClientRect();
+      workspace.style.setProperty("--mx",(x-rect.left)+"px");
+      workspace.style.setProperty("--my",(y-rect.top)+"px");
+    });
+  };
   const applySettings=()=>{
     const spotlight=$("spot-toggle").checked,motion=$("motion-toggle").checked;
-    $("workspace").style.setProperty("--spotlight",spotlight?"1":"0");
-    $("workspace").style.setProperty("--aurora",motion?"block":"none");
-    try{localStorage.setItem("quizer.ai.visual.v1",
+    workspace.classList.toggle("pref-spotlight",spotlight);
+    workspace.classList.toggle("pref-motion",motion);
+    workspace.removeEventListener("pointermove",moveSpotlight);
+    if(spotlight)workspace.addEventListener("pointermove",moveSpotlight,{passive:true});
+    else if(spotlightFrame){cancelAnimationFrame(spotlightFrame);spotlightFrame=0;}
+    try{localStorage.setItem("quizer.ai.visual.v2",
       JSON.stringify({spot:spotlight,motion}));}catch{}
   };
   listen("spot-toggle","change",applySettings);
-  listen("motion-toggle","change",applySettings);applySettings();
+  listen("motion-toggle","change",applySettings);
+  listen("ai-reset-preferences","click",()=>{
+    $("spot-toggle").checked=false;$("motion-toggle").checked=false;applySettings();
+  });
+  applySettings();
   app.addEventListener("click",event=>{
     const target=event.target.closest("[data-act]");if(!target)return;
     const act=target.dataset.act;
@@ -1121,8 +1151,6 @@ function wireOriginalChrome(){
     else if(act==="search"){
       if(innerWidth<=760)app.classList.add("show-sidebar");
       $("ai-chat-search").focus();
-    }else if(act==="close-dialog"){
-      const dlg=target.closest("dialog");if(dlg?.open)dlg.close();
     }else if(act==="attach")$("ai-chat-photo").click();
   });
   window.addEventListener("resize",applyStudioLayout,{passive:true});

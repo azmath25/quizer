@@ -119,3 +119,45 @@ body[data-page="ai"] .axiom-studio .inspector[hidden]{display:none!important}
  .axiom-studio .ai-page-row .ai-secondary{max-width:115px}
 }
 @media(max-height:520px){.axiom-studio #ai-chat-panel.empty-chat{padding-bottom:0}.axiom-studio .ai-empty-state p{display:none}.axiom-studio #ai-chat-panel.empty-chat .conversation.axiom-thread{padding-bottom:8px}.axiom-studio .ai-empty-state h1{font-size:20px}}
+
+/* Preferences: dialogs are outside .app, so use global Quizer tokens. */
+body[data-page="ai"] #settings-dialog {
+  width:min(480px,calc(100% - 28px));max-width:480px;height:auto;
+  max-height:calc(100dvh - 32px);margin:auto;padding:0;
+  border:1px solid var(--border);border-radius:16px;
+  background:var(--surface);color:var(--text);box-shadow:var(--shadow-lift);
+  overflow:auto;font:inherit;
+}
+body[data-page="ai"] #settings-dialog::backdrop{background:var(--overlay);backdrop-filter:blur(2px)}
+#settings-dialog .preferences-panel{padding:22px}
+#settings-dialog .preferences-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:18px;border-bottom:1px solid var(--border)}
+#settings-dialog .preferences-head h2{font-size:21px;letter-spacing:-.035em;font-weight:750;line-height:1.3;margin:0 0 5px}
+#settings-dialog .preferences-head p{font-size:13px;line-height:1.5;color:var(--muted);margin:0}
+#settings-dialog .preferences-close{display:grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:9px;cursor:pointer}
+#settings-dialog .preferences-close:hover{background:var(--surface-alt)}
+#settings-dialog .preferences-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:17px 0;border-bottom:1px solid var(--border);cursor:pointer}
+#settings-dialog .preferences-row>span{min-width:0;flex:1}
+#settings-dialog strong{font-weight:700;font-size:13px;color:var(--text);line-height:1.5}
+#settings-dialog .preferences-row small{display:block;font-size:12px;line-height:1.5;margin-top:4px;color:var(--muted)}
+#settings-dialog input.preferences-switch{appearance:none;-webkit-appearance:none;display:block;position:relative;flex:0 0 42px;width:42px;min-width:42px;height:24px;min-height:24px;padding:0;margin:0;border:1px solid var(--border-strong);border-radius:20px;background:var(--surface-alt);box-shadow:none;cursor:pointer}
+#settings-dialog input.preferences-switch::before{content:"";position:absolute;width:16px;height:16px;top:3px;left:3px;border-radius:50%;background:var(--muted);transition:transform .15s}
+#settings-dialog input.preferences-switch:checked{background:var(--brand);border-color:var(--brand)}
+#settings-dialog input.preferences-switch:checked::before{background:var(--on-brand);transform:translateX(18px)}
+#settings-dialog .preferences-history{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:start;gap:10px;padding:15px 12px;margin-top:16px;background:var(--surface-alt);border:1px solid var(--border);border-radius:10px}
+#settings-dialog .preferences-history>.ico{margin-top:2px;color:var(--muted)}
+#settings-dialog .preferences-history p{font-size:12px;color:var(--muted);line-height:1.5;margin:3px 0 0}
+#settings-dialog .preferences-account{font-size:10px;color:var(--muted);white-space:nowrap;padding:4px 6px;border:1px solid var(--border);border-radius:6px}
+#settings-dialog .preferences-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px}
+#settings-dialog .preferences-reset{padding:9px 0;min-height:40px;background:none;border:0;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;text-align:left}
+#settings-dialog .preferences-reset:hover{color:var(--brand)}
+#settings-dialog .preferences-footer .button{min-width:90px;min-height:40px;border-radius:8px}
+#settings-dialog :is(button,input):focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+@media(max-width:420px){#settings-dialog .preferences-panel{padding:17px}#settings-dialog .preferences-history{grid-template-columns:18px minmax(0,1fr)}#settings-dialog .preferences-account{grid-column:2;justify-self:start}}
+/* Effects are opt-in and limited to chat; no animation for documents. */
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ .axiom-studio:not(.documents-mode) .stage.axiom-stage.pref-spotlight::before{display:block!important;background:radial-gradient(300px circle at var(--mx,50%) var(--my,30%),var(--brand-tint),transparent 80%);opacity:.45;pointer-events:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .axiom-studio:not(.documents-mode) .stage.axiom-stage.pref-motion::after{display:block!important;background:radial-gradient(ellipse,var(--brand-tint),transparent 70%);opacity:.5;filter:none;animation:aurora 17s ease-in-out infinite alternate;pointer-events:none}
+}
+@media(prefers-reduced-motion:reduce){#settings-dialog .preferences-switch::before{transition:none}}
