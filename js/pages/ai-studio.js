@@ -345,7 +345,7 @@ function drawThreads(){
 // Recheck the original reply on reopen. Keep literal delimiters outside MathJax.
 function latexReport(text){
   const issues=latexDiagnostics(text);
-  const report=node("details","","ai-latex-report");
+  const report=node("details","","ai-latex-report"),source=node("pre",text);
   report.open=issues.length>0;
   report.append(node("summary",issues.length
     ?"Check LaTeX delimiters in this reply"
@@ -355,14 +355,25 @@ function latexReport(text){
     for(const issue of issues){
       const lines=text.slice(0,issue.index).split("\n");
       const where="Line "+lines.length+", column "+([...lines.at(-1)].length+1);
-      const row=node("li",where+(issue.unexpected?" · Unexpected ":" · Missing closing "));
-      row.append(node("code",issue.unexpected||issue.end));
+      const row=node("li"),jump=node("button",where+(issue.unexpected?" · Unexpected ":" · Missing closing "));
+      jump.type="button";
+      jump.title=issue.unexpected?"Locate unexpected delimiter":"Locate unmatched opening delimiter";
+      jump.append(node("code",issue.unexpected||issue.end));
+      jump.onclick=()=>{
+        const rest=text.slice(issue.index);
+        const token=rest.match(/^(?:\\(?:begin|end)\s*\{[\w*]+\}|\\[\s\S]|\$\$|.)/u)?.[0];
+        if(!token)return;
+        const mark=node("mark",token);
+        source.replaceChildren(text.slice(0,issue.index),mark,rest.slice(token.length));
+        mark.scrollIntoView({block:"nearest",inline:"nearest"});
+      };
+      row.append(jump);
       list.append(row);
     }
     report.append(list);
     if(issues.length===10)report.append(node("small","Showing up to 10 issues."));
   }
-  report.append(node("pre",text));
+  report.append(source);
   return report;
 }
 function drawMessages({preserveScroll=false}={}){

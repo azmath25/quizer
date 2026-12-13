@@ -81,9 +81,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('[data-mode=latex]').click()
   page.locator('#ai-prompt').fill("Check this formula")
   page.locator('#ai-send').click()
-  page.get_by_text("Line 2, column 2 · Unexpected }",exact=True).wait_for()
+  page.get_by_role("button",name="Line 2, column 2 · Unexpected }",exact=True).click()
+  assert page.locator('.ai-latex-report mark').text_content()=="}"
   page.reload()
-  page.get_by_text("Line 2, column 9 · Missing closing }",exact=True).wait_for()
+  page.get_by_role("button",name="Line 2, column 9 · Missing closing }",exact=True).press("Enter")
+  assert page.locator('.ai-latex-report mark').text_content()=="{"
+  assert page.locator('.ai-latex-report mark').evaluate("m=>m.previousSibling.length")==14
   assert page.locator('.ai-latex-report').count()==2
   assert page.locator('.ai-latex-report[open]').count()==1
   assert page.locator('.ai-latex-report[open] pre').text_content()=="Saved\n\\frac{1}{2"
