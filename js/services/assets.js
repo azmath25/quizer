@@ -25,7 +25,8 @@ document.addEventListener(
       Number(img.dataset.linkRetries || 0) >= 2
     )
       return;
-    const old = knownLinks.get(img.getAttribute("src"));
+    const failedUrl=img.getAttribute("src");
+    const old = knownLinks.get(failedUrl);
     if (!old || old.epoch !== getSession().epoch) return;
     img.dataset.linkRetries = String(Number(img.dataset.linkRetries || 0) + 1);
     try {
@@ -34,7 +35,7 @@ document.addEventListener(
         assetIds: [old.assetId],
       });
       const link = result.links[0];
-      if (!link || old.epoch !== getSession().epoch || !img.isConnected) return;
+      if (!link || old.epoch !== getSession().epoch || !img.isConnected || img.getAttribute("src")!==failedUrl) return;
       knownLinks.set(link.url, old);
       cache.set(JSON.stringify([old.epoch, old.context, old.assetId]), {
         url: link.url,
@@ -42,7 +43,7 @@ document.addEventListener(
       });
       img.src = link.url;
     } catch {
-      img.alt = "Image unavailable. Reload to check access.";
+      if(img.getAttribute("src")===failedUrl)img.title = "Image unavailable. Reload to check access.";
     }
   },
   true,

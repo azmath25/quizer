@@ -1,3 +1,4 @@
+import {attachDiagramPicker,privateDiagramCopy} from "../components/preview-images.js";
 import {openQuizPdf} from "../services/quiz-pdf.js";
 import {announceJob,rememberJob} from "../services/job-receipts.js";
 import { installEditorWorkspace } from "../components/workspace-controls.js";
@@ -63,7 +64,7 @@ async function importPage(root) {
     fileName = "Imported quiz",
     sourceFile = null,
     files = new Map(),
-    urls = {},
+    urls = Object.create(null),
     importState = null;
   root.innerHTML =
     pageHead(
@@ -236,6 +237,25 @@ async function importPage(root) {
       })
       .join("");
 
+    [...part.querySelectorAll(".preview-question")].forEach((article,index)=>{
+      attachDiagramPicker(article,async(alias,file)=>{
+        if(activeIntakes.has(getSession().user?.uid))throw Error("Wait for the current import to finish.");
+        // Backups bind local aliases to archive paths. Plain TeX may reference
+        // a path even when only its basename was picked in the file dialog.
+        const record=backupManifest?.records[start+index];
+        const asset=record?.content.questionAssetBindings[alias]??record?.grading.solutionAssetBindings[alias];
+        const names=Object.fromEntries([...files.keys()].map(key=>[key,key]));
+        const key=record?backupManifest.assets[asset]?.path:(resolveAsset(names,alias)||alias);
+        if(!key)throw Error("This backup image could not be located.");
+        const replacement=new File([file],key,{type:file.type,lastModified:file.lastModified});
+        const shown=importPreviewOffset;
+        if(urls[key])URL.revokeObjectURL(urls[key]);
+        files.set(key,replacement);urls[key]=URL.createObjectURL(replacement);
+        await parse();
+        while(importPreviewOffset<Math.min(shown,parsed.questions.length))renderImportPreview();
+        if(!root.querySelector("#import-save").disabled)status.textContent="Updated all uses of "+key+" in this import. Review before saving.";
+      },text=>message(root,text,"error"));
+    });
     preview.append(part);
     importPreviewOffset += batch.length;
     const more = root.querySelector("#import-more");
@@ -566,6 +586,31 @@ async function edit(root, quizId) {
     preview = root.querySelector("#editor-preview");
   installEditorWorkspace({ root, form });
   let previewOffset = 0, previewLoaded = false, previewPending = null;
+  const replacements=new Map();
+  function discardReplacements(itemId){
+    const entry=replacements.get(itemId);
+    if(entry)for(const change of entry.files.values())URL.revokeObjectURL(change.url);
+    replacements.delete(itemId);
+  }
+  onLeave(()=>{for(const id of replacements.keys())discardReplacements(id);});
+  async function prepareReplacements(){
+    for(const [id,entry] of replacements){
+      if(!order.includes(id)){discardReplacements(id);continue;}
+      const slot=slots.find(x=>x.itemId===id);
+      if(!slot||slot.problemRevisionId!==entry.row.problemRevisionId)throw Error("The selected problem changed. Refresh your preview.");
+      const assets=new Map();
+      for(const [alias,change] of entry.files){
+        assets.set(alias,await uploadAsset(change.file,p=>{saveState.textContent="Image · "+p.stage+" "+p.percent+"%";}));
+      }
+      // A private copy isolates this slot from the bank, other quizzes and
+      // published attempts. The normal versioned diff commits its new ID.
+      const copy=privateDiagramCopy(entry.row,assets,"Problem "+(order.indexOf(id)+1)+" · "+draft.title);
+      const result=await api("createProblem",copy,entry.requestId);
+      slot.problemId=result.problemId;slot.problemRevisionId=result.revisionId;
+      discardReplacements(id);
+      dirty=true;store.save(snapshot());
+    }
+  }
   const store = drafts(`quiz.${quizId}`),
     snapshot = () => ({
       fields: Object.fromEntries(
@@ -603,13 +648,13 @@ async function edit(root, quizId) {
   form.addEventListener("input", markDirty);
   form.addEventListener("change", markDirty);
   const unload = (event) => {
-    if (dirty || savingDraft) {
+    if (dirty || savingDraft || replacements.size) {
       event.preventDefault();
       event.returnValue = "";
     }
   };
   window.addEventListener("beforeunload", unload);
-  onLeaveGuard(() => dirty || savingDraft);
+  onLeaveGuard(() => dirty || savingDraft || replacements.size>0);
   onLeave(() => window.removeEventListener("beforeunload", unload));
   function rows() {
     root.querySelector("#slots").innerHTML = order.length
@@ -779,6 +824,7 @@ async function edit(root, quizId) {
         currentOrder = [...draft.itemOrder],
         touched = false;
       const current = values();
+      await prepareReplacements();
       const gone = [...removed];
       for (let i = 0; i < gone.length; i += 20) {
         const batch = gone.slice(i, i + 20);
@@ -874,7 +920,10 @@ async function edit(root, quizId) {
       store.clear();
       saveState.textContent = `Saved to Firebase · version ${draft.version}`;
       // A metadata-only save must not recreate up to 500 DOM rows.
-      if (gone.length || changed.length || finalRequest?.itemOrder) rows();
+      if (gone.length || changed.length || finalRequest?.itemOrder) {
+        rows();
+        if(previewLoaded)void previewPage().catch(error=>message(root,error.message));
+      }
       return true;
     } catch (error) {
       saveState.textContent = "Save incomplete — retry to continue";
@@ -922,6 +971,42 @@ async function edit(root, quizId) {
       const images = Object.fromEntries(Object.keys(rowBindings[i]).map(alias=>[alias,placeholder]));
       return problemPreview(row.content,row.grading,images,previewOffset+i,row.points);
     }).join("");
+    [...part.querySelectorAll(".preview-question")].forEach((article,i)=>{
+      const row=result.items[i];
+      const showChanges=()=>{
+        const entry=replacements.get(row.itemId);
+        if(!entry)return;
+        for(const img of article.querySelectorAll(".problem-image img")){
+          const change=entry.files.get(img.alt.trim());
+          if(change)img.src=change.url;
+        }
+        if(!article.querySelector("[data-undo-diagrams]")){
+          const undo=document.createElement("button");
+          undo.type="button";undo.className="button secondary small";undo.dataset.undoDiagrams="true";
+          undo.textContent="Undo image changes";
+          undo.onclick=()=>{
+            discardReplacements(row.itemId);
+            saveState.textContent=replacements.size?"Image changes pending":dirty?"Unsaved changes":"Image changes undone";
+            void previewPage().catch(error=>message(root,error.message));
+          };
+          article.append(undo);
+        }
+      };
+      attachDiagramPicker(article,(alias,file)=>{
+        const slot=slots.find(x=>x.itemId===row.itemId);
+        if(savingDraft||!order.includes(row.itemId)||slot?.problemRevisionId!==row.problemRevisionId)
+          throw Error("Refresh the saved draft before replacing this image.");
+        if(!Object.hasOwn(rowBindings[i],alias))throw Error("Image reference unavailable.");
+        const entry=replacements.get(row.itemId)??{row,files:new Map()};
+        const previous=entry.files.get(alias);
+        if(previous)URL.revokeObjectURL(previous.url);
+        entry.files.set(alias,{file,url:URL.createObjectURL(file)});
+        entry.requestId=crypto.randomUUID();replacements.set(row.itemId,entry);
+        saveState.textContent="Image changed · Save to keep a private copy of this problem.";
+        showChanges();
+      },text=>message(root,text,"error"));
+      showChanges();
+    });
     preview.append(part);
     previewOffset += result.items.length;
     void typeset(part).catch(()=>{});
@@ -994,7 +1079,7 @@ async function edit(root, quizId) {
     dirty = false;
     return true;
   }).then(published => { if (published === true && root.isConnected) go(`quiz-manage.html?id=${quizId}`); }));
-  action(root, "#download-pdf", async () => {if(dirty)message(root,"PDF uses the last saved draft. Save first to include edits.","info");await openQuizPdf(quizId);});
+  action(root, "#download-pdf", async () => {if(dirty||replacements.size)message(root,"PDF uses the last saved draft. Save first to include edits.","info");await openQuizPdf(quizId);});
   action(root, "#refresh-preview", () => {data.questions=null;return previewPage();});
   action(root, "#more-preview", () => previewPage(false));
   bindAccessibleTabs(root,"[data-editor-tab]",b=>{

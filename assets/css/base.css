@@ -216,3 +216,9 @@ label:has(input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visibl
 
 /* AI access may change while the quiz editor is open. */
 body[data-ai-disabled] :is(a[href^="ai.html"],[data-ask-ai],[data-ask-ai-result],#ask-ai-summary) {display:none!important}
+
+/* The picker is installed only inside teacher previews. */
+.preview-replace{display:inline-flex;max-width:100%;flex-direction:column;align-items:center;gap:6px;border:0;background:transparent;color:inherit;padding:4px;cursor:pointer;font:inherit}
+.preview-replace>span:last-child{font-size:.82rem;text-decoration:underline;text-underline-offset:3px}
+.preview-replace:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.preview-replace img{max-width:100%;height:auto}

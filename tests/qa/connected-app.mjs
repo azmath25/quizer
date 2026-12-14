@@ -19,7 +19,20 @@ const data=await seed();
 const express=createRequire(new URL("../../functions/package.json",import.meta.url))("express");
 const backend=express();
 backend.use(express.json({limit:"2mb"}));
-backend.all("/"+project+"/europe-west1/api",api);
+// The trigger emulator is absent. Run the actual worker once when a test
+// client polls a new asset job in this isolated, disposable demo project.
+const {runJob}=await import("../../functions/src/jobs/worker.js");
+const {getFirestore}=await import("../../functions/node_modules/firebase-admin/lib/esm/firestore/index.js");
+const processed=new Set();
+backend.all("/"+project+"/europe-west1/api",async(req,res,next)=>{
+  const {action,jobId}=req.body?.data||{};
+  try{
+    if(action==="getJob"&&jobId&&!processed.has(jobId)){
+      processed.add(jobId);await runJob(getFirestore(),jobId);
+    }
+    next();
+  }catch(error){next(error);}
+},api);
 const dist=fileURLToPath(new URL("../../dist/",import.meta.url));
 const app=express();
 const config=await readFile(dist+"js/app-config.js","utf8");
@@ -31,7 +44,7 @@ const servers=[backend.listen(5001,"127.0.0.1"),app.listen(4173,"127.0.0.1")];
 try{
   await Promise.all(servers.map(server=>once(server,"listening")));
   const child=spawn("python",["tests/qa/connected-app.py"],{stdio:"inherit",env:{...process.env,
-    QA_QUIZ:data.quizzes[0].id,QA_ATTEMPT:data.attemptId}});
+    QA_QUIZ:data.quizzes[0].id,QA_GEOMETRY:data.quizzes[1].id,QA_ATTEMPT:data.attemptId}});
   const [code]=await once(child,"exit");
   process.exitCode=code??1;
 }finally{

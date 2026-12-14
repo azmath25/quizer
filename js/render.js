@@ -72,7 +72,7 @@ export function latexHTML(source, assets = {}, depth = 0) {
             const src = resolveAsset(assets, group.value.trim());
             result += src
               ? `<figure class="problem-image"><img src="${escapeHTML(src)}" alt="${escapeHTML(group.value)}" loading="lazy" referrerpolicy="no-referrer"></figure>`
-              : `<span class="missing-image">Image needed: ${escapeHTML(group.value)}</span>`;
+              : `<span class="missing-image" data-image-alias="${escapeHTML(group.value)}">Image needed: ${escapeHTML(group.value)}</span>`;
           } else {
             const tag = {
               textbf: "strong",

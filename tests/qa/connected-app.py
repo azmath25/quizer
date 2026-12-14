@@ -1,5 +1,6 @@
 """Chromium smoke test for the real web SDK and local callable handler only."""
 import os
+import base64
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
@@ -23,6 +24,7 @@ def login(browser, role, width):
     page=browser.new_page(viewport={"width":width,"height":840})
     page.route("**/*",route_request)
     page.set_default_timeout(12000)
+    page.add_locator_handler(page.locator(".tour [data-skip]"),lambda button:button.click())
     page.on("pageerror",lambda e: errors.append(str(e)[:170]))
     page.on("console",lambda m:print("error",m.text[:125],flush=True) if m.type=="error" and not m.text.startswith("Failed to load") else None)
     page.goto(BASE+"login.html")
@@ -84,6 +86,62 @@ with sync_playwright() as p:
     change_access(False)
     change_access(True)
     print("PASS live admin revocation and restoration preserve unsaved teacher edits",flush=True)
+    image={"name":"completely-different.png","mimeType":"image/png","buffer":base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")}
+    def pick(target):
+        with teacher.expect_file_chooser() as chooser:
+            target.click()
+        chooser.value.set_files(image)
+    teacher.on("dialog",lambda d:d.accept())
+    teacher.goto(BASE+"upload.html")
+    source=teacher.locator("#latex-source")
+    tex=r"\quiztitle{Geometry}\begin{problem}Find the angle. \includegraphics{triangle.png}\answer{30}\end{problem}"
+    source.fill(tex)
+    teacher.locator("#preview-source").click()
+    teacher.locator('[data-import-tab="preview"]').click()
+    pick(teacher.locator("#import-preview .preview-replace").first)
+    teacher.locator('#import-preview img[alt="triangle.png"]').first.wait_for()
+    assert source.input_value()==tex and teacher.locator("#import-save").is_enabled()
+    first_url=teacher.locator("#import-preview img").first.get_attribute("src")
+    pick(teacher.locator("#import-preview .problem-image img").first)
+    teacher.wait_for_function("url=>document.querySelector('#import-preview img')?.src!==url",arg=first_url)
+    teacher.locator('#import-preview img[alt="triangle.png"]').first.wait_for()
+    assert source.input_value()==tex
+    print("PASS missing and existing images use the original TeX alias",flush=True)
+    geometry=os.environ["QA_GEOMETRY"]
+    teacher.goto(BASE+"upload.html?id="+geometry)
+    teacher.locator('[data-editor-tab="preview"]').click()
+    diagram=teacher.locator('#editor-preview .preview-replace img').first
+    diagram.wait_for()
+    def snapshot():
+        return rpc(teacher,"getQuizDraft",quizId=geometry,includeContent=True)
+    before=snapshot()
+    key=before["draft"]["itemOrder"][0]
+    def question():
+        return rpc(teacher,"getQuizDraftItems",quizId=geometry,itemIds=[key])["items"][0]
+    original=question()
+    pick(diagram)
+    teacher.locator("[data-undo-diagrams]").click()
+    assert len(saves)==1
+    pick(diagram)
+    teacher.locator("[data-undo-diagrams]").wait_for()
+    teacher.locator('[data-editor-tab="edit"]').click()
+    teacher.locator("#quiz-form button[type=submit]").click()
+    teacher.locator("#save-state").filter(has_text="Saved to Firebase").wait_for(timeout=30000)
+    after=snapshot()
+    assert len(saves)==2 and len(saves[-1]["upsertItems"])==1
+    assert before["draft"]["itemOrder"]==after["draft"]["itemOrder"]
+    assert before["quiz"]["publishedRevisionId"]==after["quiz"]["publishedRevisionId"]
+    row=question()
+    assert row["problemId"]!=next(x for x in before["items"] if x["itemId"]==key)["problemId"]
+    assert row["content"]["questionAssetBindings"]["triangle.png"]!=original["content"]["questionAssetBindings"]["triangle.png"]
+    assert row["content"]["statementLatex"]==original["content"]["statementLatex"]
+    assert row["grading"]["acceptedAnswers"]==original["grading"]["acceptedAnswers"]
+    teacher.reload()
+    teacher.locator('[data-editor-tab="preview"]').click()
+    diagram.wait_for()
+    assert question()["content"]["questionAssetBindings"]==row["content"]["questionAssetBindings"]
+    print("PASS replace, undo, save one quiz slot, reload and retain published revision",flush=True)
     student.evaluate("""async()=>{await (await import('/js/firebase-client.js')).logout()}""")
     student.wait_for_url(BASE+"index.html")
     student.wait_for_function("""async()=>!(await import('/js/firebase-client.js')).getSession().user""")
