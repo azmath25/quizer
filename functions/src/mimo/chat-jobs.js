@@ -6,7 +6,7 @@ import {typedResult} from "./capabilities.js";
 const hash=v=>createHash("sha256").update(v).digest("hex");
 export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
   const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
-  const client=()=>createMimoClient({...MIMO_CHAT_CONFIG,projectKey,fetchImpl,timeoutMs:15000});
+  const client=row=>createMimoClient({useTypedChat:row.transport==="typed-v2",...MIMO_CHAT_CONFIG,projectKey,fetchImpl,timeoutMs:15000});
   const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null});
   async function start(turn,send,source={}){
     const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
@@ -19,8 +19,8 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     });
     if(existing)return receipt(existing);
     try{
-      const {runId}=await send();
-      await doc.update({runId,status:"running",nextAt:now()+10000});
+      const {runId,transport}=await send();
+      await doc.update({runId,...(transport?{transport}:{}),status:"running",nextAt:now()+10000});
       return receipt({...row,runId,status:"running"});
     }catch(error){
       await doc.update({status:["INVALID_FIELDS","RATE_LIMITED","ROLE_REQUIRED"].includes(error.code)?"failed":"attention",message:null,nextAt:null});
@@ -37,7 +37,14 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       return receipt((await doc.get()).data());
     }
     if(row.status!=="running")return receipt(row);
-    const run=await (stop?client().cancelRun({runId:row.runId}):client().getRun({runId:row.runId}));
+    let run;
+    try{
+      run=await (stop?client(row).cancelRun({runId:row.runId}):client(row).getRun({runId:row.runId}));
+    }catch(error){
+      // A finished typed job returns 409 if cancellation lost the race.
+      if(stop&&row.transport==="typed-v2"&&error.code==="MIMO_CONFLICT")return read(uid,requestId);
+      throw error;
+    }
     if(run.runId!==row.runId)fail("MIMO_INVALID_RESPONSE");
     if(run.status==="completed"&&stop)return read(uid,requestId);
     const reply=run.output?.exports?.reply;

@@ -63,3 +63,34 @@ The revision is on the GitHub branch. Production acceptance remains open. This r
 | 12. Production release | Migration, indexes and single-build release workflow prepared | Apply approved changes, deploy, confirm serving revisions and run acceptance checks |
 
 Other open work includes AI spending and performance dashboards, independent visual and mathematical quality checks, and the later Mimo redesign. The admin view currently reports daily chat request counts.
+
+## M2 · Typed teacher chat integration
+
+The ten teacher conversation modes can now submit a one-group job to Mimo v2.
+The server constructs the graph with the existing published teacher workflow and
+its reply export. A job permits one child run with a hard USD 0.05 run policy.
+The browser cannot supply workflow IDs, the graph, or a budget. Quizer saves the
+validated reply in the original conversation and processes quiz drafts and LaTeX
+diagnostics as before. No automatic fallback submits a second paid request.
+
+The server flag QUIZER_MIMO_TYPED_CHAT defaults to off. Enable it on the AI hub
+only after deploying Mimo migration 0028, enabling typed flows on the worker and
+execution API, and checking queue recovery and project access. The scheduler and
+AI hub must both run the updated job reader. The transport travels with the job.
+Stopping new v2 submissions requires turning off the flag. Keep Mimo running
+until accepted jobs finish. Student explanations, memory, direct synchronous
+calls and the document pipeline keep their existing routes.
+
+Run from the Quizer root with Mimo's Python dependencies installed.
+
+```sh
+npm test
+npm --prefix functions test
+node tests/qa/mimo-typed-bridge.mjs ../mimo/backend
+```
+
+The last check passes a Quizer request through a local Mimo worker backed by an
+in-memory SQL database, then reads its committed reply through the Quizer client.
+It uses an echo workflow. Real teacher responses, latency, billing and production
+queue recovery remain to be verified. The adapter adds one revision read for
+a completed job. A dedicated workflow for each capability is not included.

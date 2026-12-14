@@ -81,6 +81,7 @@ export function createTeacherChat({
       fail("AUTH_REQUIRED");
     if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
     const client = createMimoClient({
+      useTypedChat:binding?.execution==="background"&&process.env.QUIZER_MIMO_TYPED_CHAT==="true",
       ...MIMO_CHAT_CONFIG, ...(binding?{workflowId:binding.workflowId,version:binding.version,costLimitUsd:binding.costLimitUsd}:{}),projectKey, fetchImpl, timeoutMs: 95000,
     });
     const roleDoc = await db.doc("roles/" + auth.uid).get();
@@ -114,7 +115,7 @@ export function createTeacherChat({
       const result = await client.start({
         uid, requestId: body.requestId, input: body.input, background: binding?.execution==="background",
       });
-      if(binding?.execution==="background")return {runId:result.runId};
+      if(binding?.execution==="background")return {runId:result.runId,...(result.transport?{transport:result.transport}:{})};
       return {reply: requireReply(result), runId: result.runId};
     } catch (error) {
       if (error instanceof TeacherChatError) throw error;

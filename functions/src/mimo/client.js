@@ -4,6 +4,7 @@
  * Its caller MUST enforce Firebase identity/role and per-user run ownership.
  * Do not import it into Quizer's public browser bundle.
  */
+import { typedChat } from './typed-chat.js';
 import { createHash } from 'node:crypto';
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -62,13 +63,13 @@ async function limitedJson(response) {
 
 export function createMimoClient({
   origin, projectKey, workflowId, version = null, costLimitUsd = 0.10,
-  fetchImpl = globalThis.fetch, timeoutMs = 25000,
+  fetchImpl = globalThis.fetch, timeoutMs = 25000, useTypedChat = false,
 } = {}) {
   const cfg = config({ origin, projectKey, workflowId, version, costLimitUsd });
   if (typeof fetchImpl !== 'function' || !Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 110000)
     throw new MimoTransportError('MIMO_NOT_CONFIGURED');
 
-  async function request(method, path, { body, idempotencyKey } = {}) {
+  async function raw(method, path, { body, idempotencyKey } = {}) {
     let response;
     try {
       response = await fetchImpl(cfg.origin + path, {
@@ -94,7 +95,12 @@ export function createMimoClient({
     if (response.status === 429) throw new MimoTransportError('MIMO_RATE_LIMITED');
     if (response.status >= 500) throw new MimoTransportError('MIMO_UPSTREAM_UNAVAILABLE');
     if (!response.ok) throw new MimoTransportError('MIMO_REQUEST_REJECTED');
-    const value = await limitedJson(response);
+    // The revision envelope adds metadata to the existing 14k character reply.
+    return limitedJson(response);
+  }
+  const typed=useTypedChat ? typedChat(cfg,raw,()=>{throw new MimoTransportError('MIMO_INVALID_RESPONSE');}) : null;
+  async function request(...args) {
+    const value = await raw(...args);
     if (!value || typeof value !== 'object' || !RUN_ID.test(value.id) ||
         typeof value.status !== 'string')
       throw new MimoTransportError('MIMO_INVALID_RESPONSE');
@@ -111,6 +117,10 @@ export function createMimoClient({
         throw new MimoTransportError('MIMO_INVALID_INPUT');
       }
       const digest = createHash('sha256').update(JSON.stringify([uid, requestId])).digest('hex');
+      if(typed){
+        if(!background||!cfg.version||cfg.costLimitUsd<0.000001)throw new MimoTransportError('MIMO_NOT_CONFIGURED');
+        return typed.start(input,`quizer-${digest}`);
+      }
       return request('POST', `/v1/workflows/${encodeURIComponent(cfg.workflowId)}/runs`, {
         body: { input, version: cfg.version, background,
                 cost_limit_usd: cfg.costLimitUsd, cost_mode: 'hard' },
@@ -120,11 +130,13 @@ export function createMimoClient({
     /** Caller must verify runId belongs to this Firebase user before invoking. */
     cancelRun({runId}) {
       if(typeof runId!=='string'||!RUN_ID.test(runId)) throw new MimoTransportError('MIMO_INVALID_INPUT');
+      if(typed)return typed.cancel(runId);
       return request('POST','/v1/runs/'+runId+'/cancel');
     },
     getRun({ runId }) {
       if (typeof runId !== 'string' || !RUN_ID.test(runId))
         throw new MimoTransportError('MIMO_INVALID_INPUT');
+      if(typed)return typed.read(runId);
       return request('GET', `/v1/runs/${runId}`);
     },
   });
