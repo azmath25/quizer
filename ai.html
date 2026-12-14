@@ -17,9 +17,9 @@
 <link rel="stylesheet" href="assets/css/polish.css?v=13">
 <script src="js/math-config.js" defer></script><script src="assets/mathjax.js" defer></script>
 
-<script type="module" src="js/pages/ai-studio.js?v=20261214-unified"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261214-studio45"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
-<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261214-unified">
+<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261214-studio45">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -84,7 +84,7 @@
           <button class="icon-btn mobile-only" type="button" data-act="sidebar" aria-label="Open saved conversations"><svg class="ico" aria-hidden="true"><use href="#ic-bars"/></svg></button>
           <button id="ai-tab-chat" class="studio-mode active" role="tab" type="button" aria-selected="true"><svg class="ico sm" aria-hidden="true"><use href="#ic-chat"/></svg> Chat</button>
           <button id="ai-tab-jobs" class="studio-mode" role="tab" type="button" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Documents <span id="ai-active-job-badge" hidden></span></button>
-          <button id="ai-tab-history" class="studio-mode" type="button" role="tab" aria-selected="false">Jobs</button>
+          <button id="ai-tab-history" class="studio-mode" type="button" role="tab" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> Jobs</button>
           <span id="ai-route-name" hidden>New chat</span>
         </div>
         <div class="tools axiom-toolbar" hidden>
@@ -106,7 +106,7 @@
           </div>
           <div class="conversation axiom-thread" id="conversation" aria-label="Conversation messages">
             <button id="ai-load-older" class="mini-btn" type="button" hidden>Load earlier messages</button>
-            <div id="ai-empty-state" class="ai-empty-state" hidden><h1>How can I help?</h1><p>Ask about mathematics, paste LaTeX, or attach an image.</p></div>
+            <div id="ai-empty-state" class="ai-empty-state" hidden><span class="welcome-icon"><svg class="ico lg" aria-hidden="true"><use href="#ic-spark"/></svg></span><h1>How can I help?</h1><p>Ask a question, paste LaTeX or attach a page.</p><p class="studio-hint">Choose Auto to edit a quiz by name.</p></div>
             <div class="message-list" id="ai-messages" role="log" aria-live="polite"></div>
           </div>
           <div class="composer-area axiom-composer-area">

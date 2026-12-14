@@ -880,3 +880,21 @@ test("incomplete or mismatched native responses never schedule an automatic draf
     await assert.rejects(app.reconcile({auth:auth(uid),data:{jobId:job.jobId}}),{code:"MIMO_INVALID_RESPONSE"});
   }
 });
+
+test("five pinned page outputs arrive in one read and stale revisions never enter review",async()=>{
+  const {createExtractionTransport}=await import("../src/mimo/extraction.js");
+  const job=runId(50);
+  const pages=Array.from({length:5},(_,i)=>({page_number:i+1,revision:1,run_id:runId(i+1)}));
+  let calls=0,stale=false;
+  const mimo=createExtractionTransport(secret,async(url,opts)=>{
+    assert.equal(opts.method,"GET");
+    assert.deepEqual(new URL(url).searchParams.getAll("pages"),["1","2","3","4","5"]);
+    calls++;
+    return json({schema:"mimo.document.outputs.v1",job_id:job,
+      pages:pages.map(p=>({...p,id:p.run_id,status:"completed",revision:stale?2:1,output:{}}))});
+  });
+  assert.equal((await mimo.pageOutputs(job,pages)).size,5);
+  assert.equal(calls,1);
+  stale=true;
+  await assert.rejects(mimo.pageOutputs(job,pages),{code:"MIMO_INVALID_RESPONSE"});
+});

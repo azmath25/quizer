@@ -595,12 +595,30 @@ async function edit(root, quizId) {
         ["never", "Never"],
       ],
       draft.settings.solutionRelease,
-    )}</div><p class="muted small">Written answers remain provisional until marked. Set quiz closing time in Manage → Access when using after-close release.</p></section></div><section class="panel quiz-problem-list"><div class="section-head"><h2>Problems</h2><a href="problems.html?quiz=${e(quizId)}">Add from bank ${icon("plus")}</a></div><div id="slots"></div><div class="actions">${linkButton("Create a problem", `problem-edit.html?returnTo=${encodeURIComponent("upload.html?id=" + quizId)}`, "secondary", "plus")}</div></section><aside class="panel editor-preview" id="quiz-preview-panel" role="tabpanel" aria-labelledby="quiz-preview-tab"><div class="section-head"><h2>Preview</h2><div class="actions"><button type="button" class="button secondary small" id="download-pdf">Download PDF</button><button type="button" class="button ghost small" id="refresh-preview">Refresh</button></div></div><div id="editor-preview"></div><button type="button" class="button secondary load-more" id="more-preview" hidden>More problems</button></aside></div><div class="editor-actions"><span class="save-state" id="save-state" role="status" aria-live="polite" aria-atomic="true">Saved draft · version ${draft.version}</span><div class="actions"><button type="submit" class="button secondary" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save draft</button><button type="button" class="button primary" id="publish" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save & publish</button></div></div></form>`;
+    )}</div><p class="muted small">Written answers remain provisional until marked. Set quiz closing time in Manage → Access when using after-close release.</p></section></div><section class="panel quiz-problem-list"><div class="section-head"><h2>Problems</h2><a href="problems.html?quiz=${e(quizId)}">Add from bank ${icon("plus")}</a></div><div id="slots"></div><div class="actions">${linkButton("Create a problem", `problem-edit.html?returnTo=${encodeURIComponent("upload.html?id=" + quizId)}`, "secondary", "plus")}</div></section><aside class="panel editor-preview" id="quiz-preview-panel" role="tabpanel" aria-labelledby="quiz-preview-tab"><div class="section-head"><h2>Preview</h2><div class="actions"><button type="button" class="button secondary small" id="download-pdf">Download PDF</button><button type="button" class="button ghost small" id="refresh-preview">Refresh</button></div></div><div class="preview-tools"><span id="preview-range" role="status"></span><label>Question <select aria-label="Jump to question" id="preview-jump"></select></label></div><div id="editor-preview"></div><button type="button" class="button secondary load-more" id="more-preview" hidden>More problems</button></aside></div><div class="editor-actions"><span class="save-state" id="save-state" role="status" aria-live="polite" aria-atomic="true">Saved draft · version ${draft.version}</span><div class="actions"><button type="submit" class="button secondary" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save draft</button><button type="button" class="button primary" id="publish" ${quiz.publishingJobId || quiz.lifecycle === "trashed" ? "disabled" : ""}>Save & publish</button></div></div></form>`;
   const form = root.querySelector("#quiz-form"),
     saveState = root.querySelector("#save-state"),
     preview = root.querySelector("#editor-preview");
   installEditorWorkspace({ root, form });
   let previewOffset = 0, previewLoaded = false, previewPending = null;
+  const jump=root.querySelector("#preview-jump"),range=root.querySelector("#preview-range");
+  const previewCache=new Map();
+  function previewControls(){
+    jump.replaceChildren(...draft.itemOrder.map((_,i)=>new Option(String(i+1),String(i))));
+    jump.disabled=!draft.itemOrder.length;
+    range.textContent=draft.itemOrder.length+" questions";
+  }
+  previewControls();
+  jump.onchange=async()=>{
+    const index=Number(jump.value);
+    if(previewPending)await previewPending.catch(()=>{});
+    try{
+      if(!preview.querySelector('[data-position="'+index+'"]'))await previewPage(true,index);
+      const target=preview.querySelector('[data-position="'+index+'"]');
+      target?.scrollIntoView({block:"nearest",inline:"nearest"});
+      target?.focus({preventScroll:true});
+    }catch(e){message(root,e.message,"error");}
+  };
   const replacements=new Map();
   function discardReplacements(itemId){
     const entry=replacements.get(itemId);
@@ -924,7 +942,9 @@ async function edit(root, quizId) {
       // Re-reading all draftItems here costs up to 500 document reads per save.
       // Retain the acknowledged local baseline; any concurrent editor remains
       // protected by the expectedDraftVersion / expectedVersion server fences.
-      if(gone.length||changed.length||finalRequest?.itemOrder)data.questions=null;
+      if(gone.length||changed.length||finalRequest?.itemOrder){
+        data.questions=null;previewCache.clear();previewControls();
+      }
       const retainedIds = new Set(draft.itemOrder);
       data.items = data.items.filter((item) => retainedIds.has(item.itemId));
       data.draft = draft;
@@ -933,7 +953,7 @@ async function edit(root, quizId) {
       order = [...draft.itemOrder];
       dirty = false;
       store.clear();
-      saveState.textContent = `Saved to Firebase · version ${draft.version}`;
+      saveState.textContent = `Draft saved · version ${draft.version}`;
       // A metadata-only save must not recreate up to 500 DOM rows.
       if (gone.length || changed.length || finalRequest?.itemOrder) {
         rows();
@@ -945,12 +965,17 @@ async function edit(root, quizId) {
       throw error;
     }
   }
-  function previewPage(reset = true) {
+  function previewPage(reset = true, start=0) {
     if (previewPending) return previewPending;
-    previewPending = renderPreviewPage(reset).then(()=>{previewLoaded=true;}).finally(()=>{previewPending=null;});
+    const more=root.querySelector("#more-preview");
+    preview.setAttribute("aria-busy","true");more.disabled=true;
+    range.textContent="Loading questions…";
+    previewPending = renderPreviewPage(reset,start).then(()=>{previewLoaded=true;})
+      .catch(error=>{range.textContent="Preview unavailable. Refresh to retry.";throw error;})
+      .finally(()=>{previewPending=null;preview.removeAttribute("aria-busy");more.disabled=false;});
     return previewPending;
   }
-  async function renderPreviewPage(reset = true) {
+  async function renderPreviewPage(reset = true,start=0) {
     if (dirty)
       message(
         root,
@@ -958,19 +983,35 @@ async function edit(root, quizId) {
         "info",
       );
     if (reset) {
-      previewOffset = 0;
+      previewOffset = start;
+      jump.value=String(start);
       clearMath(preview);
       preview.innerHTML = "";
     }
     const ids = draft.itemOrder.slice(previewOffset, previewOffset + 5);
     if (!ids.length) {
+      range.textContent="No questions";
+      root.querySelector("#more-preview").hidden=true;
       if (!previewOffset)
         preview.innerHTML = empty("Add problems to see a preview");
       return;
     }
     const local=data.questions?.slice(previewOffset,previewOffset+ids.length);
-    const result=local?.length===ids.length&&local.every((row,i)=>row.itemId===ids[i])
-      ?{items:local}:await api("getQuizDraftItems", { quizId, itemIds: ids });
+    const session=getSession().epoch,version=draft.version;
+    let result;
+    if(local?.length===ids.length&&local.every((row,i)=>row.itemId===ids[i]))result={items:local};
+    else{
+      const pending=draft.itemOrder.slice(previewOffset,previewOffset+20).filter(id=>!previewCache.has(id));
+      if(ids.some(id=>!previewCache.has(id))){
+        const fetched=await api("getQuizDraftItems",{quizId,itemIds:pending});
+        if(!preview.isConnected||session!==getSession().epoch||draft.version!==version)return;
+        const pins=new Map(data.items.map(x=>[x.itemId,x.problemRevisionId]));
+        if(fetched.items.length!==pending.length||fetched.items.some(x=>!pending.includes(x.itemId)||pins.get(x.itemId)!==x.problemRevisionId))
+          throw Error("The draft changed. Reopen it before continuing.");
+        for(const row of fetched.items)previewCache.set(row.itemId,row);
+      }
+      result={items:ids.map(id=>previewCache.get(id))};
+    }
     if (!preview.isConnected) return;
     // One authorized link lookup per page (batches of at most 20 IDs).
     // Aliases are local to each problem, so key the shared lookup by asset ID.
@@ -987,6 +1028,8 @@ async function edit(root, quizId) {
       return problemPreview(row.content,row.grading,images,previewOffset+i,row.points);
     }).join("");
     [...part.querySelectorAll(".preview-question")].forEach((article,i)=>{
+      article.dataset.position=String(previewOffset+i);
+      article.tabIndex=-1;
       const row=result.items[i];
       const showChanges=()=>{
         const entry=replacements.get(row.itemId);
@@ -1024,6 +1067,8 @@ async function edit(root, quizId) {
     });
     preview.append(part);
     previewOffset += result.items.length;
+    const startIndex=Number(preview.querySelector("[data-position]")?.dataset.position||0);
+    range.textContent=(startIndex+1)+"–"+previewOffset+" of "+draft.itemOrder.length;
     void typeset(part).catch(()=>{});
     // Math and text render immediately. Resolve private image links only
     // afterwards and update the existing DOM without resetting the preview.
@@ -1095,7 +1140,7 @@ async function edit(root, quizId) {
     return true;
   }).then(published => { if (published === true && root.isConnected) go(`quiz-manage.html?id=${quizId}`); }));
   action(root, "#download-pdf", async () => {if(dirty||replacements.size)message(root,"PDF uses the last saved draft. Save first to include edits.","info");await openQuizPdf(quizId);});
-  action(root, "#refresh-preview", () => {data.questions=null;return previewPage();});
+  action(root, "#refresh-preview", () => {data.questions=null;previewCache.clear();return previewPage();});
   action(root, "#more-preview", () => previewPage(false));
   bindAccessibleTabs(root,"[data-editor-tab]",b=>{
     root.querySelector("#quiz-form .editor-grid").dataset.tab=b.dataset.editorTab;

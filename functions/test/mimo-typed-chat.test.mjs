@@ -82,3 +82,52 @@ test("teacher submission, duplicate, ownership, completion racing stop and saved
   assert.deepEqual(calls.map(x=>x.url.replace(config.origin,"")),[
     "/v2/jobs","/v2/jobs/"+job+"/cancel","/v2/jobs/"+job,"/v2/jobs/"+job+"/revisions/"+rev]);
 });
+
+test("inline output validates provenance with one read, without a revision fetch",async()=>{
+  const {calls,client}=fake({...done,inline_revision:result()});
+  assert.equal((await client.getRun({runId:job})).output.exports.reply,"x=1");
+  assert.equal(calls.length,1);
+  const forged=fake({...done,inline_revision:result({output_id:rev})});
+  await assert.rejects(forged.client.getRun({runId:job}),{code:"MIMO_INVALID_RESPONSE"});
+  assert.equal(forged.calls.length,1);
+});
+test("interactive adapters reuse a single paid job and never resubmit an ambiguous POST",async()=>{
+  const {calls,client}=fake(base,{...done,inline_revision:result()});
+  assert.equal((await client.start({...input,background:false})).output.exports.reply,"x=1");
+  assert.deepEqual(calls.map(x=>x.method),["POST","GET"]);
+  const broken=fake(new Error("network"));
+  await assert.rejects(broken.client.start({...input,background:false}),{code:"MIMO_OUTCOME_UNKNOWN"});
+  assert.equal(broken.calls.length,1);
+});
+
+test("capability-specific grant and lower limit stay with the accepted job",async t=>{
+  const prev=process.env.QUIZER_MIMO_POLICIES,flag=process.env.QUIZER_MIMO_TYPED_CHAT;
+  t.after(()=>{
+    for(const [key,value] of [["QUIZER_MIMO_POLICIES",prev],["QUIZER_MIMO_TYPED_CHAT",flag]]){
+      if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+  });
+  process.env.QUIZER_MIMO_TYPED_CHAT="true";
+  process.env.QUIZER_MIMO_POLICIES=JSON.stringify({"math.hint":{workflowId:"hint",version:2,maxMicrousd:3000}});
+  const {calls,fetchImpl}=fake({...base,per_run_microusd:3000},{...done,per_run_microusd:3000,inline_revision:result()});
+  const rows=new Map([["roles/teacher",{role:"teacher"}]]);
+  const db={doc:path=>({path,get:async()=>({exists:rows.has(path),data:()=>rows.get(path)}),
+    update:async value=>rows.set(path,{...rows.get(path),...value})}),
+    runTransaction:async fn=>fn({get:d=>d.get(),set:(d,v)=>rows.set(d.path,v),create:(d,v)=>rows.set(d.path,v)})};
+  const deps={db,projectKey:config.projectKey,fetchImpl};
+  const jobs=chatJobs({...deps,store:()=>({saveTurn:async()=>{}}),fail:code=>{throw Error(code);}});
+  const send=()=>createTeacherChat(deps)({auth:{uid:input.uid,token:{email_verified:true}},
+    data:{requestId:input.requestId,message:input.input}},registry["math.hint"]);
+  await jobs.start({uid:input.uid,requestId:input.requestId,message:input.input,capability:"math.hint"},send);
+  delete process.env.QUIZER_MIMO_POLICIES;
+  const body=JSON.parse(calls[0].body);
+  assert.equal(body.per_run_microusd,3000);
+  assert.deepEqual(body.definition.blocks[1].config,{workflow_id:"hint",version:2});
+  assert.equal((await jobs.read(input.uid,input.requestId)).reply,"x=1");
+  assert.equal(calls.length,2);
+});
+test("workflow pins must be complete and limits may only be reduced",async()=>{
+  const {workflowPolicy}=await import("../src/mimo/workflow-policy.js");
+  for(const policy of [{maxMicrousd:50001},{maxMicrousd:0},{workflowId:"x"},{version:2},{origin:"external"}])
+    assert.throws(()=>workflowPolicy("chat.general",config,JSON.stringify({"chat.general":policy})),{code:"MIMO_NOT_CONFIGURED"});
+});

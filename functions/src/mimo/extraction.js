@@ -151,6 +151,22 @@ export function createExtractionTransport(projectKey, fetchImpl) {
       if(!UUID.test(result?.id)||!Array.isArray(result.pages))fail("MIMO_INVALID_RESPONSE");
       return result;
     },
+    async pageOutputs(id,pages){
+      if(!UUID.test(id)||!Array.isArray(pages)||!pages.length||pages.length>5||
+        pages.some(p=>!Number.isInteger(p.page_number)||p.page_number<1||p.page_number>100))fail("INVALID_FIELDS");
+      const query=pages.map(p=>"pages="+p.page_number).join("&");
+      const res=await call("/v1/document-jobs/"+id+"/outputs?"+query,{limit:MAX_JSON*pages.length});
+      if(res?.schema!=="mimo.document.outputs.v1"||res.job_id!==id||!Array.isArray(res.pages)||
+         res.pages.length>pages.length)fail("MIMO_INVALID_RESPONSE");
+      const result=new Map();
+      for(const row of res.pages){
+        const pin=pages.find(p=>p.page_number===row?.page_number);
+        if(!pin||result.has(row.id)||row.id!==pin.run_id||row.revision!==pin.revision||
+           row.status!=="completed"||!row.output)fail("MIMO_INVALID_RESPONSE");
+        result.set(row.id,row);
+      }
+      return result;
+    },
     async document(id) {
       if(!UUID.test(id))fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id));

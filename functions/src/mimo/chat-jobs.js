@@ -6,7 +6,7 @@ import {typedResult} from "./capabilities.js";
 const hash=v=>createHash("sha256").update(v).digest("hex");
 export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
   const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
-  const client=row=>createMimoClient({useTypedChat:row.transport==="typed-v2",...MIMO_CHAT_CONFIG,projectKey,fetchImpl,timeoutMs:15000});
+  const client=row=>createMimoClient({useTypedChat:row.transport==="typed-v2",...MIMO_CHAT_CONFIG,...(row.policy?{workflowId:row.policy.workflowId,version:row.policy.version,costLimitUsd:row.policy.costLimitUsd}:{}),projectKey,fetchImpl,timeoutMs:15000});
   const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null});
   async function start(turn,send,source={}){
     const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
@@ -19,8 +19,8 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     });
     if(existing)return receipt(existing);
     try{
-      const {runId,transport}=await send();
-      await doc.update({runId,...(transport?{transport}:{}),status:"running",nextAt:now()+10000});
+      const {runId,transport,policy}=await send();
+      await doc.update({runId,...(policy?{policy}:{}),...(transport?{transport}:{}),status:"running",nextAt:now()+10000});
       return receipt({...row,runId,status:"running"});
     }catch(error){
       await doc.update({status:["INVALID_FIELDS","RATE_LIMITED","ROLE_REQUIRED"].includes(error.code)?"failed":"attention",message:null,nextAt:null});

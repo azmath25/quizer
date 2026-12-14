@@ -53,7 +53,8 @@ export function typedChat(cfg,request,invalid){
       if(ref?.group_id!=="turn"||ref.port_id!=="reply"||ref.state!=="ready"||
          typeof ref.revision_id!=="string"||typeof ref.output_id!=="string"||
          !uuid.test(ref.revision_id)||!uuid.test(ref.output_id))invalid();
-      const revision=await request("GET",url(id)+"/revisions/"+ref.revision_id);
+      const revision=Object.hasOwn(job,"inline_revision")?job.inline_revision:
+        await request("GET",url(id)+"/revisions/"+ref.revision_id);
       const out=revision?.outputs?.reply;
       if(revision?.state!=="ready"||out?.schema!=="mimo.output.v1"||out.status!=="ready"||
          out.type!=="text"||out.producer?.block_id!=="chat"||out.producer.port_id!=="reply"||

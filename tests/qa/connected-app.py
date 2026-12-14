@@ -59,7 +59,7 @@ with sync_playwright() as p:
     updated="Connected QA quiz" if title.input_value()!="Connected QA quiz" else "Connected QA title"
     title.fill(updated)
     save.click()
-    teacher.locator("#save-state").filter(has_text="Saved to Firebase").wait_for()
+    teacher.locator("#save-state").filter(has_text="Draft saved · version").wait_for()
     assert len(saves)==1 and saves[0].get("patch")=={"title":updated},saves
     print("PASS unchanged save 0 writes, title save 1 patch",flush=True)
     student=login(browser,"student",320)
@@ -113,6 +113,8 @@ with sync_playwright() as p:
     teacher.locator('[data-editor-tab="preview"]').click()
     diagram=teacher.locator('#editor-preview .preview-replace img').first
     diagram.wait_for()
+    teacher.locator("#preview-jump").select_option("0")
+    assert teacher.locator("#editor-preview [data-position='0']").first.is_visible()
     def snapshot():
         return rpc(teacher,"getQuizDraft",quizId=geometry,includeContent=True)
     before=snapshot()
@@ -127,8 +129,10 @@ with sync_playwright() as p:
     teacher.locator("[data-undo-diagrams]").wait_for()
     teacher.locator('[data-editor-tab="edit"]').click()
     teacher.locator("#quiz-form button[type=submit]").click()
-    teacher.locator("#save-state").filter(has_text="Saved to Firebase").wait_for(timeout=30000)
+    teacher.locator("#save-state").filter(has_text="Draft saved · version").wait_for(timeout=30000)
     after=snapshot()
+    assert after["draft"]["version"]==before["draft"]["version"]+1
+    assert teacher.locator("#save-state").inner_text().endswith(str(after["draft"]["version"]))
     assert len(saves)==2 and len(saves[-1]["upsertItems"])==1
     assert before["draft"]["itemOrder"]==after["draft"]["itemOrder"]
     assert before["quiz"]["publishedRevisionId"]==after["quiz"]["publishedRevisionId"]
@@ -140,6 +144,8 @@ with sync_playwright() as p:
     teacher.reload()
     teacher.locator('[data-editor-tab="preview"]').click()
     diagram.wait_for()
+    teacher.locator("#preview-jump").select_option("0")
+    assert teacher.locator("#editor-preview [data-position='0']").first.is_visible()
     assert question()["content"]["questionAssetBindings"]==row["content"]["questionAssetBindings"]
     print("PASS replace, undo, save one quiz slot, reload and retain published revision",flush=True)
     student.evaluate("""async()=>{await (await import('/js/firebase-client.js')).logout()}""")

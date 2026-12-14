@@ -662,9 +662,15 @@ export function createBatchService({
     // never replaced; fetches are bounded per sweep.
     const current=(await ref.get()).data();
     const todo=remotePages.filter(r=>r.status==="completed"&&current.pages.some(p=>p.number===r.page_number&&p.state==="submitted"&&p.runId===r.run_id));
-    for(const r of todo.slice(0,5)){
+    const pending=todo.slice(0,5);
+    let packed;
+    if(pending.length>1&&process.env.QUIZER_MIMO_BATCH_OUTPUTS==="true"){
+      packed=await mimo.pageOutputs(remote.id,pending);
+    }
+    for(const r of pending){
       let result;
-      try{result=await mimo.run(r.run_id);}catch{continue;}
+      try{result=packed?packed.get(r.run_id):await mimo.run(r.run_id);}catch{continue;}
+      if(!result)continue;
       if(result.id!==r.run_id||result.status!=="completed")continue;
       let validated;
       try{validated=completedPageForReview(result,pageSource(current,r.page_number),{contentType:current.contentType});}catch{}

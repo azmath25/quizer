@@ -1,3 +1,4 @@
+import {workflowPolicy} from "./workflow-policy.js";
 /**
  * Isolated, teacher-only proof-of-concept:
  * Firebase Auth + Firestore teacher role -> Mimo published chat workflow.
@@ -80,9 +81,11 @@ export function createTeacherChat({
     if (typeof auth?.uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(auth.uid))
       fail("AUTH_REQUIRED");
     if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
+    const policy=workflowPolicy(binding?.id||"chat.general",binding||MIMO_CHAT_CONFIG);
     const client = createMimoClient({
-      useTypedChat:binding?.execution==="background"&&process.env.QUIZER_MIMO_TYPED_CHAT==="true",
-      ...MIMO_CHAT_CONFIG, ...(binding?{workflowId:binding.workflowId,version:binding.version,costLimitUsd:binding.costLimitUsd}:{}),projectKey, fetchImpl, timeoutMs: 95000,
+      useTypedChat:binding?.execution==="background"?process.env.QUIZER_MIMO_TYPED_CHAT==="true":
+        process.env.QUIZER_MIMO_TYPED_INTERACTIVE==="true",
+      ...MIMO_CHAT_CONFIG, ...policy,projectKey, fetchImpl, timeoutMs: 95000,
     });
     const roleDoc = await db.doc("roles/" + auth.uid).get();
     const uid = authorize(auth, roleDoc.exists ? roleDoc.data() : null,binding);
@@ -115,7 +118,7 @@ export function createTeacherChat({
       const result = await client.start({
         uid, requestId: body.requestId, input: body.input, background: binding?.execution==="background",
       });
-      if(binding?.execution==="background")return {runId:result.runId,...(result.transport?{transport:result.transport}:{})};
+      if(binding?.execution==="background")return {runId:result.runId,policy,...(result.transport?{transport:result.transport}:{})};
       return {reply: requireReply(result), runId: result.runId};
     } catch (error) {
       if (error instanceof TeacherChatError) throw error;

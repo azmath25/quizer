@@ -230,7 +230,14 @@ export class Context {
       return;
     }
     id(this.auth.uid, "user ID");
-    const role = await this.get(`roles/${this.auth.uid}`, false);
+    const uid=this.auth.uid;
+    let role;
+    if(this.action==="getSessionInfo"){
+      // One transaction snapshot for the identity and profile. Never reuse it across requests.
+      const [access,profile]=await this.getMany(["roles/"+uid,"users/"+uid],false);
+      this.sessionSnapshot={access,profile};
+      role=access;
+    }else role=await this.get("roles/"+uid,false);
     this.actor = {
       uid: this.auth.uid,
       role: role?.role ?? "student",
@@ -434,18 +441,19 @@ export async function dispatch(
     const c = new Context(db, tx, auth, request.action, requestId, now);
     await c.loadActor();
     requireRole(c.actor, def.permission);
+    const receipt = def.mutation
+      ? "operations/"+c.actor.uid+"/requests/"+requestId
+      : null;
+    let prior=null;
     if (def.mutation) {
-      const maintenance = await c.get("system/maintenance", false);
+      const [maintenance,previous]=await c.getMany(["system/maintenance",receipt],false);
+      prior=previous;
       assert(
         !maintenance?.enabled,
         "MAINTENANCE",
         "The quiz service is temporarily in maintenance. Please try again later.",
       );
     }
-    const receipt = def.mutation
-      ? `operations/${c.actor.uid}/requests/${requestId}`
-      : null;
-    const prior = receipt ? await c.get(receipt, false) : null;
     if (prior) {
       assert(
         prior.inputHash === inputHash,

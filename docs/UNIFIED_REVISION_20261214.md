@@ -78,8 +78,7 @@ only after deploying Mimo migration 0028, enabling typed flows on the worker and
 execution API, and checking queue recovery and project access. The scheduler and
 AI hub must both run the updated job reader. The transport travels with the job.
 Stopping new v2 submissions requires turning off the flag. Keep Mimo running
-until accepted jobs finish. Student explanations, memory, direct synchronous
-calls and the document pipeline keep their existing routes.
+until accepted jobs finish. Interactive requests and document output reads have separate rollout switches, described below.
 
 Run from the Quizer root with Mimo's Python dependencies installed.
 
@@ -92,8 +91,7 @@ node tests/qa/mimo-typed-bridge.mjs ../mimo/backend
 The last check passes a Quizer request through a local Mimo worker backed by an
 in-memory SQL database, then reads its committed reply through the Quizer client.
 It uses an echo workflow. Real teacher responses, latency, billing and production
-queue recovery remain to be verified. The adapter adds one revision read for
-a completed job. A dedicated workflow for each capability is not included.
+queue recovery remain to be verified. The status response now includes the committed reply. Older servers still require a separate revision read.
 
 ## Auto routing and draft repair
 
@@ -139,3 +137,70 @@ For a paused quiz with completed pages, Save completed pages explicitly
 captures the selected page numbers. The title and description identify a
 partial draft and the job lists omitted pages. Later retries do not modify
 that private draft. Review available pages remains accessible.
+
+## Stages 4 and 5 · 15 December 2026
+
+The teacher workspace now separates chat history, file actions and job activity.
+Jobs supports search, state filters, counts, limits for new chat jobs and a
+visible-tab refresh while jobs are active. The document limit includes retries.
+The amounts shown are policy ceilings. Actual provider billing requires a
+separate reconciliation.
+
+Auto supports explicit /solve, /hint, /quiz, /latex, /review, /proof and /chat
+commands. These skip the classifier. The generated missing-image instruction
+also skips classification when a file and a linked draft are present. An
+ordinary natural-language request still goes through the classifier.
+
+In the quiz editor, use Question to jump to a position. The initial snapshot
+serves the preview when available. Otherwise a read can fetch 20 authorized
+rows, displayed five at a time. Refresh clears the in-memory copy. Only
+unchanged snapshots are reused. A change to the pinned revision requires
+reopening the editor. Saving an image creates a private copy.
+
+### Stage 6 configuration
+
+The matching Mimo backend commit is ecb700a6cab266181ed8d8bd90bd8f032eb98e6c.
+Release the execution API and worker before enabling the following Functions
+switches. Their default is off. No production flag, schema or data was changed.
+
+| Setting | Purpose |
+| --- | --- |
+| QUIZER_MIMO_TYPED_CHAT=true | Submit the ten background chat capabilities through typed groups. Job records retain the transport, version and ceiling. |
+| QUIZER_MIMO_TYPED_INTERACTIVE=true | Use the same grouped execution for synchronous teacher calls, routing, draft proposals, student explanations and memory compaction. One submission, bounded status polling, no automatic paid fallback. |
+| QUIZER_MIMO_BATCH_OUTPUTS=true | Read up to five current, accepted PDF page outputs in one project-scoped request. The dedicated document coordinator continues to own PDF intake, revision and retry. |
+| QUIZER_MIMO_POLICIES | Optional server-side JSON map of capability IDs to published workflow pins and lower limits in millionths of a US dollar. |
+
+For example, the following optional policy keeps the current workflow and
+sets a lower ceiling for hints. Check the provider price before enabling it.
+
+```json
+{"math.hint":{"maxMicrousd":3000}}
+```
+
+A pin requires both workflowId and version. New workflows must be granted
+to Quizer and accept the existing serialized input and reply export. For a
+rollback, disable new submissions first and keep the reader and worker
+available for previously accepted jobs. Avoid reissuing an uncertain request.
+
+### Local evidence
+
+| Operation | Previous | Candidate |
+| --- | ---: | ---: |
+| Routine history query, maximum returned messages | 51 | 4 |
+| Original-content requests for 20 edits, excluding draft metadata | 20 | 1 |
+| Fetch five newly completed page outputs, excluding parent status | 5 | 1 |
+| Completed typed reply after submission, excluding intermediate polling | 2 | 1 |
+| Session document reads for the same transaction | 3 | 2 |
+| Budget reservation checks for two finished workers | 2 | 1 |
+
+These are request counts and query bounds. They do not measure elapsed
+production time or money saved. Opening the full conversation, selecting
+sources and revising a prior turn keep the paginated history window.
+
+The local suites passed 750 app, 127 Functions and 812 Mimo backend tests.
+Fifteen isolated Neon checks were skipped. The offline browser suite passed
+at widths 320, 390 and 1280. The connected Firebase emulator run covered
+teacher, student and administrator access, unchanged save, title-only edits,
+image replacement, undo and persistence without changing the published
+revision. The SQL-backed bridge used a local echo workflow, with one POST
+and one GET. Real provider, load, latency and billing checks belong to stage 7.

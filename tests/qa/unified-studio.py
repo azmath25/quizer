@@ -9,6 +9,7 @@ const s={epoch:1,authResolved:true,roleResolved:true,accountStatus:"active",user
 export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{},errorMessage=e=>e.message;
 const threadId="11111111-1111-4111-8111-111111111111";
 const data=async(name,x)=>{
+if(x.action==="chat.route")window.routeRequests=(window.routeRequests||0)+1;
 if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"}]}};
 if(name==="api"&&x.action==="saveQuizDraft"){
   (window.saves??=[]).push(x);return {data:{draftVersion:4+window.saves.length}};
@@ -77,6 +78,15 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.wait_for_function("window.saves?.length===2")
   page.remove_listener("dialog",accept)
   assert page.evaluate("saves.map(x=>[x.expectedDraftVersion,x.upsertItems[0].points])")==[[4,3],[5,1]]
+  route_count=page.evaluate('window.routeRequests')
+  page.locator('#ai-prompt').fill('/hint Just a hint')
+  page.locator('#ai-send').click()
+  page.wait_for_function("window.lastPayload?.capability==='math.hint'")
+  assert page.evaluate("window.routeRequests")==route_count
+  page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
+  page.evaluate("delete window.lastPayload")
+  page.locator('#ai-choose-mode').click()
+  page.locator('[data-mode=auto]').click()
   page.locator('#ai-prompt').fill('Give me a hint')
   page.locator('#ai-send').click()
   page.wait_for_function("window.lastPayload !== undefined")
@@ -141,6 +151,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert not search.is_visible()
   page.locator('#ai-tab-history').click()
   page.get_by_text('Quiz imports and exports').wait_for()
+  assert not page.locator('#ai-document-archive').is_visible()
+  assert page.locator('.ai-history-job').count()==2
+  page.get_by_placeholder('Search jobs').fill('Test.pdf')
+  assert page.locator('.ai-history-job').count()==1
+  page.locator('[data-phase="active"].mini-btn').click()
+  assert page.locator('.ai-history-job').count()==0
+  page.locator('[data-phase="all"].mini-btn').click()
+  assert page.evaluate('document.documentElement.scrollWidth')<=width
   page.locator('#ai-tab-jobs').click()
   page.locator('.job-select').first.click()
   page.get_by_text('Open quiz',exact=True).wait_for()

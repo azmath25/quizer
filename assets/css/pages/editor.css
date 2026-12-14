@@ -730,3 +730,11 @@ body[data-page="quiz-editor"] #main{max-width:1440px}
  #quiz-form .quiz-problem-list .slot-row{grid-template-columns:auto auto minmax(0,1fr) 65px}
  #quiz-form .quiz-problem-list .slot-actions{grid-column:2/-1;justify-content:flex-start}
 }
+
+.editor-preview .preview-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 0 12px;color:var(--muted);font-size:.86rem}
+.editor-preview .preview-tools label{display:flex;align-items:center;gap:8px;margin:0}
+.editor-preview .preview-tools select{width:auto;min-height:38px;padding:6px 24px 6px 10px}
+.editor-preview .preview-question:focus{outline:2px solid var(--brand);outline-offset:-2px;border-radius:10px}
+.editor-preview .preview-question{scroll-margin:80px 0 96px}
+.editor-preview #editor-preview[aria-busy=true]{opacity:.68}
+@media(max-width:540px){.editor-preview .section-head,.editor-preview .section-head .actions{display:flex;flex-wrap:wrap;gap:8px}.editor-preview .section-head h2{margin:0}}

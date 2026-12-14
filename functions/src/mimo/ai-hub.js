@@ -104,8 +104,8 @@ export function createAiHub({
       object(data,["action"]);
       const docs=await db.collection("mimoChatJobs").where("uid","==",uid).orderBy("createdAt","desc").limit(30).get();
       return {jobs:docs.docs.map(snapshot=>{
-        const {requestId,threadId,status,createdAt,capability}=snapshot.data();
-        return {requestId,threadId,status,createdAt,capability};
+        const {requestId,threadId,status,createdAt,capability,policy}=snapshot.data();
+        return {requestId,threadId,status,createdAt,capability,...(policy?{maxUsd:policy.costLimitUsd}:{})};
       })};
     }
     if(["chat.status","chat.cancel"].includes(data.action)){
@@ -222,7 +222,7 @@ export function createAiHub({
 
     let quizSources=typed?.quizSources,visible=[];
     if (threadId) {
-      const thread=await store().getThread(uid,threadId);
+      const thread=await store().getThread(uid,threadId,null,!typed?.revisionOf&&!quizSources);
       if(thread.thread?.archived)fail("THREAD_ARCHIVED");
       // Full transcripts remain accessible in Neon. Send just the compact
       // memory plus a few latest, as-yet-unsummarized turns to the cheap model.

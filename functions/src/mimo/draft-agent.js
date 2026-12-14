@@ -13,7 +13,7 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
   if(!/^[-\w]{1,128}$/.test(quizId)||typeof quizId!=="string"||!Array.isArray(numbers)||numbers.length>100||
      typeof message!=="string"||!message.trim()||message.length>3000||typeof requestId!=="string"||!/^[-\w]{16,90}$/.test(requestId))fail("INVALID_FIELDS");
   const read=async(action,args)=>(await dispatch(auth,{apiVersion:2,action,quizId,...args})).data;
-  const {draft,quiz,questions}=await read("getQuizDraft",{includeContent:true});
+  const {draft,quiz,questions,items}=await read("getQuizDraft",numbers.length?{}:{includeContent:true});
   if(quiz?.ownerId!==auth.uid||draft.itemOrder.length>100)fail("ROLE_REQUIRED");
   const selected=numbers.length?[...new Set(numbers)]:draft.itemOrder.map((_,i)=>i+1);
   if(selected.some(n=>!Number.isInteger(n)||n<1||n>draft.itemOrder.length))fail("INVALID_FIELDS");
@@ -22,8 +22,9 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
   const source=ids.map((id,i)=>{
     const row=rows.find(q=>q.itemId===id);
     if(!row?.content||!row.grading)fail("INVALID_FIELDS");
-    return {number:selected[i],statement:row.content.statementLatex,choices:row.content.options,
-      answer:row.grading.correctOptionId??row.grading.acceptedAnswers,solution:row.grading.explanationLatex,points:row.points};
+    if(items&&items.find(slot=>slot.itemId===id)?.problemRevisionId!==row.problemRevisionId)fail("DRAFT_CHANGED");
+    return {number:selected[i],statement:row.content.statementLatex,choices:row.content.options?.length?row.content.options:undefined,
+      answer:row.grading.correctOptionId??row.grading.acceptedAnswers,solution:row.grading.explanationLatex||undefined,points:row.points};
   });
   const context=JSON.stringify({title:draft.title,settings:draft.settings,count:draft.itemOrder.length,questions:source,request:message});
   if(context.length>9000||Buffer.byteLength(JSON.stringify(context))>9200)fail("DRAFT_TOO_LONG");

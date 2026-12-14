@@ -6,8 +6,9 @@ import {fileURLToPath} from "node:url";
 const runner=fileURLToPath(new URL("./mimo-typed-bridge.py",import.meta.url));
 const backend=process.argv[2];
 if(!backend)throw Error("Pass the path to the Mimo backend directory");
-let responses;
+let responses,calls=0;
 const client=createMimoClient({...MIMO_CHAT_CONFIG,projectKey:'offline-fixture-without-key',useTypedChat:true,fetchImpl:async(url,opts)=>{
+ calls++;
  if(opts.method==='POST'){
  const test=spawnSync("python",[runner,backend],{input:opts.body,encoding:'utf8'});
  if(test.status!==0)console.error(test.stderr);
@@ -20,4 +21,5 @@ const input='Hesabla: x² + 3 = 7';
 const {runId}=await client.start({uid:"user",requestId:"sample_request_12345",input});
 const result=await client.getRun({runId});
 assert.equal(result.output.exports.reply,input);
+assert.equal(calls,2,"one submit and one status including the verified output");
 console.log('PASS Quizer > Mimo SQL workflow > Mimo worker > Quizer');

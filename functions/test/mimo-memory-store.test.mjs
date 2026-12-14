@@ -117,3 +117,11 @@ test("new turns mark compact memory pending while preserving full messages",asyn
   assert.ok(pool.calls.some(c=>c.sql.includes("memory_status=CASE")&&c.params.at(-1)===1));
   assert.equal(pool.calls.filter(c=>c.sql.includes("INSERT INTO quizer_ai.messages")).length,2);
 });
+
+test("compact chat reads at most four messages while history and revision keep the full window",async()=>{
+  const pool=fakePool(),store=createAiMemoryStore({pool});
+  await store.getThread(UID,THREAD,null,true);
+  await store.getThread(UID,THREAD);
+  assert.deepEqual(pool.calls.filter(c=>c.sql.includes("FROM quizer_ai.messages"))
+    .map(c=>c.sql.match(/LIMIT (\d+)/)[1]),["4","51"]);
+});

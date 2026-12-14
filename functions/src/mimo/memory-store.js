@@ -102,7 +102,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
         return {deleted:true,threadId};
       }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
     },
-    async getThread(uid, threadId, beforeId=null) {
+    async getThread(uid, threadId, beforeId=null, recentOnly=false) {
       owner(uid);identifier(threadId);
       if(beforeId!==null)identifier(beforeId);
       const meta=await db.query(
@@ -116,7 +116,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
              AND ($3::uuid IS NULL OR (created_at,id) <
                (SELECT created_at,id FROM quizer_ai.messages
                  WHERE owner_uid=$1 AND thread_id=$2 AND id=$3::uuid))
-           ORDER BY created_at DESC,id DESC LIMIT 51
+           ORDER BY created_at DESC,id DESC LIMIT ${recentOnly?4:51}
          ) recent ORDER BY created_at ASC,id ASC`,
         [uid,threadId,beforeId]);
       const hasMore=data.rows.length>50;

@@ -12,6 +12,19 @@ export async function applyPlan(target,plan,{api,current,approve}){
   if(draft.version!==plan.version)throw Error("Draft changed. Ask again using the latest version.");
   check(Array.isArray(plan.ops)&&plan.ops.length>0&&plan.ops.length<=20);
   const order=[...draft.itemOrder],remove=[],patch={},diff=[],writes=[],restore=[],newKeys=[];
+  // A plan can touch up to 20 slots, the same bound as the draft reader.
+  const needed=new Set();
+  for(const op of plan.ops){
+    if(op?.op!=="edit"||!["statement","answer","solution"].some(k=>Object.hasOwn(op,k)))continue;
+    check(Number.isInteger(op.number)&&op.number>=1&&op.number<=order.length);
+    needed.add(order[op.number-1]);
+  }
+  if(!current())return;
+  const originals=new Map();
+  if(needed.size){
+    const rows=await api("getQuizDraftItems",{quizId,itemIds:[...needed]});
+    for(const row of rows.items)originals.set(row.itemId,row);
+  }
   const touched=new Set();
   for(const op of plan.ops){
     check(op&&Object.hasOwn(keys,op.op)&&Object.keys(op).every(k=>k==="op"||keys[op.op].includes(k)));
@@ -45,7 +58,7 @@ export async function applyPlan(target,plan,{api,current,approve}){
         content:{type:"open",answerMode:"auto",options:[],statementLatex:"",defaultPoints:points,questionAssetBindings:{}},
         grading:{correctOptionId:null,acceptedAnswers:[],solutionAssetBindings:{},explanationLatex:"",rubricLatex:"",tolerance:0.000001}};
     }else if(["statement","answer","solution"].some(k=>Object.hasOwn(op,k))){
-      const {items:[row]}=await api("getQuizDraftItems",{quizId,itemIds:[id]});
+      const row=originals.get(id);
       check(row?.itemId===id&&row.problemRevisionId===slot.problemRevisionId);
       copy=privateDiagramCopy(row,new Map(),label+" · "+draft.title);
     }

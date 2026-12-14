@@ -69,7 +69,7 @@ export function createMimoClient({
   if (typeof fetchImpl !== 'function' || !Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 110000)
     throw new MimoTransportError('MIMO_NOT_CONFIGURED');
 
-  async function raw(method, path, { body, idempotencyKey } = {}) {
+  async function raw(method, path, { body, idempotencyKey, signal } = {}) {
     let response;
     try {
       response = await fetchImpl(cfg.origin + path, {
@@ -82,7 +82,7 @@ export function createMimoClient({
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal??AbortSignal.timeout(timeoutMs),
       });
     } catch {
       // The POST may have reached Mimo. Do not automatically create a new run.
@@ -118,8 +118,24 @@ export function createMimoClient({
       }
       const digest = createHash('sha256').update(JSON.stringify([uid, requestId])).digest('hex');
       if(typed){
-        if(!background||!cfg.version||cfg.costLimitUsd<0.000001)throw new MimoTransportError('MIMO_NOT_CONFIGURED');
-        return typed.start(input,`quizer-${digest}`);
+        if(!cfg.version||cfg.costLimitUsd<0.000001)throw new MimoTransportError('MIMO_NOT_CONFIGURED');
+        const key="quizer-"+digest;
+        if(background)return typed.start(input,key);
+        // Use one deadline and never resubmit an uncertain interactive call.
+        const signal=AbortSignal.timeout(timeoutMs);
+        const live=typedChat(cfg,(method,path,options)=>raw(method,path,{...options,signal}),
+          ()=>{throw new MimoTransportError("MIMO_INVALID_RESPONSE");});
+        return (async()=>{
+          let result=await live.start(input,key);
+          let delay=500;
+          while(["queued","running","completed"].includes(result.status)&&!result.output){
+            if(signal.aborted)throw new MimoTransportError("MIMO_OUTCOME_UNKNOWN");
+            if(result.status!=="completed")await new Promise(resolve=>setTimeout(resolve,delay));
+            result=await live.read(result.runId);
+            delay=Math.min(4000,Math.ceil(delay*1.5));
+          }
+          return result;
+        })();
       }
       return request('POST', `/v1/workflows/${encodeURIComponent(cfg.workflowId)}/runs`, {
         body: { input, version: cfg.version, background,

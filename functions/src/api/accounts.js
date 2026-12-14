@@ -11,9 +11,8 @@ import {
 
 define("getSessionInfo", "user", [], async (c) => {
   const uid = c.actor.uid;
-  let profile = await c.get(`users/${uid}`, false);
+  let {profile,access:role}=c.sessionSnapshot;
   const storedProfile=profile;
-  let role = await c.get(`roles/${uid}`, false);
   if (!role) {
     role = {
       role: "student",

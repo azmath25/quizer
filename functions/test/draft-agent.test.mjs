@@ -115,3 +115,17 @@ test("preview handoff binds only an owned quiz after the background job succeeds
   records.set("quizzes/quiz1",{ownerId:"owner",lifecycle:"active",title:"Week 1"});
   assert.equal((await get()).linked.id,"quiz1");
 });
+test("twenty proposed edits read all originals once and cancellation creates no problems",async()=>{
+  const items=Array.from({length:20},(_,i)=>({...questions[0],itemId:"item_"+i}));
+  let reads=0;
+  const result=await applyPlan(target,{version:4,ops:items.map((_,i)=>({number:i+1,op:"edit",statement:"Find "+i}))},{
+    current:()=>true,approve:()=>false,api:async(action,body)=>{
+      if(action==="getQuizDraft")return {draft:{...draft,itemOrder:items.map(q=>q.itemId)},items};
+      assert.equal(action,"getQuizDraftItems");reads++;
+      assert.deepEqual(body.itemIds,items.map(q=>q.itemId));
+      return {items:[...items].reverse()};
+    }
+  });
+  assert.equal(result,undefined);
+  assert.equal(reads,1);
+});
