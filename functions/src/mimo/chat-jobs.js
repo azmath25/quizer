@@ -68,5 +68,9 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       });
     }));
   }
-  return {start,read,sweep};
+  async function quizSourcesFor(uid,threadId,requestId){
+    const previous=(await ref(uid,requestId).get()).data();
+    if(previous?.uid===uid&&previous.threadId===threadId&&previous.capability==="quiz.generate")return previous.quizSources;
+  }
+  return {start,read,sweep,quizSourcesFor};
 }

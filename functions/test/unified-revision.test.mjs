@@ -116,3 +116,35 @@ test("PDF assembly pins draft version, excludes grading and deduplicates diagram
   version=3;await assert.rejects(assembleQuiz(request,deps));
   await assert.rejects(assembleQuiz({...request,title:"override"},deps));
 });
+
+test("selected quiz sources come from the owner thread in selection order and survive edits",async()=>{
+  const {hub,deps,calls}=setup();
+  const a="a".repeat(24),b="b".repeat(24);
+  const refs=[{role:"user",request_id:b},{role:"assistant",request_id:a}];
+  const rows=[{requestId:a,role:"user",content:"private unrelated question"},
+    {requestId:a,role:"assistant",content:sample},{requestId:b,role:"user",content:"Find x from x+5=7."}];
+  deps.memoryStore.getThread=async(owner,id)=>{
+    assert.equal(owner,uid);assert.equal(id,runId);
+    return {thread:{memorySummary:"Unrelated summary"},messages:rows};
+  };
+  const questions={name:"questions",type:"chat_messages",refs};
+  const data={...request,thread_id:runId,inputs:[request.inputs[0],questions]};
+  await hub({auth,data});
+  const input=JSON.parse(JSON.parse(calls[0][1].body).input);
+  assert.deepEqual(input.recent_history,[]);
+  assert.ok(input.authorized_context.endsWith("Find x from x+5=7.\n---\n"+sample));
+  assert.doesNotMatch(input.authorized_context,/unrelated/i);
+  await assert.rejects(hub({auth,data:{...data,inputs:[request.inputs[0],{...questions,refs:[...refs].reverse()}]}}),{code:"REQUEST_ID_CONFLICT"});
+  rows.push({requestId,role:"user",content:"Generate a quiz"});
+  await hub({auth,data:{...data,request_id:"edit_"+requestId,revision_of:requestId,
+    inputs:[{name:"message",type:"text",value:"Change only the last answer to a fraction."}]}});
+  assert.equal(JSON.parse(JSON.parse(calls[1][1].body).input).authorized_context,input.authorized_context);
+  for(const change of [{thread_id:null},{capability:"math.solve"},
+    {inputs:[request.inputs[0],{...questions,refs:[refs[0],refs[0]]}]},
+    {inputs:[request.inputs[0],{...questions,refs:[{role:"user",request_id:"c".repeat(24)}]}]},
+    {inputs:[request.inputs[0],{...questions,refs:[{...refs[0],content:"forged question"}]}]}])
+    await assert.rejects(hub({auth,data:{...data,...change}}),{code:"INVALID_FIELDS"});
+  rows[2].content="Q".repeat(9050);
+  await assert.rejects(hub({auth,data}),{code:"INVALID_FIELDS"});
+  assert.equal(calls.length,2);
+});

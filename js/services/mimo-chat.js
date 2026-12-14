@@ -139,13 +139,14 @@ export async function teacherChatHistory(action, options = {}) {
 }
 
 // Typed calls never accept a provider, price or workflow identifier.
-export async function startCapability({message,capability,requestId,threadId,revisionOf,image,context}){
+export async function startCapability({message,capability,requestId,threadId,revisionOf,image,context,quizSources}){
   const before=getSession();
   if(!canUseMimoTeacherChat(before))throw Error("Verified teacher access required.");
   const services=await getFirebaseServices();
   const current=()=>getSession().epoch===before.epoch&&getSession().user?.uid===before.user.uid&&canUseMimoTeacherChat();
   if(!current())throw Error("Account changed.");
   const inputs=[{name:"message",type:"text",value:message}];
+  if(quizSources?.length)inputs.push({name:"questions",type:"chat_messages",refs:quizSources});
   if(context)inputs.push({name:"context",type:"latex",value:context});
   if(image)inputs.push({name:"diagram",type:"image",job_id:image.jobId,asset_id:image.assetId||null});
   const call=services.functionsSDK.httpsCallable(services.functions,"mimoAiHub",{timeout:115000});

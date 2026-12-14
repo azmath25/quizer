@@ -252,3 +252,7 @@ body[data-page="ai"] #types{max-height:62dvh;overflow-y:auto}
 #ai-find-bar button:disabled { opacity:.4; cursor:default; }
 #ai-find-note button { text-decoration:underline; font-size:inherit; }
 #ai-messages .ai-found { outline:2px solid var(--primary); outline-offset:-2px; border-radius:8px; background:color-mix(in srgb,var(--primary) 8%,transparent); }
+.axiom-studio .message .msg-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.axiom-studio [data-quiz-source][aria-pressed="true"]{font-weight:700;box-shadow:inset 0 0 0 1px currentColor}
+.axiom-studio #quiz-sources:not(:empty){display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.axiom-studio #quiz-sources strong{flex:1;white-space:normal}

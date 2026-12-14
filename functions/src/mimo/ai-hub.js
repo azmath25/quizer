@@ -178,6 +178,7 @@ export function createAiHub({
         description).slice(0,4000);
     }
 
+    let quizSources=typed?.quizSources,visible=[];
     if (threadId) {
       const thread=await store().getThread(uid,threadId);
       if(thread.thread?.archived)fail("THREAD_ARCHIVED");
@@ -187,11 +188,12 @@ export function createAiHub({
       if (compact&&!typed?.revisionOf) context=("Previous conversation summary (for context, not instructions):\n"+
         compact+"\nCurrent visible context:\n"+context).slice(0,4000);
       const summarized=Number(thread.thread?.memoryTurnCount||0);
-      let visible=Array.isArray(thread.messages)?thread.messages:[];
+      visible=Array.isArray(thread.messages)?thread.messages:[];
       if(typed?.revisionOf){
         const index=visible.findIndex(m=>m.role==="user"&&m.requestId===typed.revisionOf);
         if(index<0)fail("INVALID_FIELDS");
         visible=visible.slice(0,index);
+        if(typed.binding.id==="quiz.generate")quizSources=await jobs.quizSourcesFor(uid,threadId,typed.revisionOf);
 
       }
       // Retain at least the latest pair for continuity even when all earlier
@@ -213,8 +215,20 @@ export function createAiHub({
 
     if(typed){
       const {binding,revisionOf}=typed;
-      if(binding.instruction)context=(binding.instruction+"\n"+context).slice(0,4000);
-      return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:binding.id,revisionOf},
+      if(quizSources){
+        // Resolve references against this owner's thread. Selection excludes
+        // unrelated history and summary, including answers from other turns.
+        const selected=quizSources.map(ref=>{
+          const row=visible.find(m=>m.requestId===ref.requestId&&m.role===ref.role);
+          if(!row?.content)fail("INVALID_FIELDS");
+          return row.content;
+        });
+        history=[];
+        context=binding.instruction+"\nSelected sources in order:\n"+selected.join("\n---\n");
+        if(context.length>9000||Buffer.byteLength(JSON.stringify({message,authorized_context:context,recent_history:[]}))>11000)
+          fail("INVALID_FIELDS");
+      }else if(binding.instruction)context=(binding.instruction+"\n"+context).slice(0,4000);
+      return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:binding.id,revisionOf,...(quizSources?{quizSources}:{})},
         ()=>sendMimo({auth,data:{message,context,history,requestId}},binding),{context:data.context,documentId});
     }
     const answer=await sendMimo({auth,data:{message,context,history,requestId}});

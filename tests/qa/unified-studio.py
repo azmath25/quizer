@@ -128,6 +128,27 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert dl.value.suggested_filename=="Algebra.pdf"
   assert page.evaluate('window.exportArgs')==dict(quizId="quiz_saved",draftVersion=4)
   assert not page.evaluate("window.unexpectedApi")
+  page.locator(".quizer-print-dialog").get_by_text("Close",exact=True).click()
+  page.locator('#ai-tab-chat').click()
+  page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
+  page.locator('#ai-prompt').fill("What is 2 + 2?")
+  page.locator('#ai-send').click()
+  page.get_by_role("button",name="Use in quiz").first.wait_for()
+  page.locator('.message.user [data-quiz-source]').click()
+  page.locator('.message.assistant [data-quiz-source]').click()
+  assert page.locator('#quiz-sources').inner_text().startswith('2 selected')
+  page.locator('#ai-prompt').fill('Use both questions. Correct the wording.')
+  page.locator('#ai-send').click()
+  page.get_by_text("Preview quiz",exact=True).wait_for()
+  assert page.evaluate("lastPayload.capability")=="quiz.generate"
+  assert page.evaluate("lastPayload.inputs[1].refs.map(x=>x.role)")==["user","assistant"]
+  page.get_by_role("button",name="Revise quiz").last.click()
+  page.locator('#ai-prompt').fill('Change only question 2.')
+  page.locator('#ai-send').click()
+  page.wait_for_function("lastPayload.inputs[0].value==='Change only question 2.'")
+  assert page.evaluate("lastPayload.inputs[1].refs.length")==1
+  assert page.evaluate("lastPayload.inputs[1].refs[0].role")=="assistant"
+  page.get_by_text("Preview quiz",exact=True).nth(1).wait_for()
   assert not errors, errors
   assert page.evaluate('document.documentElement.scrollWidth')<=width
   print('PASS',width,page.evaluate('document.documentElement.scrollWidth'))

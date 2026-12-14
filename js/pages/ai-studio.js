@@ -412,6 +412,36 @@ function latexReport(text){
   report.append(source);
   return report;
 }
+const quizSelection=new Map();
+const sourceKey=m=>m.role+":"+m.requestId;
+function updateQuizSelection(){
+  const bar=$("quiz-sources");bar.replaceChildren();
+  const count=quizSelection.size;
+  if(count){
+    const clear=node("button","Clear","mini-btn");clear.type="button";
+    clear.onclick=()=>{if(!busyChat){quizSelection.clear();updateQuizSelection();studioHead();}};
+    bar.append(node("strong",count+" selected · Send to create a quiz or describe edits"),clear);
+  }
+  for(const button of document.querySelectorAll("[data-quiz-source]")){
+    const index=[...quizSelection.keys()].indexOf(button.dataset.quizSource);
+    button.setAttribute("aria-pressed",String(index>=0));
+    button.textContent=index>=0?"Selected "+(index+1):button.dataset.label;
+  }
+}
+function selectQuizSource(m){
+  if(busyChat)return;
+  if(revisionOf||selectedImage||$("ai-chat-photo").files?.length){
+    status("Finish the current edit or attachment before choosing messages.",true);return;
+  }
+  const key=sourceKey(m);
+  if(quizSelection.has(key))quizSelection.delete(key);
+  else{
+    if(quizSelection.size>=12){status("Select up to 12 messages per quiz.",true);return;}
+    quizSelection.set(key,m);
+  }
+  studioMode="quiz";studioHead();status("");updateQuizSelection();
+  $("ai-prompt").focus({preventScroll:true});
+}
 function drawMessages({preserveScroll=false}={}){
   const scroller=$("conversation");const beforeHeight=scroller.scrollHeight,beforeTop=scroller.scrollTop;
   $("ai-load-older").hidden=!hasOlder;
@@ -441,6 +471,12 @@ function drawMessages({preserveScroll=false}={}){
       }catch{status("Copy unavailable — select the message text to copy.",true);}
     };
     actions.append(copy);
+    if(threadId&&m.requestId&&m.content&&available.has("quiz.generate")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(m)){
+      const select=node("button","","mini-btn");select.type="button";
+      select.dataset.quizSource=sourceKey(m);
+      select.dataset.label=role==="assistant"&&m.capability==="quiz.generate"&&quizArtifact(m.content)?"Revise quiz":"Use in quiz";
+      select.onclick=()=>selectQuizSource(m);actions.append(select);
+    }
     if(m.revisionOf)meta.append(node("small","Alternative"));
     const source=role==="user"?m:messages.find(x=>x.role==="user"&&x.requestId===m.requestId);
     if(source?.requestId&&threadId&&available.has(source.capability||"chat.general")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(source)){
@@ -449,6 +485,7 @@ function drawMessages({preserveScroll=false}={}){
       button.onclick=()=>{
         if(busyChat)return;
         if($("ai-prompt").value.trim()&&!confirm("Replace the current draft?"))return;
+        quizSelection.clear();updateQuizSelection();
         revisionOf=source.requestId;studioMode=modeFor(source.capability);
         selectedImage=source.imageJobId?{jobId:source.imageJobId,assetId:source.imageAssetId}:null;
         $("ai-chat-photo").value="";$("ai-prompt").value=source.content;studioHead();
@@ -515,6 +552,7 @@ function drawMessages({preserveScroll=false}={}){
     if(role==="assistant")void typesetChatMarkdown(body,typeset);
   }
   // One temporary, accessible reply indicator; not part of persisted messages.
+  updateQuizSelection();
   if(pendingReply&&pendingViewEpoch===chatViewEpoch){
     const pending=node("article","","message assistant ai-reply-pending");
     pending.id="ai-pending-reply";
@@ -581,6 +619,7 @@ async function loadThreads({append=false}={}){
 // clear a newer prompt, cancel its polling or unlock its send button.
 let threadNavigation=0;
 function detachChat(){
+  quizSelection.clear();updateQuizSelection();
   closeFind();
   chatViewEpoch++;
   pendingRequest=null;pendingReply=false;busyChat=false;
@@ -627,6 +666,15 @@ async function sendText(message,context=""){
   const capability=capabilities[studioMode];
   if(studioMode!=="chat"&&!available.has(capability)){status("That workflow is unavailable.",true);return;}
   if(["source","image"].includes(studioMode)&&!selectedImage){status("Attach an image or a PDF page first.",true);return;}
+  const selected=[...quizSelection.values()];
+  if(selected.length){
+    const bytes=new TextEncoder().encode(JSON.stringify([message,...selected.map(m=>m.content)])).length;
+    if(bytes>9200||selected.reduce((n,m)=>n+m.content.length,0)>8000){
+      status("These messages are too long for one quiz request. Select fewer questions or a shorter excerpt.",true);return;
+    }
+    if(studioMode!=="quiz"||context||selectedImage){status("Clear other attachments before using selected messages.",true);return;}
+  }
+  const quizSources=selected.map(m=>({request_id:m.requestId,role:m.role}));
   const requestId=crypto.randomUUID(),revision=revisionOf;
   busyChat=true;$("ai-send").disabled=true;
   pendingReply=true;pendingViewEpoch=chatViewEpoch;
@@ -640,7 +688,7 @@ async function sendText(message,context=""){
   try {
     let answer;
     if(available.has(capability)){
-      answer=await startCapability({message,context,threadId,requestId,capability,revisionOf:revision,image:sentImage});
+      answer=await startCapability({message,context,threadId,requestId,capability,revisionOf:revision,image:sentImage,quizSources});
       if(sentView!==chatViewEpoch)return false;
       pendingRequest=requestId;
       if(sentView===chatViewEpoch)drawMessages();
@@ -671,7 +719,7 @@ async function sendText(message,context=""){
       return true;
     }
     messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision});
-    revisionOf=null;$("pending").replaceChildren();
+    quizSelection.clear();revisionOf=null;$("pending").replaceChildren();
     threadId=answer.threadId||threadId;
     pendingReply=false;
     drawMessages();
@@ -703,6 +751,7 @@ async function chatSubmit(event){
   event.preventDefault();
   if(busyChat)return;
   const prompt=$("ai-prompt").value.trim(),file=$("ai-chat-photo").files?.[0];
+  if(file&&quizSelection.size){status("Clear selected messages before uploading a file.",true);return;}
   if(file){
     const pdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
     if(!pdf&&!["image/png","image/jpeg"].includes(file.type)){status("Select a PDF, PNG or JPEG.",true);return;}
@@ -744,7 +793,7 @@ async function chatSubmit(event){
     finally{if(attachmentView===chatViewEpoch){busyChat=false;$("ai-send").disabled=false;}}
     return;
   }
-  const confirmed=await sendText(prompt,imageContext);
+  const confirmed=await sendText(prompt||(quizSelection.size?"Create a quiz from the selected messages.":""),imageContext);
   if(confirmed)imageContext="";
 }
 async function manageDocument(entry,patch){
@@ -1155,7 +1204,7 @@ let quizStatusTimer=null;
 const importPollTimers=new Map();
 const quizDraftFlights=new Map();
 const draftCache=new Map();
-document.addEventListener("session-cleared",()=>{draftCache.clear();clearTimeout(quizStatusTimer);for(const timer of importPollTimers.values())clearTimeout(timer);importPollTimers.clear();});
+document.addEventListener("session-cleared",()=>{quizSelection.clear();draftCache.clear();clearTimeout(quizStatusTimer);for(const timer of importPollTimers.values())clearTimeout(timer);importPollTimers.clear();});
 async function retryQuizDocument(id){
   if(busyJob)return;
   busyJob=true;
@@ -1617,6 +1666,7 @@ function wireOriginalChrome(){
     button.onclick=()=>{
       $("type-dialog").close();
       if(key==="document"){openNewExtraction();return;}
+      if(key!=="quiz"){quizSelection.clear();updateQuizSelection();}
       studioMode=key;studioHead();$("ai-prompt").focus();
     };
     modes.append(button);

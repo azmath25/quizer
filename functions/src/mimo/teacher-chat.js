@@ -27,12 +27,12 @@ function boundedString(value, max, allowEmpty = false) {
       (!allowEmpty && !value.trim())) fail("INVALID_FIELDS");
   return value;
 }
-function validatePayload(data) {
+function validatePayload(data,binding) {
   if (!data || typeof data !== "object" || Array.isArray(data) ||
       Object.keys(data).some(key => !["message","history","context","requestId"].includes(key)))
     fail("INVALID_FIELDS");
   const message = boundedString(data.message, 3000).trim();
-  const context = boundedString(data.context ?? "", 4000, true).trim();
+  const context = boundedString(data.context ?? "", binding?.id==="quiz.generate"?9000:4000, true).trim();
   const history = data.history ?? [];
   if (!Array.isArray(history) || history.length > 8) fail("INVALID_FIELDS");
   const previous = history.map(entry => {
@@ -76,7 +76,7 @@ export function createTeacherChat({
     throw new Error("Firestore dependency required");
   return async function teacherChat({auth, data},binding=null) {
     // Input and config preflight never touch remote APIs.
-    const body = validatePayload(data);
+    const body = validatePayload(data,binding);
     if (typeof auth?.uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(auth.uid))
       fail("AUTH_REQUIRED");
     if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
