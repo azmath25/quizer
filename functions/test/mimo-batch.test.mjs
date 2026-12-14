@@ -752,7 +752,8 @@ test("T1: malformed Mimo media type and invalid PNG are rejected without replay"
 
 test("native PDF caps all revisions, schedules one private import and preserves its receipt",async()=>{
   const db=firestore(),calls=[],fallback=upstream(calls),sent=[];
-  const remote={id:runId(51),artifact_id:ART,document_pages:3,status:"completed",
+  const remote={id:runId(51),artifact_id:ART,document_pages:3,page_count:3,status:"completed",
+    workflow_id:"c_mw5e6wmr_wma1bg",version:3,per_page_usd:0.066666,quality_retries:0,
     pages:[1,2,3].map(n=>({page_number:n,status:"completed",run_id:runId(n),revision:1}))};
   const fetchImpl=async(url,opts)=>{
     if(url.endsWith("/v1/capabilities"))return json({run_api:{document_jobs_enabled:true}});
@@ -806,4 +807,76 @@ test("native PDF caps all revisions, schedules one private import and preserves 
   await assert.rejects(advanceDraft({...saved,target:"bank"},deps));
   await assert.rejects(advanceDraft(saved,{...deps,account:async()=>({uid,emailVerified:false})}));
   assert.equal(sent.length,1);
+});
+
+function nativeFixture(){
+  const db=firestore(),calls=[],fallback=upstream(calls),retries=[],reads=[];
+  const remote={id:runId(51),artifact_id:ART,document_pages:3,page_count:3,status:"attention",
+    workflow_id:"c_mw5e6wmr_wma1bg",version:3,per_page_usd:0.066666,quality_retries:0,
+    pages:[1,2,3].map(n=>({page_number:n,status:n===2?"failed":"completed",run_id:runId(n),revision:1}))};
+  const fetchImpl=async(url,opts)=>{
+    if(url.endsWith("/v1/capabilities"))return json({run_api:{document_jobs_enabled:true}});
+    if(url.endsWith("/v1/document-jobs")||url.endsWith("/v1/document-jobs/"+remote.id))return json(remote);
+    if(url.endsWith("/retry")){
+      retries.push({path:url.split(remote.id).at(-1),body:JSON.parse(opts.body)});
+      remote.pages[2]={page_number:3,status:"queued",run_id:null,revision:2};
+      return json({});
+    }
+    const page=remote.pages.find(p=>p.status==="failed"&&url.endsWith("/runs/"+p.run_id));
+    if(page){
+      reads.push(page.page_number);
+      return json({id:page.run_id,status:"failed",output:{node_id:"tikz_source",
+        error_code:page.page_number===2?"provider_timeout_outcome_unknown":"execution_internal_error",
+        reason:"sensitive upstream diagnostic",headers:{authorization:secret}}});
+    }
+    return fallback(url,opts);
+  };
+  const app=createBatchService({db,projectKey:secret,fetchImpl,autoDraft:true});
+  return {app,db,remote,retries,reads,start:()=>app.start({auth:auth(uid),data:request()})};
+}
+
+test("uncertain TikZ charge preserves accepted pages, stops polling and blocks both retry APIs",async()=>{
+  const {db,app,start,reads,retries}=nativeFixture();
+  const job=await start(),jobId=job.jobId,ref="mimoBatchJobs/"+jobId;
+  assert.equal(job.completed,2);
+  assert.equal(job.draftStatus,null);
+  assert.equal(job.state,"attention");
+  assert.equal(job.pages[1].stage,"tikz_source");
+  assert.equal(job.pages[1].diagnosticCode,"provider_timeout_outcome_unknown");
+  assert.equal(job.pages[1].retryBlocked,true);
+  assert.equal(db.records.get(ref).needsAttentionPolling,false);
+  assert.doesNotMatch(JSON.stringify(db.records.get(ref)),/sensitive upstream|server_only_project_key/);
+  const result=await app.retryDocument({auth:auth(uid),data:{jobId}});
+  assert.equal(result.retryCount,0);
+  assert.deepEqual(reads,[2]);
+  // Simulate a pre-upgrade page record without any cached diagnostics.
+  delete db.records.get(ref).pages[1].retryBlocked;
+  await assert.rejects(app.retryPage({auth:auth(uid),data:{jobId,pageNumber:2,expectedAttempt:1}}),{code:"JOB_NOT_READY"});
+  assert.deepEqual(reads,[2,2]);
+  assert.deepEqual(retries,[]);
+});
+
+test("repair only resubmits the confirmed failed page, using its expected revision",async()=>{
+  const {app,remote,start,retries}=nativeFixture();
+  remote.pages[2].status="failed";
+  const {jobId}=await start();
+  const result=await app.retryDocument({auth:auth(uid),data:{jobId}});
+  assert.equal(result.retryCount,1);
+  assert.equal(result.completed,1);
+  assert.equal(result.pages[1].retryBlocked,true);
+  assert.equal(result.pages[2].attempt,2);
+  assert.equal(result.pages[2].diagnosticCode,undefined);
+  assert.deepEqual(retries,[{path:"/pages/3/retry",body:{expected_revision:1}}]);
+});
+
+test("incomplete or mismatched native responses never schedule an automatic draft",async()=>{
+  for(const change of [r=>{r.pages.splice(1,1);r.page_count=2;},r=>{r.pages[1].page_number=1;},
+      r=>{r.per_page_usd=0.5;},r=>{r.quality_retries=1;},r=>{r.version=1;},r=>{r.document_pages=4;}]){
+    const {start,remote,app}=nativeFixture();
+    change(remote);
+    const job=await start();
+    assert.equal(job.draftStatus,null);
+    assert.equal(job.completed,0);
+    await assert.rejects(app.reconcile({auth:auth(uid),data:{jobId:job.jobId}}),{code:"MIMO_INVALID_RESPONSE"});
+  }
 });

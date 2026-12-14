@@ -189,3 +189,15 @@ test("owner-scoped history includes only teacher's own extraction jobs",async()=
   assert.equal(second.jobs[0].jobId,b.jobId);
   await assert.rejects(bridge.list({auth:auth(),data:{limit:500}}),{code:"INVALID_FIELDS"});
 });
+
+test("single upload retry checks original receipt identity, approval and uncertain delivery",async()=>{
+  for(const [id,code] of [[RUN,"provider_timeout_outcome_unknown"],[RUN,"cost_approval_required"],
+      [RUN,"provider_invalid_request"],[ART,"execution_internal_error"]]){
+    const calls=[],fallback=upstream(calls);
+    const bridge=service(firestore(),(url,opts)=>url.endsWith("/runs/"+RUN)?
+      json({id,status:"failed",output:{error_code:code}}):fallback(url,opts));
+    const {jobId}=await bridge.start({auth:auth(),data:payload()});
+    await assert.rejects(bridge.retry({auth:auth(),data:{jobId,expectedRunId:RUN}}),{code:"JOB_NOT_READY"});
+    assert.equal(calls.filter(x=>x.url.endsWith("/runs")).length,1);
+  }
+});

@@ -44,3 +44,12 @@ export function describeMimoRunDiagnostic(diagnosticCode,diagnosticHttpStatus) {
   return Number.isInteger(diagnosticHttpStatus)&&diagnosticHttpStatus>=400&&diagnosticHttpStatus<=599
     ?text+" (HTTP "+diagnosticHttpStatus+")":text;
 }
+
+// Every entry point that can create another paid run checks the original
+// receipt first. Uncertain delivery, approval and configuration errors need
+// operator review. A new request ID cannot resolve the original outcome.
+export function blocksPaidRetry(run) {
+  if(!["failed","cancelled","completed"].includes(run?.status))return true;
+  const code=String(run.output?.error_code||"");
+  return run.output?.status==="waiting_for_review"||/unknown|cost_approval_required|provider_authorization_rejected|provider_model_or_endpoint_unavailable|provider_invalid_request|provider_payload_too_large|provider_unprocessable_request/i.test(code);
+}

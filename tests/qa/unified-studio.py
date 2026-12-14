@@ -25,6 +25,9 @@ if(x.action==="chat.status"&&window.lastPayload?.capability==="latex.check")
 if(x.action==="chat.status")return {status:"completed",reply:"```tex\n"+String.raw`\quiztitle{Algebra}
 \begin{problem}Solve $x=2$.\answer{2}\end{problem}`+"\n```",saved:true,threadId};
 if(name==="mimoBatchList")return {jobs:[{jobId:"a".repeat(64),target:"quiz",state:"ready_review",quizId:"cloud-001",draftStatus:"ready",autoDraft:true,fileName:"Test.pdf",createdAt:new Date().toISOString()}]};
+if(name==="mimoBatchStatus"&&window.timeoutFixture)return {jobId:x.jobId,target:"quiz",state:"attention",pageCount:2,completed:1,
+  fileName:"Test.pdf",orchestrator:"mimo",pages:[{number:1,state:"completed"},{number:2,runId:"existing",state:"attention",
+    error:"MIMO_RUN_FAILED",stage:"tikz_source",diagnosticCode:"provider_timeout_outcome_unknown",retryBlocked:true}]};
 if(name==="mimoBatchStatus")return (await data("mimoBatchList",{})).jobs[0];
 if(name==="mimoExtractList")return {jobs:[]};
 throw Error("unexpected "+name+" "+x.action);
@@ -114,6 +117,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('.job-select').first.click()
   page.get_by_text('Open quiz',exact=True).wait_for()
   assert page.locator('a[href="upload.html?id=cloud-001"]').count()==1
+  page.evaluate("window.timeoutFixture=true")
+  page.get_by_role("button",name="Refresh status",exact=True).click()
+  page.get_by_text("Page 2 · Writing TikZ",exact=False).wait_for()
+  assert page.get_by_role("button",name="Retry",exact=True).count()==0
+  page.get_by_role("button",name="Review available pages").click()
+  page.get_by_role("button",name="Open page",exact=True).wait_for()
   with page.expect_download() as dl:
    page.evaluate('async()=>{ const mod=await import("./js/services/quiz-pdf.js"); await mod.openQuizPdf("quiz_saved"); }')
   assert dl.value.suggested_filename=="Algebra.pdf"

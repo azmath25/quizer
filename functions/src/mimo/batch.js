@@ -5,7 +5,7 @@
  * An ambiguous dispatch is NEVER silently replayed.
  */
 import {createHash, randomUUID} from "node:crypto";
-import {safeMimoRunDiagnostic} from "./run-diagnostics.js";
+import {safeMimoRunDiagnostic,blocksPaidRetry} from "./run-diagnostics.js";
 import {completedPageForReview} from "./completed-page.js";
 import {validateExtractedPage,createExtractionReview,decideExtractionQuestion,prepareReviewedExtractionImport} from "../../shared/mimo-extraction.js";
 import {
@@ -161,7 +161,7 @@ export function createBatchService({
         // Mimo caps each run and allows at most five revisions per page.
         // Round down in microdollars so even a retry of every page stays in budget.
         const nativePageLimit=Math.min(file.perPageUsd,Math.floor(file.totalUsd*1e6/(5*count))/1e6);
-        const patch={nativePageLimit,artifactId:artifact.id,orchestrator:"mimo",state:"running",error:null,updatedAt:time()};
+        const patch={nativePageLimit,documentPages:total,artifactId:artifact.id,orchestrator:"mimo",state:"running",error:null,updatedAt:time()};
         await ref.update(patch);
         const saved={...(await ref.get()).data(),...patch};
         try{await syncNative(saved);}catch{/* Durable intent will be reconciled by the next sweep. */}
@@ -224,6 +224,7 @@ export function createBatchService({
         stage:p.stage||"queued",stageStatus:p.stageStatus||"pending",
         retryAt:typeof p.retryAt==="string"&&p.retryAt.length<=35&&Number.isFinite(Date.parse(p.retryAt))?p.retryAt:null,
         retryCount:Number.isInteger(p.retryCount)&&p.retryCount>=0&&p.retryCount<=100?p.retryCount:0,
+        ...(p.retryBlocked?{retryBlocked:true}:{}),
         ...(p.diagnosticCode?{diagnosticCode:p.diagnosticCode,
           ...(p.diagnosticHttpStatus?{diagnosticHttpStatus:p.diagnosticHttpStatus}:{})}:{}),
       })),
@@ -536,7 +537,7 @@ export function createBatchService({
         await mark(job.jobId,p.number,{state:fromState,runId:p.runId},
           {state:"attention",stageStatus:"failed",retryAt:null,
             error:"MIMO_RUN_"+run.status.toUpperCase(),
-            ...safeMimoRunDiagnostic(run.output)});
+            retryBlocked:blocksPaidRetry(run),...safeMimoRunDiagnostic(run.output)});
       }
       if(["running","queued","dispatch_failed","started","interrupted"].includes(run.status)){
         // A previously uncertain run with an already-known ID can be
@@ -589,9 +590,38 @@ export function createBatchService({
       !Number.isInteger(remote.document_pages)||remote.document_pages<1||remote.document_pages>100||
       remote.artifact_id!==job.artifactId)fail("MIMO_INVALID_RESPONSE");
     const remotePages=remote.pages;
+    const end=job.pageEndRequested||remote.document_pages;
+    if((job.documentPages&&remote.document_pages!==job.documentPages)||
+       (job.mimoDocumentId&&job.mimoDocumentId!==remote.id)||
+       remotePages.length!==end-job.pageStart+1||
+       remote.page_count!==remotePages.length||
+       remote.workflow_id!==EXTRACTION_WORKFLOW.id||remote.version!==job.workflowVersion||
+       (job.nativePageLimit&&(!(remote.per_page_usd>0)||typeof remote.per_page_usd!=="number"||
+           remote.per_page_usd>job.nativePageLimit||remote.quality_retries!==0)))fail("MIMO_INVALID_RESPONSE");
+    const runIds=remotePages.map(p=>p?.run_id).filter(Boolean);
+    if(new Set(runIds).size!==runIds.length||remotePages.some(p=>!isObj(p)||
+        (p.status==="completed"&&!p.run_id)))fail("MIMO_INVALID_RESPONSE");
     if(new Set(remotePages.map(p=>p.page_number)).size!==remotePages.length||
       remotePages.some(p=>!Number.isInteger(p.page_number)||p.page_number<job.pageStart||p.page_number>remote.document_pages||
       (job.pageEndRequested&&p.page_number>job.pageEndRequested)||!Number.isInteger(p.revision)||p.revision<1))fail("MIMO_INVALID_RESPONSE");
+    remotePages.sort((a,b)=>a.page_number-b.page_number);
+    // Keep provider payloads out of Firestore. Read at most five new failure
+    // receipts per sweep and reuse the decision only for the same revision.
+    const failures=new Map();
+    let remaining=5,moreFailures=false;
+    for(const page of remotePages){
+      if(page.status!=="failed"||!page.run_id)continue;
+      const old=job.pages?.find(p=>p.number===page.page_number);
+      if(old?.failureChecked&&old.runId===page.run_id&&old.attempt===page.revision)continue;
+      if(!remaining--){moreFailures=true;break;}
+      try{
+        const run=await mimo.run(page.run_id);
+        if(run.id!==page.run_id||run.status!=="failed")continue;
+        failures.set(page.run_id,{...safeMimoRunDiagnostic(run.output),
+          ...(PUBLIC_STAGE_IDS.includes(run.output?.node_id)?{stage:run.output.node_id}:{}),
+          retryBlocked:blocksPaidRetry(run),failureChecked:true});
+      }catch{/* A missing receipt is never permission to resend. */}
+    }
     // Commit the parent ID before fetching results. Older polls cannot
     // replace a newer page revision or a teacher-reviewed checkpoint.
     await db.runTransaction(async tx=>{
@@ -604,10 +634,20 @@ export function createBatchService({
         if(before?.state==="completed"||(before?.attempt||1)>r.revision)return before;
         if(before?.state==="attention"&&before.error==="MIMO_INVALID_EXTRACTION"&&before.runId===r.run_id&&(before.attempt||1)===r.revision&&before.recoveryAdapter===2)return before;
         const status=r.status;
+        const same=before?.runId===r.run_id&&before?.attempt===r.revision;
+        if(before?.runId&&before.attempt===r.revision&&!same)return before;
+        const keepFailure=same&&status==="failed"&&before.failureChecked;
+        const failure=failures.get(r.run_id);
+        const blocked=!job.nativePageLimit||r.revision>=3||!r.run_id||
+          ["waiting_for_review","missing_run"].includes(status)||
+          (status==="failed"&&(failure?.retryBlocked??(keepFailure?before.retryBlocked:true)));
         const terminal=["failed","cancelled","waiting_for_review","quality_failed","missing_run"].includes(status);
         return {...(before||{}),number:r.page_number,attempt:r.revision,runId:r.run_id||null,priorRunIds:r.prior_run_ids||[],
           state:terminal?"attention":r.run_id?"submitted":"queued",
-          stage:status==="completed"?"output":before?.stage||"processor",
+          stage:status==="completed"?"output":failure?.stage||(same&&before.stage)||"processor",
+          diagnosticCode:failure?.diagnosticCode??(keepFailure?before.diagnosticCode:null)??null,
+          diagnosticHttpStatus:failure?.diagnosticHttpStatus??(keepFailure?before.diagnosticHttpStatus:null)??null,
+          failureChecked:Boolean(keepFailure||failure),retryBlocked:terminal&&blocked,
           stageStatus:terminal?"failed":status==="completed"?"running":status==="running"?"running":"pending",
           error:terminal?(status==="quality_failed"?"MIMO_INVALID_EXTRACTION":"MIMO_RUN_"+status.toUpperCase()):null,
           retryAt:r.next_attempt_at||null,questionCount:before?.questionCount||0,figureCount:before?.figureCount||0};
@@ -615,7 +655,7 @@ export function createBatchService({
       const all=pages.every(p=>p.state==="completed");
       const active=pages.some(p=>["submitted","queued"].includes(p.state));
       tx.update(ref,{mimoDocumentId:remote.id,documentPages:remote.document_pages,pages,
-        ...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",
+        ...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!active&&moreFailures,
         error:null,updatedAt:time()});
     });
     // Retrieve only newly completed page output. Existing review rows are
@@ -625,6 +665,7 @@ export function createBatchService({
     for(const r of todo.slice(0,5)){
       let result;
       try{result=await mimo.run(r.run_id);}catch{continue;}
+      if(result.id!==r.run_id||result.status!=="completed")continue;
       let validated;
       try{validated=completedPageForReview(result,pageSource(current,r.page_number),{contentType:current.contentType});}catch{}
       await db.runTransaction(async tx=>{
@@ -633,7 +674,7 @@ export function createBatchService({
         if(!old||old.runId!==r.run_id||old.attempt!==r.revision||old.state!=="submitted")return;
         const next=pages.slice();
         if(!validated){
-          next[at]={...old,state:"attention",error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed",recoveryAdapter:2};
+          next[at]={...old,state:"attention",retryBlocked:!job.nativePageLimit||old.attempt>=3,error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed",recoveryAdapter:2};
         }else{
           const {page,recoveredFromCheckpoint,verificationUnusable,answerKey}=validated;
           const figures=figureManifest(result,page);
@@ -646,7 +687,7 @@ export function createBatchService({
             stage:"output",stageStatus:"completed",error:null,retryAt:null};
         }
         const all=next.every(p=>p.state==="completed"),active=next.some(p=>["submitted","queued"].includes(p.state));
-        tx.update(ref,{pages:next,...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!all&&remote.status!=="cancelled",updatedAt:time()});
+        tx.update(ref,{pages:next,...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!active&&moreFailures,updatedAt:time()});
       });
     }
   }
@@ -681,13 +722,14 @@ export function createBatchService({
       const current=(await ref.get()).data();
       // The published Mimo API accepts page-level retries. A lost response
       // is fenced by the expected revision. Never resubmit unknown deliveries.
-      const pages=current.pages.filter(p=>p.state==="attention"&&p.runId&&p.attempt<3&&
+      const pages=current.pages.filter(p=>!p.retryBlocked&&p.state==="attention"&&p.runId&&p.attempt<3&&
         ["MIMO_RUN_FAILED","MIMO_RUN_CANCELLED","MIMO_INVALID_EXTRACTION","MIMO_RUN_QUALITY_FAILED"].includes(p.error));
       let retryCount=0;
-      for(const page of pages.slice(0,3)){
+      for(const page of pages.slice(0,10)){
+        if(retryCount>=3)break;
         const run=await transport().run(page.runId);
-        if(!["failed","completed","cancelled"].includes(run.status)||
-           /unknown|cost_approval_required|provider_authorization_rejected/.test(String(run.output?.error_code||"")))continue;
+        if(run.id!==page.runId||blocksPaidRetry(run)||
+           (run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION"))continue;
         await transport().retryDocumentPage(current.mimoDocumentId,page.number,page.attempt);
         retryCount++;
       }
@@ -710,17 +752,16 @@ export function createBatchService({
     const {ref,job}=await owned(auth,data.jobId);
     const page=(job.pages||[]).find(p=>p.number===data.pageNumber);
     if(!page||page.state!=="attention"||!page.runId||(page.attempt||1)!==data.expectedAttempt||data.expectedAttempt>=3)fail("JOB_NOT_READY");
+    if(page.retryBlocked)fail("JOB_NOT_READY");
+    const run=await transport().run(page.runId);
+    if(run.id!==page.runId||blocksPaidRetry(run))fail("JOB_NOT_READY");
+    if(run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION")fail("JOB_NOT_READY");
     if(job.orchestrator==="mimo"){
-      if(!job.mimoDocumentId)fail("JOB_NOT_READY");
+      if(!job.mimoDocumentId||!job.nativePageLimit)fail("JOB_NOT_READY");
       await transport().retryDocumentPage(job.mimoDocumentId,page.number,data.expectedAttempt);
       await syncNative(job);
       return summarize((await ref.get()).data());
     }
-    const run=await transport().run(page.runId);
-    if(/unknown|cost_approval_required|provider_authorization_rejected|provider_model_or_endpoint_unavailable|provider_invalid_request|provider_payload_too_large|provider_unprocessable_request/.test(String(run.output?.error_code||"")))fail("JOB_NOT_READY");
-    // Never replay an unknown delivery or a run requiring approval.
-    if(!["failed","cancelled","completed"].includes(run.status))fail("JOB_NOT_READY");
-    if(run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION")fail("JOB_NOT_READY");
     if(run.status==="completed"){
       let recovered=false;
       try{completedPageForReview(run,pageSource(job,page.number),{contentType:job.contentType});recovered=true;}catch{}
@@ -732,7 +773,7 @@ export function createBatchService({
       const at=pages.findIndex(p=>p.number===page.number),old=pages[at];
       if(!current||current.uid!==job.uid||!old||old.state!=="attention"||old.runId!==page.runId||(old.attempt||1)!==data.expectedAttempt||checkpoint.exists)fail("JOB_NOT_READY");
       const next=pages.slice();
-      next[at]={...old,state:"queued",attempt:data.expectedAttempt+1,priorRunIds:[...(old.priorRunIds||[]),old.runId].slice(-50),runId:null,claimId:null,claimedAt:null,error:null,stage:"queued",stageStatus:"queued",retryAt:null,retryCount:0,diagnosticCode:null,diagnosticHttpStatus:null};
+      next[at]={...old,state:"queued",attempt:data.expectedAttempt+1,priorRunIds:[...(old.priorRunIds||[]),old.runId].slice(-50),runId:null,claimId:null,claimedAt:null,error:null,stage:"queued",stageStatus:"queued",retryAt:null,retryCount:0,retryBlocked:false,diagnosticCode:null,diagnosticHttpStatus:null};
       // Other attention pages may still need reconciliation. Retrying a
       // confirmed failure must not replay them or invalidate successful reviews.
       tx.update(ref,{pages:next,state:"running",budgetAuthority:"mimo",error:null,

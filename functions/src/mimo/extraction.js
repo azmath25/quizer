@@ -4,7 +4,7 @@
  * Jobs are recorded in Firestore BEFORE a paid provider request; uncertain requests
  * are never automatically replayed.
  */
-import {safeMimoRunDiagnostic} from "./run-diagnostics.js";
+import {safeMimoRunDiagnostic,blocksPaidRetry} from "./run-diagnostics.js";
 import {completedPageForReview} from "./completed-page.js";
 import { createHash } from "node:crypto";
 
@@ -154,12 +154,6 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     async document(id) {
       if(!UUID.test(id))fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id));
-    },
-    async retryDocument(id,revisions) {
-      if(!UUID.test(id)||!revisions||typeof revisions!=="object"||Array.isArray(revisions))fail("INVALID_FIELDS");
-      return call("/v1/document-jobs/"+encodeURIComponent(id)+"/retry",{
-        method:"POST",body:JSON.stringify({expected_revisions:revisions}),
-        header:{"Content-Type":"application/json"}});
     },
     async retryDocumentPage(id,n,revision) {
       if(!UUID.test(id)||!Number.isInteger(n)||n<1||n>100||!Number.isInteger(revision)||revision<1)fail("INVALID_FIELDS");
@@ -335,7 +329,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     catch { /* Stages are supplemental; a timeline outage must not hide status. */ }
     if (run.status!=="completed") {
       const state=["failed","cancelled"].includes(run.status)?"failed":run.status==="waiting_for_review"?"attention":"running";
-      return {jobId:data.jobId,state,runId:job.runId,stages:stageRows,error:state==="failed"?"MIMO_RUN_FAILED":state==="attention"?"MIMO_RUN_WAITING_FOR_REVIEW":null,...(["failed","attention"].includes(state)?safeMimoRunDiagnostic(run.output):{})};
+      return {jobId:data.jobId,state,runId:job.runId,stages:stageRows,...(state==="failed"&&blocksPaidRetry(run)?{retryBlocked:true}:{}),error:state==="failed"?"MIMO_RUN_FAILED":state==="attention"?"MIMO_RUN_WAITING_FOR_REVIEW":null,...(["failed","attention"].includes(state)?safeMimoRunDiagnostic(run.output):{})};
     }
     let page,recoveredFromCheckpoint,verificationUnusable;
     try { ({page,recoveredFromCheckpoint,verificationUnusable}=
@@ -356,6 +350,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     const {ref,job}=await owned(auth,data.jobId);
     if(job.runId!==data.expectedRunId||!job.source?.source_artifact_id)fail("JOB_NOT_READY");
     const mimo=createExtractionTransport(projectKey,fetchImpl),previous=await mimo.run(job.runId);
+    if(previous.id!==job.runId||blocksPaidRetry(previous))fail("JOB_NOT_READY");
     if(previous.status==="completed"){
       let valid=false;
       try{completedPageForReview(previous,job.source,{contentType:job.contentType});valid=true;}catch{}
