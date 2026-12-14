@@ -122,6 +122,8 @@ export async function runJob(db, jobId) {
           );
           const slot = sources[offset],
             { content, grading } = await sourceContent(c, slot.source);
+          assert(!content.statementLatex?.includes("[Diagram required]"),"FAILED_PRECONDITION",
+            "Add the missing diagram before publishing this quiz.");
           const item = {
             schemaVersion: 2,
             itemId: slot.itemId,

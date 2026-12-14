@@ -1,3 +1,4 @@
+import {editFromChat} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact} from "../../shared/quiz-artifact.js";
 import {startCapability} from "../services/mimo-chat.js";
@@ -45,7 +46,9 @@ const icon=(name,small=false)=>{
 const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",proof:"math.proof_review",quiz:"quiz.generate",designer:"problem.generate",review:"quiz.audit",latex:"latex.check",source:"document.discuss",image:"image.understand"};
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
+let linkedDraft=null,autoAvailable=false;
 const MODES={
+  auto:{name:"Auto",icon:"chat",desc:"Let AI choose a workflow or edit a private draft. Uses an extra AI request.",placeholder:"Find a quiz by name or ask a question…"},
   diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
   hint:{name:"Hint",icon:"math",desc:"Get the next step without revealing the solution.",placeholder:"Where are you stuck?"},
   proof:{name:"Proof review",icon:"review",desc:"Identify gaps and possible repairs.",placeholder:"Paste a proof…"},
@@ -586,10 +589,10 @@ async function loadThreads({append=false}={}){
     const search=$("ai-chat-search").value.trim().slice(0,120);
     const result=await teacherChatHistory("chat.list",chatManagement?{limit:100,archived:archivedOnly,search,...(append&&threads.length?{before:threads.at(-1).id}:{})}:{limit:100});
     if(epoch!==threadListEpoch)return false;
-    available=new Set(result?.capabilities||[]);
+    available=new Set(result?.capabilities||[]);autoAvailable=result?.autoRoute===true;
     $("ai-choose-mode").hidden=!available.size;
     for(const button of $("types").querySelectorAll("[data-mode]")){
-      button.disabled=button.dataset.mode!=="document"&&!available.has(capabilities[button.dataset.mode]);
+      button.disabled=button.dataset.mode==="auto"?!autoAvailable:button.dataset.mode!=="document"&&!available.has(capabilities[button.dataset.mode]);
     }
     const managementChanged=chatManagement!==(result?.managementVersion===1);
     chatManagement=result?.managementVersion===1;
@@ -619,6 +622,7 @@ async function loadThreads({append=false}={}){
 // clear a newer prompt, cancel its polling or unlock its send button.
 let threadNavigation=0;
 function detachChat(){
+  linkedDraft=null;$("draft-link")?.remove();
   quizSelection.clear();updateQuizSelection();
   closeFind();
   chatViewEpoch++;
@@ -661,10 +665,10 @@ function newThread(){
   $("ai-chat-photo").value="";$("pending").replaceChildren();activeTab("chat");
   $("ai-prompt").focus();
 }
-async function sendText(message,context=""){
+async function sendText(message,context="",chosenMode=studioMode){
   if(busyChat||!message.trim()||(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived)return;
-  const capability=capabilities[studioMode];
-  if(studioMode!=="chat"&&!available.has(capability)){status("That workflow is unavailable.",true);return;}
+  const capability=capabilities[chosenMode];
+  if(chosenMode!=="chat"&&!available.has(capability)){status("That workflow is unavailable.",true);return;}
   if(["source","image"].includes(studioMode)&&!selectedImage){status("Attach an image or a PDF page first.",true);return;}
   const selected=[...quizSelection.values()];
   if(selected.length){
@@ -747,10 +751,65 @@ async function sendText(message,context=""){
     }
   }
 }
+function showLinkedDraft(target,issues=[]){
+  linkedDraft=target;
+  $("draft-link")?.remove();
+  const bar=node("div","","ai-buttons");bar.id="draft-link";
+  const open=node("a",target.notice+" · "+target.title,"mini-btn");
+  open.href="upload.html?id="+encodeURIComponent(target.id);
+  const unlink=node("button","Unlink","mini-btn");unlink.type="button";
+  unlink.onclick=()=>{linkedDraft=null;bar.remove();};
+  bar.append(open,unlink);
+  for(const issue of issues){
+    const button=node("button","Page "+issue.page+" · Q"+issue.position+" · add image","mini-btn");
+    button.type="button";button.title=issue.description;
+    button.onclick=()=>{
+      $("ai-prompt").value="Add this image to question "+issue.position+" in the linked draft.";
+      $("ai-chat-photo").click();
+    };
+    bar.append(button);
+  }
+  $("quiz-sources").before(bar);
+}
+async function autoTurn(message,file){
+  const epoch=getSession().epoch,view=chatViewEpoch;
+  const current=()=>view===chatViewEpoch&&epoch===getSession().epoch;
+  if(!message){status("Describe the task or name a quiz.",true);return;}
+  busyChat=true;$("ai-send").disabled=true;status("Choosing a workflow…");
+  try{
+    const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
+    if(!current())return;
+    if(plan.action==="workflow"){
+      if(file){status("Choose Image or Documents to read this file.",true);return;}
+      if(!available.has(plan.capability))throw Error("Workflow unavailable.");
+      busyChat=false;$("ai-send").disabled=false;
+      return await sendText(message,"",modeFor(plan.capability));
+    }
+    if(file&&plan.action!=="image")throw Error("Describe which question should receive the attached image.");
+    const result=await editFromChat(plan,linkedDraft,file,{api,current,upload:uploadAsset,
+      choose:rows=>{
+        const index=Number(window.prompt("Choose the draft number:\n"+rows.map((q,i)=>(i+1)+". "+q.title+" · "+q.id).join("\n")));
+        return rows[index-1];
+      },approve:summary=>window.confirm(summary+"\n\nSave to private draft only?")});
+    if(!current())return;
+    if(!result){status("No changes saved.");return;}
+    showLinkedDraft(result);status("Open the draft to review changes before publishing.");
+    if($("ai-prompt").value.trim()===message)$("ai-prompt").value="";
+    if(file){$("ai-chat-photo").value="";$("pending").replaceChildren();}
+  }catch(error){
+    if(current())status(error.code?safeError(error):error.message,true);
+  }finally{
+    if(current()){busyChat=false;$("ai-send").disabled=false;}
+  }
+}
 async function chatSubmit(event){
   event.preventDefault();
   if(busyChat)return;
   const prompt=$("ai-prompt").value.trim(),file=$("ai-chat-photo").files?.[0];
+  if(studioMode==="auto"&&!revisionOf&&!quizSelection.size){
+    if(!autoAvailable||currentThreadMeta?.archived)return;
+    return autoTurn(prompt,file);
+  }
   if(file&&quizSelection.size){status("Clear selected messages before uploading a file.",true);return;}
   if(file){
     const pdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
@@ -1249,6 +1308,17 @@ function renderSimpleQuizJob(id,job,stale){
   const actions=node("div","","ai-buttons ai-document-primary-actions");
   if(job.quizId){
     const link=node("a","Open quiz","ai-primary");link.href="upload.html?id="+encodeURIComponent(job.quizId);actions.append(link);
+    const issues=job.missingFigures||[];
+    if(issues.length)card.append(node("p","Missing diagrams · "+issues.map(x=>"Page "+x.page+", Q"+x.position).join(" · "),"ai-error"));
+    if(autoAvailable){
+      const chat=node("button","Edit in chat","ai-secondary");chat.type="button";
+      chat.onclick=()=>{
+        studioMode="auto";newThread();
+        showLinkedDraft({id:job.quizId,title:job.fileName,notice:"Linked draft"},issues);
+        status(issues.map(x=>"Page "+x.page+" · Q"+x.position+" needs a diagram. "+x.description).join(" "));
+      };
+      actions.append(chat);
+    }
   }else if(job.draftStatus==="review"){
     const check=node("button","Review extraction","ai-primary");check.onclick=()=>renderBatch(id,job,{manual:true});actions.append(check);
   }else if(job.importJobId){

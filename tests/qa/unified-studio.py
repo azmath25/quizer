@@ -9,10 +9,13 @@ const s={epoch:1,authResolved:true,roleResolved:true,accountStatus:"active",user
 export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{},errorMessage=e=>e.message;
 const threadId="11111111-1111-4111-8111-111111111111";
 const data=async(name,x)=>{
+if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"}]}};
 if(name==="api"&&x.action==="getQuizDraft")return {data:{draft:{title:"Algebra",version:4,itemOrder:["item_1"]}}};
 if(name==="api")window.unexpectedApi=x.action;
 if(name==="mimoQuizPdf"){window.exportArgs=x;return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
-if(x.action==="chat.list")return {managementVersion:1,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
+if(x.action==="chat.route"&&x.message==="Find Algebra")return {action:"link",title:"Algebra"};
+if(x.action==="chat.route")return {action:"workflow",capability:"math.hint"};
+if(x.action==="chat.list")return {managementVersion:1,autoRoute:true,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
 if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
 if(x.action==="chat.get")return {thread:{id:threadId},messages:[
  {role:"assistant",capability:"latex.check",content:"Saved\n\\frac{1}{2"},
@@ -50,9 +53,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.goto(base+"ai.html")
   page.locator('#ai-choose-mode').wait_for()
   assert page.evaluate('document.documentElement.scrollWidth')<=width
-  page.locator('#ai-prompt').fill('First request')
+  page.locator('#ai-choose-mode').click()
+  page.locator('[data-mode=auto]').click()
+  page.locator('#ai-prompt').fill('Find Algebra')
+  page.locator('#ai-send').click()
+  page.locator('#draft-link a').wait_for()
+  assert page.locator('#draft-link a').get_attribute("href")=="upload.html?id=q1"
+  assert page.evaluate('document.documentElement.scrollWidth')<=width
+  page.locator('#ai-prompt').fill('Give me a hint')
   page.locator('#ai-send').click()
   page.wait_for_function("window.lastPayload !== undefined")
+  assert page.evaluate("lastPayload.capability")=="math.hint"
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
   assert page.locator('#ai-send').is_enabled()
   page.locator('#ai-choose-mode').click()

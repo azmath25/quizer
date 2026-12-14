@@ -24,11 +24,14 @@ export async function convertPages(rows,title,bind){
         .some(v=>latexDiagnostics(v).length))review();
     }
   }
-  let waiting=false;
+  let waiting=false,position=0;
+  const missingFigures=[];
   for(const {page,figures,hasReconstruction} of rows){
     const edits=[];
-    pages.push({page,edits});
+    const draftPage={...page,questions:[...page.questions]};
+    pages.push({page:draftPage,edits});
     for(const [i,q] of page.questions.entries()){
+      position++;
       const patch={edits:{},figure_assets:{}};
       edits.push(patch);
       const answer=keys.get(q.printed_number);
@@ -41,6 +44,15 @@ export async function convertPages(rows,title,bind){
       let matches=figures?.filter(f=>f.question_index===i+1);
       if(!matches&&hasReconstruction&&page.questions.filter(x=>x.has_figure).length===1&&names.length<=1)
         matches=[{alias:names[0]||"figure.png",status:"completed"}];
+      if((!matches?.length||matches.every(f=>f.status==="failed"))&&names.length<=1&&(matches?.length||0)<=1){
+        // Preserve the trusted extraction for review. Only the private copy has a placeholder.
+        const text=q.statement_latex.replace(/\\includegraphics(?:\[[^\]]*\])?\s*\{[^}]+\}/g,"").trim();
+        draftPage.questions[i]={...q,statement_latex:text+"\n[Diagram required]",has_figure:false,
+          figure_description:null,diagram_requires_reconstruction:false};
+        missingFigures.push({position,page:page.source.page_number,printed:q.printed_number,
+          description:(q.figure_description||text).slice(0,240)});
+        continue;
+      }
       if(!matches?.length||matches.some(f=>f.status!=="completed"))review();
       for(const f of matches){
         const asset=await bind(page.source.page_number,f);
@@ -51,7 +63,7 @@ export async function convertPages(rows,title,bind){
     }
   }
   if(waiting)return null;
-  try{return preparePrivateExtractionDraft(pages,{title});}catch{review();}
+  try{return {...preparePrivateExtractionDraft(pages,{title}),missingFigures};}catch{review();}
 }
 
 export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
@@ -111,7 +123,8 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
     return Buffer.from(image.base64,"base64");
   }));
   if(!prepared)return pending("figures");
-  const records=buildApprovedImportRecords(prepared,{title});
+  const {missingFigures,...approved}=prepared;
+  const records=buildApprovedImportRecords(approved,{title});
   const sourceAssetId=await asset("source","extraction.tex","source",async()=>Buffer.from(prepared.latex));
   if(!sourceAssetId)return pending("source");
   const sourceFingerprint=digest(JSON.stringify([prepared.latex,records]));
@@ -121,7 +134,7 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
     await call("stageImportBatch",{jobId,batchIndex,records:chunk},["stage",batchIndex]);
   await call("sealImportJob",{jobId,title,description:"AI-generated private draft. Check questions and answers before publishing.",
     settings:DEFAULT_SETTINGS,order:records.map(r=>r.importItemKey)},"seal");
-  return {draftStatus:"saving",importJobId:jobId};
+  return {draftStatus:"saving",importJobId:jobId,missingFigures};
 }
 
 export async function sweepDrafts(deps){

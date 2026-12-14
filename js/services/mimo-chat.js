@@ -125,12 +125,12 @@ export function mimoHistoryErrorMessage(error) {
 
 /** Owner-scoped, server-authenticated history shared by AI Studio and Ask AI popups. */
 export async function teacherChatHistory(action, options = {}) {
-  if (!["chat.status","chat.cancel","chat.jobs","chat.list", "chat.get", "chat.update", "chat.delete", "job.update"].includes(action)) throw new Error("Unknown history operation");
+  if (!["chat.route","chat.status","chat.cancel","chat.jobs","chat.list", "chat.get", "chat.update", "chat.delete", "job.update"].includes(action)) throw new Error("Unknown history operation");
   const before = getSession();
   if (!canUseMimoTeacherChat(before)) throw new Error("Verified teacher access is required.");
   const services = await getFirebaseServices();
   if(before.epoch!==getSession().epoch||before.user.uid!==getSession().user?.uid)throw new Error("Your session changed.");
-  const fn = services.functionsSDK.httpsCallable(services.functions, "mimoAiHub", {timeout:30000});
+  const fn = services.functionsSDK.httpsCallable(services.functions, "mimoAiHub", {timeout:action==="chat.route"?105000:30000});
   const result = await fn({action,...options});
   const after = getSession();
   if (before.epoch !== after.epoch || before.user.uid !== after.user?.uid ||

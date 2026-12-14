@@ -30,6 +30,8 @@ function normalizedSource(loaded){
   const {gradingVersion,...grading}=loaded.grading??{};
   assert(gradingVersion===undefined||gradingVersion===1,
     "VERSION_CONFLICT","Unsupported immutable grading version.");
+  assert(!c.statementLatex?.includes("[Diagram required]"),"FAILED_PRECONDITION",
+    "Add the missing diagram before publishing this quiz.");
   const normalized=validateProblem(c,grading);
   assert(loaded.content?.contentHash===fingerprint(normalized),
     "VERSION_CONFLICT","Pinned SQL content hash mismatch.");

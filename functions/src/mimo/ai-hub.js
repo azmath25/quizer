@@ -1,3 +1,4 @@
+import {routeTurn} from "./route-turn.js";
 import {available,decodeRequest} from "./capabilities.js";
 import {chatJobs} from "./chat-jobs.js";
 /**
@@ -14,7 +15,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
+  "chat.route","chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -70,6 +71,10 @@ export function createAiHub({
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
+    if(data.action==="chat.route"){
+      object(data,["action","message","requestId"]);
+      return routeTurn(auth,data,sendMimo,fail);
+    }
     if(data.action==="chat.jobs"){
       object(data,["action"]);
       const docs=await db.collection("mimoChatJobs").where("uid","==",uid).orderBy("createdAt","desc").limit(30).get();
@@ -85,7 +90,7 @@ export function createAiHub({
     }
     if (data.action === "chat.list") {
       object(data,["action","limit","archived","before","search"]);
-      return {managementVersion:1,capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
+      return {managementVersion:1,autoRoute:true,capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
     }
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);

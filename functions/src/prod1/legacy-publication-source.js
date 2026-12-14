@@ -101,6 +101,8 @@ export function createProd1LegacyPublicationSource({
   async function preflight({actor,quizId,slot,
     retainedRevisionId=null}={}){
     const loaded=await load({actor,quizId,slot,retainedRevisionId});
+    assert(!loaded.content.statementLatex?.includes("[Diagram required]"),"FAILED_PRECONDITION",
+      "Add the missing diagram before publishing this quiz.");
     await checkAssets({actor,slot,loaded});
     return loaded;
   }

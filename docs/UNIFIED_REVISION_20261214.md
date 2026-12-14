@@ -94,3 +94,29 @@ in-memory SQL database, then reads its committed reply through the Quizer client
 It uses an echo workflow. Real teacher responses, latency, billing and production
 queue recovery remain to be verified. The adapter adds one revision read for
 a completed job. A dedicated workflow for each capability is not included.
+
+## Auto routing and draft repair
+
+Select Auto in AI Studio. A teacher can name a quiz, request a title change,
+replace an exact phrase in one question or attach a PNG/JPEG to a numbered
+question. The router uses an additional model request with a USD 0.003 run cap.
+Only a validated plan can select an existing capability. The caller's normal
+permissions apply to all operations. No raw database queries or arbitrary
+workflow IDs are accepted from the planner. The draft link lasts for the open
+conversation view. Switching conversations or reloading clears it.
+
+Draft edits require confirmation. A question edit creates a private problem
+copy, then updates one slot using the draft version. If the version changes
+between these two operations, an unattached private copy can remain. Answers
+are preserved and must be checked after wording changes. For multiple diagrams,
+use the editor's preview to pick the exact image.
+
+Automatic private import can keep a complete question with a single missing
+diagram. The extracted source is retained. The draft has a visible placeholder
+that blocks publication. Edit in chat shows the source page and draft position.
+These warnings describe the original import. A whole failed page, mixed results
+for multiple diagrams, and ambiguous cross-page questions still need review.
+
+Local verification covers the route schema, isolated edits, failed diagram
+conversion and the Studio chooser at 320, 390 and 1280 px using mocked services.
+Live model routing quality, actual costs and cloud publication remain unverified.
