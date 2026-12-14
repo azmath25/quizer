@@ -213,3 +213,6 @@ label:has(input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visibl
     outline: 3px solid Highlight;
   }
 }
+
+/* AI access may change while the quiz editor is open. */
+body[data-ai-disabled] :is(a[href^="ai.html"],[data-ask-ai],[data-ask-ai-result],#ask-ai-summary) {display:none!important}

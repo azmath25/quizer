@@ -113,6 +113,15 @@ test("Provision accounts; preserve roles; reject escalation, unverified and disa
     (e) => e.reason === "ACCOUNT_DISABLED",
   );
 });
+test("Session refresh avoids rewriting unchanged profiles and renews lastSeen after 15 minutes", async () => {
+  const ref = db.doc("users/student_a");
+  const before = await ref.get();
+  await call("student_a", "getSessionInfo");
+  assert.ok(before.updateTime.isEqual((await ref.get()).updateTime));
+  const later = Timestamp.fromMillis(before.get("lastSeenAt").toMillis() + 901000);
+  await call("student_a", "getSessionInfo", {}, randomUUID(), later);
+  assert.ok(later.isEqual((await ref.get()).get("lastSeenAt")));
+});
 test("Problem revisions, shared read, owner protection, immutable source and idempotency", async () => {
   const request = randomUUID(),
     p = await call("teacher_a", "createProblem", problem(), request);

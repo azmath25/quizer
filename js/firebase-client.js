@@ -98,6 +98,7 @@ async function readSession(uid,epoch,flight){
       roleResolved: true,
       profile: data.profile,
       role: data.role,
+      roleVersion: data.roleVersion ?? 0,
       accountStatus: data.accountStatus,
       capabilities: data.capabilities,
       user: {
@@ -221,6 +222,7 @@ export function initFirebase() {
                   roleResolved: true,
                   profile: cached.profile,
                   role: cached.role,
+                  roleVersion: cached.roleVersion ?? 0,
                   accountStatus: cached.accountStatus,
                   capabilities: cached.capabilities,
                   user: {
@@ -236,7 +238,15 @@ export function initFirebase() {
                 unsubscribeRole = firestoreSDK.onSnapshot(
                   firestoreSDK.doc(db, "roles", user.uid),
                   (snap) => {
+                    if(auth.currentUser?.uid!==user.uid)return;
                     const role = snap.data();
+                    // An administrator can revoke AI without changing the teaching role.
+                    // Refresh the shared session in place so unsaved quiz edits survive.
+                    if(role&&role.role===state.role&&(role.accountStatus??"active")===state.accountStatus&&
+                       Number.isInteger(role.version)&&role.version>(state.roleVersion??0)){
+                      void refreshSession({force:true});
+                      return;
+                    }
                     if (
                       role &&
                       (role.role !== state.role ||

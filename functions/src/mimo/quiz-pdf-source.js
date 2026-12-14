@@ -77,12 +77,16 @@ export function makeQuizPdfSource(data){
     size+=encoded.length;if(size>12500000)invalid();
   }
   const used=new Set();
-  const parts=["\\documentclass[11pt,a4paper]{article}","\\usepackage[margin=16mm]{geometry}","\\usepackage{amsmath,amssymb,graphicx,fontspec}","\\setlength{\\parindent}{0pt}","\\begin{document}","\\begin{center}\\Large\\textbf{"+plain(title)+"}\\end{center}"];
+  const parts=["\\documentclass[11pt,a4paper]{article}","\\usepackage[margin=16mm]{geometry}","\\usepackage{amsmath,amssymb,graphicx,fontspec}",
+    // Latin Modern lacks capital schwa. Use an installed Unicode font and
+    // fail visibly on lost glyphs instead of delivering an incomplete quiz.
+    "\\IfFontExistsTF{DejaVu Serif}{\\setmainfont{DejaVu Serif}}{\\IfFontExistsTF{Noto Serif}{\\setmainfont{Noto Serif}}{\\IfFontExistsTF{FreeSerif}{\\setmainfont{FreeSerif}}{}}}",
+    "\\tracinglostchars=3","\\setlength{\\parindent}{0pt}","\\begin{document}","\\begin{center}\\Large\\textbf{"+plain(title)+"}\\end{center}"];
   for(const [i,q] of questions.entries()){
     if(!q||typeof q!=="object"||Object.keys(q).some(k=>!["statement","options","points","bindings"].includes(k))||!Array.isArray(q.options)||q.options.length>12||!q.bindings||typeof q.bindings!=="object"||Array.isArray(q.bindings)||Object.keys(q.bindings).length>20)invalid();
     for(const [alias,name] of Object.entries(q.bindings))if(!aliases.test(alias)||!imageName.test(name)||!Object.hasOwn(images,name))invalid();
     const points=Number.isFinite(q.points)&&q.points>=0&&q.points<=1000?" ("+q.points+" pts)":"";
-    parts.push("\\medskip\\noindent\\textbf{"+(i+1)+".}"+points+" "+fragment(q.statement,q.bindings,used));
+    parts.push("\\par\\medskip\\noindent\\textbf{"+(i+1)+".}"+points+" "+fragment(q.statement,q.bindings,used));
     for(const [j,opt] of q.options.entries())parts.push("\\par\\noindent\\hspace*{4mm}\\textbf{"+String.fromCharCode(65+j)+".} "+fragment(opt,q.bindings,used));
   }
   parts.push("\\end{document}");

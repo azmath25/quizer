@@ -115,6 +115,10 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   const draw = (s) => {
     const page = document.body.dataset.page;
     const AI_INTERFACE_ENABLED=s.capabilities.ai!==false;
+    const disabled=s.capabilities.ai===false&&s.capabilities.resultAi!==true;
+    if(disabled&&!document.body.hasAttribute("data-ai-disabled"))
+      document.dispatchEvent(new Event("ai-access-revoked"));
+    document.body.toggleAttribute("data-ai-disabled",disabled);
     const nav = links
       .filter(([key]) => key !== "ai" || AI_INTERFACE_ENABLED)
       .filter(([key]) => key !== "teach" || s.capabilities.teach)

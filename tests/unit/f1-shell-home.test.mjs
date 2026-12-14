@@ -136,7 +136,7 @@ function shellNav(session,{compact=false,page="home"}={}) {
     elements[selector]=make();
   }
   const dom={
-    body:{dataset:{page}},
+    body:{dataset:{page},hasAttribute(k){return Object.hasOwn(this,k)},toggleAttribute(k,on){if(on)this[k]=true;else delete this[k]}},dispatchEvent(){},
     documentElement:{dataset:{},style:{setProperty(){}}},
     querySelector:selector=>elements[selector]||null,
     querySelectorAll:()=>[],

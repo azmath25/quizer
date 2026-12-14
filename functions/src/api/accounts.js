@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from "node:util";
 import { define, version, requireRole, hash } from "../domain/runtime.js";
 import {
   fields,
@@ -11,6 +12,7 @@ import {
 define("getSessionInfo", "user", [], async (c) => {
   const uid = c.actor.uid;
   let profile = await c.get(`users/${uid}`, false);
+  const storedProfile=profile;
   let role = await c.get(`roles/${uid}`, false);
   if (!role) {
     role = {
@@ -77,7 +79,8 @@ define("getSessionInfo", "user", [], async (c) => {
   };
   profile.searchName = profile.displayName.toLowerCase();
   profile.searchEmail = c.actor.email.toLowerCase();
-  c.set(`users/${uid}`, profile);
+  // A warm session refresh should not write the same profile on each page.
+  if(!isDeepStrictEqual(storedProfile,profile))c.set(`users/${uid}`, profile);
   return {
     profile,
     role: role.role,
