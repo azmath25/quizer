@@ -102,21 +102,40 @@ replace an exact phrase in one question or attach a PNG/JPEG to a numbered
 question. The router uses an additional model request with a USD 0.003 run cap.
 Only a validated plan can select an existing capability. The caller's normal
 permissions apply to all operations. No raw database queries or arbitrary
-workflow IDs are accepted from the planner. The draft link lasts for the open
-conversation view. Switching conversations or reloading clears it.
+workflow IDs are accepted from the planner.
 
-Draft edits require confirmation. A question edit creates a private problem
-copy, then updates one slot using the draft version. If the version changes
-between these two operations, an unattached private copy can remain. Answers
-are preserved and must be checked after wording changes. For multiple diagrams,
-use the editor's preview to pick the exact image.
+Draft links are scoped by owner and conversation. Reopening the thread restores
+the link. Unlink detaches the draft. Deleting the chat also clears its link.
+The quiz preview can opt in to linking a generated quiz after a successful
+background import. A bank-only import cannot become a linked quiz.
 
-Automatic private import can keep a complete question with a single missing
-diagram. The extracted source is retained. The draft has a visible placeholder
-that blocks publication. Edit in chat shows the source page and draft position.
-These warnings describe the original import. A whole failed page, mixed results
-for multiple diagrams, and ambiguous cross-page questions still need review.
+Auto can propose edits to text, solutions, answers, points, order, settings and
+the title. It can remove questions and append new open questions. Up to 20
+operations are reviewed together. For semantic edits the teacher confirms
+which questions and keys to send first. The proposal uses a separate Mimo
+request capped at USD 0.05. Large drafts need explicit question numbers to
+fit the 9,000 character context and serialized byte limit.
 
-Local verification covers the route schema, isolated edits, failed diagram
-conversion and the Studio chooser at 320, 390 and 1280 px using mocked services.
-Live model routing quality, actual costs and cloud publication remain unverified.
+A confirmed proposal saves one version-checked draft update. Changes to
+problem content create private problem revisions before the draft save.
+A concurrent change can leave unattached private copies. Undo sends a
+version-checked inverse for the last edit in the open view. It does not
+delete created problem records. No operation publishes the quiz.
+
+## Document quality
+
+Compare extraction and verification for changes to text, answers, choices
+and diagrams. Mark discrepancies for teacher review. This does not prove
+mathematical correctness. The original page is retained. Join fragments
+only on consecutive pages with complementary continuation flags, the same
+printed number, compatible answers, matching type and choices, and no
+diagrams. Ambiguous joins stay in review.
+
+Keep completed figures when others fail. Missing image placeholders prevent
+publication and can be filled from chat in order. Use preview to choose
+between several existing images. Warnings describe the original import.
+
+For a paused quiz with completed pages, Save completed pages explicitly
+captures the selected page numbers. The title and description identify a
+partial draft and the job lists omitted pages. Later retries do not modify
+that private draft. Review available pages remains accessible.

@@ -10,9 +10,18 @@ export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return (
 const threadId="11111111-1111-4111-8111-111111111111";
 const data=async(name,x)=>{
 if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"}]}};
+if(name==="api"&&x.action==="saveQuizDraft"){
+  (window.saves??=[]).push(x);return {data:{draftVersion:4+window.saves.length}};
+}
+if(name==="api"&&x.action==="getQuizDraft"&&x.quizId==="q1")return {data:{
+  draft:{title:"Algebra",version:4+(window.saves?.length||0),itemOrder:["item_1"],settings:{durationSeconds:1200}},
+  items:[{itemId:"item_1",problemId:"problem_1",problemRevisionId:"rev_1",points:1}]}};
 if(name==="api"&&x.action==="getQuizDraft")return {data:{draft:{title:"Algebra",version:4,itemOrder:["item_1"]}}};
 if(name==="api")window.unexpectedApi=x.action;
 if(name==="mimoQuizPdf"){window.exportArgs=x;return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
+if(x.action==="draft.link")return {threadId};
+if(x.action==="chat.route"&&x.message==="Set Q1 to 3 points")return {action:"plan",title:"",numbers:[1]};
+if(x.action==="draft.plan")return {version:4,ops:[{op:"edit",number:1,points:3}]};
 if(x.action==="chat.route"&&x.message==="Find Algebra")return {action:"link",title:"Algebra"};
 if(x.action==="chat.route")return {action:"workflow",capability:"math.hint"};
 if(x.action==="chat.list")return {managementVersion:1,autoRoute:true,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
@@ -60,6 +69,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('#draft-link a').wait_for()
   assert page.locator('#draft-link a').get_attribute("href")=="upload.html?id=q1"
   assert page.evaluate('document.documentElement.scrollWidth')<=width
+  accept=lambda dialog:dialog.accept()
+  page.on("dialog",accept)
+  page.locator('#ai-prompt').fill('Set Q1 to 3 points')
+  page.locator('#ai-send').click()
+  page.get_by_text("Undo edit",exact=True).click(timeout=5000)
+  page.wait_for_function("window.saves?.length===2")
+  page.remove_listener("dialog",accept)
+  assert page.evaluate("saves.map(x=>[x.expectedDraftVersion,x.upsertItems[0].points])")==[[4,3],[5,1]]
   page.locator('#ai-prompt').fill('Give me a hint')
   page.locator('#ai-send').click()
   page.wait_for_function("window.lastPayload !== undefined")

@@ -324,7 +324,7 @@ export const mimoAiHub=onCall({
   try {
     if(request.data?.action==="results.explain")
       return await explainResult(request,{db,dispatch:prod1.dispatch,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
-    return await createAiHub({db,projectKey:QUIZER_MIMO_PROJECT_KEY.value(),
+    return await createAiHub({db,dispatch:prod1.dispatch,projectKey:QUIZER_MIMO_PROJECT_KEY.value(),
       databaseUrl:NEON_URL.value()})({auth:request.auth,data:request.data});
   }catch(error) {
     const reason=aiHubErrorCode(error) ||

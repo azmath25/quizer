@@ -5,6 +5,7 @@ const modes=Object.keys(registry).filter(id=>!["document.discuss","image.underst
 const rule=`Classify the user's request. Return exactly one JSON object. Do not solve the request.
 For normal chat choose {"action":"workflow","capability":"ID"} from ${modes.join(", ")}.
 For a saved quiz choose ONE of these shapes. Use the exact existing title or "" for the linked draft.
+For multiple changes, adding questions, changing solutions, points, answers, removing or moving items, changing settings or editing by meaning, use {"action":"plan","title":"...","numbers":[1,3]}. Use [] to read the whole draft.
 {"action":"link","title":"..."}
 {"action":"rename","title":"...","newTitle":"..."}
 {"action":"replace","title":"...","number":3,"before":"exact text","after":"replacement text"}
@@ -17,13 +18,15 @@ export function parseRoute(text,fail){
   const reject=()=>fail("MIMO_INVALID_RESPONSE");
   let value;
   try{value=JSON.parse(text);}catch{return reject();}
-  const keys=new Map([["workflow",["capability"]],["link",["title"]],["rename",["title","newTitle"]],
+  const keys=new Map([["plan",["title","numbers"]],["workflow",["capability"]],["link",["title"]],["rename",["title","newTitle"]],
     ["replace",["title","number","before","after"]],["image",["title","number"]]]).get(value?.action);
   if(!keys||Object.keys(value).length!==keys.length+1||!keys.every(k=>Object.hasOwn(value,k)))return reject();
   if(value.action==="workflow")return modes.includes(value.capability)?value:reject();
   for(const k of keys){
     const v=value[k];
-    if(k==="number"){
+    if(k==="numbers"){
+      if(!Array.isArray(v)||v.length>100||v.some(n=>!Number.isInteger(n)||n<1||n>100))return reject();
+    }else if(k==="number"){
       if(!Number.isInteger(v)||v<1||v>100)return reject();
     }else if(typeof v!=="string"||v.length>(k==="before"||k==="after"?1200:160)||
       (k!=="title"&&!v.trim())||v.includes("\0"))return reject();

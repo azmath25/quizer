@@ -1,3 +1,4 @@
+import {compareCandidates} from "./document-quality.js";
 /**
  * Interpret Mimo's published PDF output contract for Quizer.
  *
@@ -159,5 +160,5 @@ export function completedPageForReview(run,source,{contentType=null}={}){
 
   // Independent QA is a candidate correction, NEVER teacher approval.
   // Every question is still pending explicit review in Quizer.
-  return {page:verified,recoveredFromCheckpoint:false,verificationUnusable:false};
+  return {page:compareCandidates(first,verified),recoveredFromCheckpoint:false,verificationUnusable:false};
 }

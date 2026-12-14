@@ -1,3 +1,4 @@
+import {draftPlan,linkDoc,saveLink} from "./draft-agent.js";
 import {routeTurn} from "./route-turn.js";
 import {available,decodeRequest} from "./capabilities.js";
 import {chatJobs} from "./chat-jobs.js";
@@ -15,7 +16,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "chat.route","chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
+  "draft.partial","draft.link","draft.plan","chat.route","chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -51,7 +52,7 @@ async function authorize(db,auth) {
 }
 
 export function createAiHub({
-  db,projectKey,databaseUrl="",memoryStore=null,fetchImpl,now,
+  db,dispatch,projectKey,databaseUrl="",memoryStore=null,fetchImpl,now,
   createChat=createTeacherChat,
 }={}) {
   if (!db?.doc || typeof db.runTransaction !== "function")
@@ -66,11 +67,35 @@ export function createAiHub({
     // Do not require Neon availability for that deployed-compatible path.
     if (data && typeof data === "object" && data.action === undefined)
       return sendMimo({auth,data});
-    object(data,["action","message","context","history","requestId",
+    object(data,["action","quizId","importJobId","numbers","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before",
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
+    if(data.action==="draft.partial"){
+      object(data,["action","jobId","numbers"]);
+      if(typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId)||!Array.isArray(data.numbers))fail("INVALID_FIELDS");
+      const ref=db.doc("mimoBatchJobs/"+data.jobId);
+      return db.runTransaction(async tx=>{
+        const row=(await tx.get(ref)).data();
+        if(!row||row.uid!==uid||row.removed)fail("JOB_NOT_FOUND");
+        if(row.state!=="attention"||row.target!=="quiz"||!row.autoDraft||row.draftStatus||row.importJobId||row.quizId)fail("JOB_NOT_READY");
+        const pages=row.pages.filter(p=>p.state==="completed").map(p=>p.number);
+        const omitted=row.pages.filter(p=>p.state!=="completed").map(p=>p.number);
+        if(!pages.length||!omitted.length||JSON.stringify(pages)!==JSON.stringify(data.numbers))fail("JOB_NOT_READY");
+        tx.update(ref,{partialPages:pages,omittedPages:omitted,draftStatus:"pending",draftNextAt:Date.now()});
+        return {omitted};
+      });
+    }
+    if(data.action==="draft.link"){
+      object(data,["action","quizId","importJobId","threadId","requestId"]);
+      if(data.threadId!=null)uuid(data.threadId);
+      return saveLink({db,uid,data,store:store(),auth,dispatch,fail});
+    }
+    if(data.action==="draft.plan"){
+      object(data,["action","quizId","numbers","message","requestId"]);
+      return draftPlan({auth,data,dispatch,send:sendMimo,fail});
+    }
     if(data.action==="chat.route"){
       object(data,["action","message","requestId"]);
       return routeTurn(auth,data,sendMimo,fail);
@@ -94,8 +119,18 @@ export function createAiHub({
     }
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);
-      return await store().getThread(uid,uuid(data.threadId),
-        data.before ? uuid(data.before) : null);
+      const result=await store().getThread(uid,uuid(data.threadId),data.before ? uuid(data.before) : null);
+      if(data.before||!dispatch)return result;
+      const linked=(await linkDoc(db,uid,data.threadId).get()).data();
+      if(linked?.importJobId){
+        const job=(await db.doc("jobs/"+linked.importJobId).get()).data();
+        if(job?.requestedBy!==uid||job.kind!=="import"||job.input?.bankOnly||["failed","cancelled"].includes(job.status))return result;
+        if(job.status!=="succeeded"||!job.result?.quizId)return {...result,pendingDraft:true};
+        const quiz=(await db.doc("quizzes/"+job.result.quizId).get()).data();
+        if(quiz?.ownerId!==uid||quiz.lifecycle!=="active")return result;
+        return {...result,linked:{id:job.result.quizId,title:quiz.title||job.input.name}};
+      }
+      return linked?.id?{...result,linked}:result;
     }
     if (data.action === "chat.update") {
       object(data,["action","threadId","title","archived","pinned"]);
@@ -104,7 +139,9 @@ export function createAiHub({
     }
     if (data.action === "chat.delete") {
       object(data,["action","threadId"]);
-      return await store().deleteThread(uid,uuid(data.threadId));
+      const result=await store().deleteThread(uid,uuid(data.threadId));
+      if(dispatch)await linkDoc(db,uid,data.threadId).delete();
+      return result;
     }
     if (data.action === "job.update") {
       object(data,["action","jobId","kind","title","archived","removed"]);

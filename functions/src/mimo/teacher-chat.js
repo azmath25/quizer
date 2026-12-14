@@ -32,7 +32,7 @@ function validatePayload(data,binding) {
       Object.keys(data).some(key => !["message","history","context","requestId"].includes(key)))
     fail("INVALID_FIELDS");
   const message = boundedString(data.message, 3000).trim();
-  const context = boundedString(data.context ?? "", binding?.id==="quiz.generate"?9000:4000, true).trim();
+  const context = boundedString(data.context ?? "", ["quiz.generate","draft.plan"].includes(binding?.id)?9000:4000, true).trim();
   const history = data.history ?? [];
   if (!Array.isArray(history) || history.length > 8) fail("INVALID_FIELDS");
   const previous = history.map(entry => {

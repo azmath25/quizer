@@ -307,6 +307,7 @@ async function importPage(root) {
       root,
     );
   action(root, "#preview-source", parse);
+  let linkImport=null;
   const artifact=new URLSearchParams(location.search).get("artifact");
   if(artifact&&/^[a-f0-9-]{36}$/.test(artifact)){
     const key="quizer.artifact."+artifact;
@@ -316,6 +317,19 @@ async function importPage(root) {
       if(row?.uid!==getSession().user.uid||Date.now()-row.at>600000||typeof row.source!=="string")throw Error();
       input.value=row.source;
       await parse();
+      if(!bankOnly&&row.threadId){
+        const label=document.createElement("label"),box=document.createElement("input");
+        box.type="checkbox";label.append(box," Link this draft to the original chat when ready");
+        root.querySelector("#import-save").before(label);
+        linkImport=async jobId=>{
+          if(!box.checked)return true;
+          try{
+            const {teacherChatHistory}=await import("../services/mimo-chat.js");
+            await teacherChatHistory("draft.link",{threadId:row.threadId,importJobId:jobId});
+            return true;
+          }catch{return false;}
+        };
+      }
     }catch{status.textContent="Preview unavailable. Reopen the generated quiz in chat.";}
   }
   const aiHandoff = sessionStorage.getItem("mathquiz.aiImport");
@@ -504,7 +518,8 @@ async function importPage(root) {
         checkActor();await api("sealImportJob",finish,sealId);
         clearImportRecovery(sessionStorage,uid,bankOnly);
         announceJob(importState.jobId,"Quiz import");
-        progress("Job created. You can continue working.");
+        const linked=!linkImport||await linkImport(importState.jobId);
+        progress(linked?"Job created. You can continue working.":"Job created. Linking failed. Ask Auto to open the quiz by title after import.");
         return;
       }
       // Existing browser-controlled imports can still be resumed.

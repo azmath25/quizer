@@ -210,7 +210,7 @@ export function createBatchService({
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
       totalUsd:job.totalUsd??null,reservedUsd:job.reservedUsd??0,perPageUsd:job.nativePageLimit??job.perPageUsd??null,
-      missingFigures:job.missingFigures||[],autoDraft:job.autoDraft===true,draftStatus:job.draftStatus||null,quizId:job.quizId||null,importJobId:job.importJobId||null,
+      omittedPages:job.omittedPages||[],qualityIssues:job.qualityIssues||[],missingFigures:job.missingFigures||[],autoDraft:job.autoDraft===true,draftStatus:job.draftStatus||null,quizId:job.quizId||null,importJobId:job.importJobId||null,
       budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",
       pages:(job.pages||[]).map(p=>({
         number:p.number,state:p.state,runId:p.runId||null,attempt:p.attempt||1,

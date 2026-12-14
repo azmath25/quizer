@@ -1,3 +1,4 @@
+import {reconcile} from "./document-quality.js";
 // D14, D16, D19–21, J11. Only existing Quizer operations can reserve
 // assets or create quizzes. A worker can restart after any external write.
 import {createHash,randomUUID} from "node:crypto";
@@ -14,6 +15,8 @@ const pending=draftStatus=>({draftStatus});
 const aliases=text=>[...new Set([...text.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim()))];
 
 export async function convertPages(rows,title,bind){
+  rows=reconcile(rows,review);
+  const qualityIssues=[];
   const keys=new Map(),counts=new Map(),pages=[];
   for(const {page,answerKey} of rows){
     for(const [n,v] of Object.entries(answerKey||{}))
@@ -39,21 +42,28 @@ export async function convertPages(rows,title,bind){
         if(q.answer&&q.answer!==answer)review();
         if(!q.answer)patch.edits.answer=answer;
       }
+      const reasons=[...q.review_reasons];
+      if(q.uncertain_spans.length)reasons.push("Uncertain transcription.");
+      if(counts.get(q.printed_number)>1)reasons.push("Repeated question number. Check the answer key.");
+      if(keys.has(q.printed_number)&&!answer)reasons.push("Missing or conflicting answer key.");
+      if(q.review_required&&!reasons.length)reasons.push("Compare with the original page.");
+      if(reasons.length)qualityIssues.push({position,page:page.source.page_number,reason:reasons.join(" ").slice(0,500)});
       if(!q.has_figure)continue;
       const names=aliases(q.statement_latex);
       let matches=figures?.filter(f=>f.question_index===i+1);
       if(!matches&&hasReconstruction&&page.questions.filter(x=>x.has_figure).length===1&&names.length<=1)
         matches=[{alias:names[0]||"figure.png",status:"completed"}];
-      if((!matches?.length||matches.every(f=>f.status==="failed"))&&names.length<=1&&(matches?.length||0)<=1){
-        // Preserve the trusted extraction for review. Only the private copy has a placeholder.
-        const text=q.statement_latex.replace(/\\includegraphics(?:\[[^\]]*\])?\s*\{[^}]+\}/g,"").trim();
-        draftPage.questions[i]={...q,statement_latex:text+"\n[Diagram required]",has_figure:false,
-          figure_description:null,diagram_requires_reconstruction:false};
+      const good=(matches||[]).filter(f=>f.status==="completed");
+      const missing=names.filter(name=>!good.some(f=>f.alias===name));
+      if(!good.length||missing.length){
+        const text=q.statement_latex.replace(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g,
+          (all,key)=>missing.includes(key.trim())?"[Diagram required]":all).trim();
+        draftPage.questions[i]={...q,statement_latex:missing.length?text:text+"\n[Diagram required]",
+          ...(!good.length?{has_figure:false,figure_description:null,diagram_requires_reconstruction:false}:{})};
         missingFigures.push({position,page:page.source.page_number,printed:q.printed_number,
-          description:(q.figure_description||text).slice(0,240)});
-        continue;
+          description:(q.figure_description||text).slice(0,240),...(names.length>1?{missing}: {})});
       }
-      if(!matches?.length||matches.some(f=>f.status!=="completed"))review();
+      matches=good;
       for(const f of matches){
         const asset=await bind(page.source.page_number,f);
         if(!asset){waiting=true;continue;}
@@ -63,11 +73,12 @@ export async function convertPages(rows,title,bind){
     }
   }
   if(waiting)return null;
-  try{return {...preparePrivateExtractionDraft(pages,{title}),missingFigures};}catch{review();}
+  try{return {...preparePrivateExtractionDraft(pages,{title}),...(qualityIssues.length?{qualityIssues}:{}),missingFigures};}catch{review();}
 }
 
 export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
-  if(job.target!=="quiz"||job.state!=="ready_review"||job.removed||!job.autoDraft||!job.pages?.length)review();
+  const partial=job.partialPages?.length&&job.omittedPages?.length;
+  if(job.target!=="quiz"||(!partial&&job.state!=="ready_review")||job.removed||!job.autoDraft||!job.pages?.length)review();
   const user=await account(job.uid);
   if(user.disabled||user.uid!==job.uid||!user.emailVerified)review();
   const auth={uid:user.uid,token:{email_verified:true,email:user.email||""}};
@@ -81,8 +92,10 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
     if(["failed","cancelled"].includes(receipt.status))return pending("import_failed");
     return pending("saving");
   }
-  const title=job.fileName.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N} ._-]/gu," ").trim().slice(0,120)||"Imported mathematics quiz";
-  const ordered=[...job.pages].sort((a,b)=>a.number-b.number);
+  const baseTitle=job.fileName.replace(/\.[^.]+$/,"").replace(/[^\p{L}\p{N} ._-]/gu," ").trim().slice(0,120)||"Imported mathematics quiz";
+  const title=partial?("Partial "+baseTitle).slice(0,120):baseTitle;
+  const ordered=job.pages.filter(p=>!partial||job.partialPages.includes(p.number)).sort((a,b)=>a.number-b.number);
+  if(partial&&ordered.length!==job.partialPages.length)review();
   const rows=[];
   for(let i=0;i<ordered.length;i+=10){
     const group=ordered.slice(i,i+10);
@@ -123,7 +136,7 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
     return Buffer.from(image.base64,"base64");
   }));
   if(!prepared)return pending("figures");
-  const {missingFigures,...approved}=prepared;
+  const {missingFigures,qualityIssues=[],...approved}=prepared;
   const records=buildApprovedImportRecords(approved,{title});
   const sourceAssetId=await asset("source","extraction.tex","source",async()=>Buffer.from(prepared.latex));
   if(!sourceAssetId)return pending("source");
@@ -132,9 +145,9 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
     itemCount:records.length,bankOnly:false,background:true},"create");
   for(const [batchIndex,chunk] of planImportBatches(records).entries())
     await call("stageImportBatch",{jobId,batchIndex,records:chunk},["stage",batchIndex]);
-  await call("sealImportJob",{jobId,title,description:"AI-generated private draft. Check questions and answers before publishing.",
+  await call("sealImportJob",{jobId,title,description:partial?"Partial draft. Omitted source pages "+job.omittedPages.join(", ")+". Check before publishing.":"AI-generated private draft. Check questions and answers before publishing.",
     settings:DEFAULT_SETTINGS,order:records.map(r=>r.importItemKey)},"seal");
-  return {draftStatus:"saving",importJobId:jobId,missingFigures};
+  return {draftStatus:"saving",importJobId:jobId,qualityIssues,missingFigures};
 }
 
 export async function sweepDrafts(deps){

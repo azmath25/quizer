@@ -1,3 +1,4 @@
+import {applyPlan} from "./draft-plan.js";
 import {privateDiagramCopy} from "../components/preview-images.js";
 
 const normalize=s=>s.trim().toLowerCase().normalize("NFC");
@@ -20,10 +21,15 @@ export async function findDraft(api,title,linked,choose){
   return choices.length===1?choices[0]:choose(choices);
 }
 
-export async function editFromChat(plan,linked,file,{api,upload,choose,approve,current}){
+export async function editFromChat(plan,linked,file,{api,upload,choose,approve,current,propose}){
   const target=await findDraft(api,plan.title,linked,choose);
   if(!target||!current())return;
   const quizId=target.id;
+  if(plan.action==="plan"){
+    const selection=plan.numbers.length?"questions "+plan.numbers.join(", "):"all questions";
+    if(!approve("Send "+selection+" and their answers from "+target.title+" to Mimo for an edit proposal?"))return;
+    return applyPlan(target,await propose(quizId,plan.numbers),{api,current,approve});
+  }
   const {draft,items}=await api("getQuizDraft",{quizId});
   const title=draft.title||target.title;
   const save={quizId,expectedDraftVersion:draft.version};
@@ -31,8 +37,8 @@ export async function editFromChat(plan,linked,file,{api,upload,choose,approve,c
   if(plan.action==="link")return {id:quizId,title,notice:"Linked draft"};
   if(plan.action==="rename"){
     if(!approve(title+" → "+plan.newTitle))return;
-    await api("saveQuizDraft",{...save,patch:{title:plan.newTitle}});
-    return {id:quizId,title:plan.newTitle,notice:"Draft renamed"};
+    const saved=await api("saveQuizDraft",{...save,patch:{title:plan.newTitle}});
+    return {id:quizId,title:plan.newTitle,notice:"Draft renamed",undo:{quizId,expectedDraftVersion:saved?.draftVersion,patch:{title}}};
   }
   if(!["replace","image"].includes(plan.action))throw Error("Unsupported draft operation.");
   const itemId=draft.itemOrder[plan.number-1],slot=items.find(i=>i.itemId===itemId);
@@ -50,16 +56,19 @@ export async function editFromChat(plan,linked,file,{api,upload,choose,approve,c
   }else{
     if(!file||!["image/png","image/jpeg"].includes(file.type)||file.size>4194304)throw Error("Attach a PNG or JPEG up to 4 MB.");
     const aliases=Object.keys(c.questionAssetBindings);
-    if(aliases.length>1)throw Error("Choose the exact picture in the quiz preview.");
-    if(!approve(label+"\n\n"+old+"\n\n"+(aliases.length?"Replace image with ":"Add image ")+file.name+"?"))return;
-    const alias=aliases[0]||"diagram.png";
+    const missing=old.includes("[Diagram required]");
+    if(!missing&&aliases.length>1)throw Error("Choose the exact picture in the quiz preview.");
+    if(!approve(label+"\n\n"+old+"\n\n"+(!missing&&aliases.length?"Replace image with ":"Add image ")+file.name+"?"))return;
+    let alias=missing?"diagram.png":aliases[0]||"diagram.png";
+    if(missing)for(let i=2;aliases.includes(alias);i++)alias="diagram"+i+".png";
     c.questionAssetBindings[alias]=await upload(file);
-    if(!aliases.length)c.statementLatex=old.replace("[Diagram required]","").trim()+"\n\\includegraphics{"+alias+"}";
+    if(missing)c.statementLatex=old.replace("[Diagram required]","\\includegraphics{"+alias+"}");
+    else if(!aliases.length)c.statementLatex=old.trim()+"\n\\includegraphics{"+alias+"}";
   }
   if(!current())return;
   const created=await api("createProblem",copy,crypto.randomUUID());
   if(!current())return;
-  await api("saveQuizDraft",{...save,upsertItems:[{itemId,problemId:created.problemId,
+  const saved=await api("saveQuizDraft",{...save,upsertItems:[{itemId,problemId:created.problemId,
     problemRevisionId:created.revisionId,points:slot.points}]});
-  return {id:quizId,title,notice:"Updated question "+plan.number+" in draft"};
+  return {id:quizId,title,notice:"Updated question "+plan.number+" in draft",undo:{quizId,expectedDraftVersion:saved?.draftVersion,upsertItems:[{itemId,problemId:slot.problemId,problemRevisionId:slot.problemRevisionId,points:slot.points}]}};
 }

@@ -251,6 +251,7 @@ function status(text,error=false){
 }
 function safeError(err){
   const reason=String(err?.details?.reason||"");
+  if(reason==="DRAFT_TOO_LONG")return "Include the question numbers and request fewer questions at once.";
   if(reason.startsWith("MIMO_")||reason==="RATE_LIMITED")
     return mimoChatErrorMessage(err);
   return String(err?.message||"Action failed").slice(0,250);
@@ -510,7 +511,7 @@ function drawMessages({preserveScroll=false}={}){
           b.onclick=()=>{
             try{
               const key=crypto.randomUUID();
-              sessionStorage.setItem("quizer.artifact."+key,JSON.stringify({uid:getSession().user.uid,source:artifact.source,at:Date.now()}));
+              sessionStorage.setItem("quizer.artifact."+key,JSON.stringify({uid:getSession().user.uid,source:artifact.source,at:Date.now(),threadId:bank?null:threadId}));
               location.assign("upload.html?artifact="+key+(bank?"&bank=1":""));
             }catch{status("Preview could not open. Download TeX instead.",true);}
           };box.append(b);
@@ -637,7 +638,9 @@ async function openThread(id){
   threadId=id;currentThreadMeta=data.thread||null;selectedImage=null;messages=Array.isArray(data?.messages)?data.messages:[];
   hasOlder=data?.hasMore===true;
   revisionOf=null;imageContext="";$("ai-chat-photo").value="";$("pending").replaceChildren();$("ai-prompt").value="";
-  studioMode=modeFor(messages.at(-1)?.capability);
+  if(data.pendingDraft)status("This quiz import is still pending. Reopen the chat after the job finishes.");
+  if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"});
+  studioMode=data.linked?"auto":modeFor(messages.at(-1)?.capability);
   history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
   activeTab("chat");drawThreads();drawMessages();
 }
@@ -758,7 +761,25 @@ function showLinkedDraft(target,issues=[]){
   const open=node("a",target.notice+" · "+target.title,"mini-btn");
   open.href="upload.html?id="+encodeURIComponent(target.id);
   const unlink=node("button","Unlink","mini-btn");unlink.type="button";
-  unlink.onclick=()=>{linkedDraft=null;bar.remove();};
+  unlink.onclick=async()=>{
+    try{
+      if(threadId)await teacherChatHistory("draft.link",{threadId,quizId:null});
+      if(bar.isConnected){linkedDraft=null;bar.remove();}
+    }catch(e){status(safeError(e),true);}
+  };
+  if(target.undo){
+    const undo=node("button","Undo edit","mini-btn");undo.type="button";
+    undo.onclick=async()=>{
+      if(!confirm("Restore the previous draft version?"))return;
+      undo.disabled=true;
+      try{
+        await api("saveQuizDraft",target.undo);
+        const fresh=await api("getQuizDraft",{quizId:target.id});
+        if(bar.isConnected)await persistDraft({id:target.id,title:fresh.draft.title,notice:"Edit undone"});
+      }catch{status("Cannot undo. Check whether the draft has changed.",true);}
+    };
+    bar.append(undo);
+  }
   bar.append(open,unlink);
   for(const issue of issues){
     const button=node("button","Page "+issue.page+" · Q"+issue.position+" · add image","mini-btn");
@@ -771,6 +792,15 @@ function showLinkedDraft(target,issues=[]){
   }
   $("quiz-sources").before(bar);
 }
+async function persistDraft(result,issues=[]){
+  const view=chatViewEpoch;
+  showLinkedDraft(result,issues);
+  try{
+    const saved=await teacherChatHistory("draft.link",{threadId,quizId:result.id,requestId:crypto.randomUUID()});
+    if(view!==chatViewEpoch)return;
+    if(!threadId){threadId=saved.threadId;history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));void loadThreads();}
+  }catch{if(view===chatViewEpoch)status("Linked for this session only. Check the saved draft before retrying.",true);}
+}
 async function autoTurn(message,file){
   const epoch=getSession().epoch,view=chatViewEpoch;
   const current=()=>view===chatViewEpoch&&epoch===getSession().epoch;
@@ -780,20 +810,25 @@ async function autoTurn(message,file){
     const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
     if(!current())return;
     if(plan.action==="workflow"){
-      if(file){status("Choose Image or Documents to read this file.",true);return;}
+      if(file){
+        if($("ai-chat-photo").files?.[0]!==file)throw Error("Attachment changed. Please send again.");
+        busyChat=false;$("ai-send").disabled=false;
+        return await sendAttachment(file,message,modeFor(plan.capability));
+      }
       if(!available.has(plan.capability))throw Error("Workflow unavailable.");
       busyChat=false;$("ai-send").disabled=false;
       return await sendText(message,"",modeFor(plan.capability));
     }
     if(file&&plan.action!=="image")throw Error("Describe which question should receive the attached image.");
     const result=await editFromChat(plan,linkedDraft,file,{api,current,upload:uploadAsset,
+      propose:(quizId,numbers)=>teacherChatHistory("draft.plan",{quizId,numbers,message,requestId:crypto.randomUUID()}),
       choose:rows=>{
         const index=Number(window.prompt("Choose the draft number:\n"+rows.map((q,i)=>(i+1)+". "+q.title+" · "+q.id).join("\n")));
         return rows[index-1];
-      },approve:summary=>window.confirm(summary+"\n\nSave to private draft only?")});
+      },approve:summary=>window.confirm(summary)});
     if(!current())return;
     if(!result){status("No changes saved.");return;}
-    showLinkedDraft(result);status("Open the draft to review changes before publishing.");
+    status("Open the draft to review changes before publishing.");await persistDraft(result);if(!current())return;
     if($("ai-prompt").value.trim()===message)$("ai-prompt").value="";
     if(file){$("ai-chat-photo").value="";$("pending").replaceChildren();}
   }catch(error){
@@ -811,7 +846,11 @@ async function chatSubmit(event){
     return autoTurn(prompt,file);
   }
   if(file&&quizSelection.size){status("Clear selected messages before uploading a file.",true);return;}
-  if(file){
+  if(file)return sendAttachment(file,prompt,studioMode);
+  const confirmed=await sendText(prompt||(quizSelection.size?"Create a quiz from the selected messages.":""),imageContext);
+  if(confirmed)imageContext="";
+}
+async function sendAttachment(file,prompt,mode){
     const pdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
     if(!pdf&&!["image/png","image/jpeg"].includes(file.type)){status("Select a PDF, PNG or JPEG.",true);return;}
     const pageText=pdf?window.prompt("PDF page to discuss (1–100). For the entire document, use Documents.","1"):"1";
@@ -842,7 +881,7 @@ async function chatSubmit(event){
         if(!sameChat())break;
         if(receipt.state==="completed"&&receipt.page){
           selectedImage={jobId:result.jobId,assetId:imageAssetId};pendingImageQuestion="";busyChat=false;
-          status("");await sendText(attachmentPrompt);return;
+          status("");await sendText(attachmentPrompt,"",mode);return;
         }
         if(["failed","attention","cancelled"].includes(receipt.state))break;
         await new Promise(resolve=>setTimeout(resolve,5000));
@@ -852,9 +891,7 @@ async function chatSubmit(event){
     finally{if(attachmentView===chatViewEpoch){busyChat=false;$("ai-send").disabled=false;}}
     return;
   }
-  const confirmed=await sendText(prompt||(quizSelection.size?"Create a quiz from the selected messages.":""),imageContext);
-  if(confirmed)imageContext="";
-}
+
 async function manageDocument(entry,patch){
   try{await teacherChatHistory("job.update",{kind:entry.kind,jobId:entry.jobId,...patch});await loadJobs();status("Document library updated.");}
   catch(e){status(safeError(e),true);}
@@ -1300,6 +1337,7 @@ function renderSimpleQuizJob(id,job,stale){
     card.append(node("p",done+" of "+total+" pages completed","ai-progress-label"),progress);}
   const message=job.quizId?"Your private quiz is ready. Check the questions before publishing.":preparing(job)?"Saving your private quiz in the background. You can leave this page.":job.draftStatus==="review"?"Check the extracted questions, answers and diagrams before importing.":job.autoDraft&&ready?"Open Jobs to check the saved import.":ready?"Extraction complete. Open quiz to save or reopen the private draft.":job.state==="attention"?(canRepairDocument(job)?"Retry only the failed pages eligible for repair. Completed pages are saved.":"Processing paused. No pages will be resent automatically."):job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
   card.append(node("p",message,"ai-document-message"));
+  if(job.omittedPages?.length)card.append(node("p","Partial draft · excluded pages "+job.omittedPages.join(", ")+". Later retries do not overwrite this draft.","ai-error"));
   for(const page of (job.pages||[]).filter(p=>p.state==="attention")){
     card.append(node("p",["Page "+page.number,documentStages[page.stage],describeMimoRunFailure(page),
       page.retryBlocked?"Retry unavailable. Check the existing run.":""].filter(Boolean).join(" · "),"ai-muted"));
@@ -1309,12 +1347,18 @@ function renderSimpleQuizJob(id,job,stale){
   if(job.quizId){
     const link=node("a","Open quiz","ai-primary");link.href="upload.html?id="+encodeURIComponent(job.quizId);actions.append(link);
     const issues=job.missingFigures||[];
+    if(job.qualityIssues?.length){
+      const report=node("details");
+      report.append(node("summary",job.qualityIssues.length+" questions to check"));
+      for(const q of job.qualityIssues)report.append(node("p","Page "+q.page+" · Q"+q.position+" · "+q.reason));
+      card.append(report);
+    }
     if(issues.length)card.append(node("p","Missing diagrams · "+issues.map(x=>"Page "+x.page+", Q"+x.position).join(" · "),"ai-error"));
     if(autoAvailable){
       const chat=node("button","Edit in chat","ai-secondary");chat.type="button";
       chat.onclick=()=>{
         studioMode="auto";newThread();
-        showLinkedDraft({id:job.quizId,title:job.fileName,notice:"Linked draft"},issues);
+        void persistDraft({id:job.quizId,title:job.fileName,notice:"Linked draft"},issues);
         status(issues.map(x=>"Page "+x.page+" · Q"+x.position+" needs a diagram. "+x.description).join(" "));
       };
       actions.append(chat);
@@ -1324,6 +1368,20 @@ function renderSimpleQuizJob(id,job,stale){
   }else if(job.importJobId){
     const link=node("a","View import","ai-secondary");link.href="activity.html#jobs";actions.append(link);
   }else if(ready&&!job.autoDraft){const open=node("button","Open quiz","ai-primary");open.type="button";open.onclick=()=>void openSimpleDraft(id,job,epoch,open);actions.append(open);}
+  if(job.state==="attention"&&done>0&&done<total&&job.autoDraft&&!job.draftStatus&&!job.quizId){
+    const partial=node("button","Save completed pages","ai-secondary");partial.type="button";
+    partial.onclick=async()=>{
+      const omitted=job.pages.filter(p=>p.state!=="completed").map(p=>p.number);
+      if(!confirm("Create a private draft without pages "+omitted.join(", ")+"? Later retries will not overwrite this draft."))return;
+      partial.disabled=true;
+      try{
+        await teacherChatHistory("draft.partial",{jobId:job.jobId,numbers:job.pages.filter(p=>p.state==="completed").map(p=>p.number)});
+        if(isCurrentDocument(id,epoch))await selectBatch(id,undefined,{silent:true});
+      }catch(e){if(isCurrentDocument(id,epoch))status(safeError(e),true);}
+      finally{partial.disabled=false;}
+    };
+    actions.append(partial);
+  }
   if(job.state==="attention"&&done>0){
     const review=node("button","Review available pages","ai-secondary");review.type="button";
     review.onclick=()=>renderBatch(id,job,{manual:true});actions.append(review);
