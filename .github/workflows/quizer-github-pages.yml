@@ -1,9 +1,6 @@
-name: Publish both Quizer editions to GitHub Pages
+name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/pages-release.txt']
 permissions:
   contents: read
 concurrency:
@@ -17,48 +14,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          # Immutable unified frontend release; no application merge required.
+          ref: '7cbeb93cc35a8aba0ca511af4799f8c5c52d7e77'
           persist-credentials: false
-          path: core-source
-      - uses: actions/checkout@v4
-        with:
-          ref: ai
-          persist-credentials: false
-          path: ai-source
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build only public static assets (no full test suite)
-        shell: bash
+      - name: Verify the single public build and compatibility links
         run: |
           set -euo pipefail
-          editions=(core-source ai-source)
-          for edition in "${editions[@]}"; do
-            (
-              cd "$edition"
-              git rev-parse HEAD
-              node scripts/sync-functions-shared.mjs
-              node scripts/verify-static.mjs
-              node scripts/build.mjs
-              for p in js/pages/{quiz-editor,catalog,quiz,problems,teaching,results,activity,admin}.js js/components/{shell,problem-form}.js; do node --check "$p"; done
-              if [[ "$edition" != core-source ]]; then node --check js/pages/ai-studio.js; fi
-                for p in js/firebase-client.js js/services/{api,assets,ai-reviewed-import,quiz-cache}.js js/components/job-list.js js/components/handwriting.js js/pages/problem-edit.js shared/handwriting.js shared/grading.js js/core/router.js; do node --check "$p"; done
-              grep -q 'sat-quiz-fd317' dist/js/firebase-config.js
-              grep -q '1:476816329871:web:057181fe99c4088f1b34fa' dist/js/firebase-config.js
-              test -f dist/.nojekyll
-              test ! -d dist/functions
-              test ! -d dist/.git
-            )
-          done
-          mkdir -p public-site
-          cp -a core-source/dist/. public-site/
-          mkdir -p public-site/ai
-          cp -a ai-source/dist/. public-site/ai/
-          printf '%s\n' "Core: $(git -C core-source rev-parse HEAD)" "AI: $(git -C ai-source rev-parse HEAD)" > public-site/release.txt
+          npm run prepare:backend
+          npm run verify:static
+          npm run build
+          find dist/js dist/shared -name '*.js' -print0 | xargs -0 -n1 node --check
+          grep -q 'sat-quiz-fd317' dist/js/firebase-config.js
+          grep -q '1:476816329871:web:057181fe99c4088f1b34fa' dist/js/firebase-config.js
+          test -f dist/.nojekyll
+          test -f dist/ai/quiz.html
+          test ! -d dist/functions
+          test ! -d dist/.git
+          test "$(git rev-parse HEAD)" = '7cbeb93cc35a8aba0ca511af4799f8c5c52d7e77'
+          git rev-parse HEAD > dist/release.txt
       - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
         with:
-          path: public-site
+          path: dist
   deploy:
     needs: build
     runs-on: ubuntu-latest
