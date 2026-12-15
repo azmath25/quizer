@@ -1,0 +1,57 @@
+# Quizer + Mimo: task execution and context engineering — proposed design
+
+Status: design only, no code, database, workflow publication or deployment change. Extend existing Router, draft.plan, memory-store, compact-memory, typed execution and job infrastructure instead of replacing them.
+
+## Contract
+
+One Auto UI; keep chat.general internally. Recognize explicit deterministic reads/edits locally. Ambiguous requests get one bounded intent/plan call where feasible. Reuse an existing valid plan. Ask for clarification only when target/intent is materially ambiguous. Destructive/publish actions require existing authorization and confirmation. Context Manager is primarily deterministic server logic, not another paid AI step.
+
+## Artifact and execution state
+
+Store a durable generation task with original request, normalized requirements, total and per-topic/type/difficulty quotas, stable requested slots, accepted question revision references, compact fingerprints, status, budget and retry counters. Keep chat transcript independent of the artifact. Existing quiz data stays in Quizer; Mimo executes bounded work units and returns typed results, not entire quiz copies. No new storage provider. Design schema and migrations before implementation; exact table placement is not approved yet.
+
+For 30 questions, generate only missing slots in adaptive small batches, validate syntax/schema/key and duplicate candidates, persist accepted revisions idempotently, count by accepted slot and quota, and retry only gaps. Stop on finite budget/retry/cancel/no progress; retain partial results explicitly. Finalize only when all requested requirements are satisfied or user approves a partial result. Do not claim mathematical correctness merely from structure or count. Task progress comes from stored state/events, not inferred thinking. Avoid increasing per-run caps automatically.
+
+## Targeted follow-up
+
+For 'make Q29 harder without changing topic', resolve the authorized active artifact/version, map position 29 to stable item and revision, retain quiz constraints and fetch only Q29 statement/options/key/solution, plus relevant neighboring question fingerprints or short excerpts. Do not send raw database IDs to model: use server-local aliases. If necessary expand exact evidence on demand. Ask for a scoped replacement/patch, not entire quiz. Server checks target and allowed fields, validates structure and mathematical review needs, checks duplicates and expected version, previews diff, applies existing approval policy. Unchanged question revisions must remain identical. Retry on version conflict only after explicit re-read; never overwrite concurrent edits.
+
+## Context selection
+
+Priority: current user request and task rules; authoritative target revision and exact selected content; explicit constraints/corrections; unresolved task state; relevant recent turns; optional summaries. Keep raw transcript for history, not default prompt. Structured task manifest has exact counts/versions/status and is updated by code, not lossy AI summaries. Conversation summary stores durable goals, user preferences and unresolved decisions, with source turn watermark. Artifact summaries carry version/hash and are invalidated after edits. Summarize only when context pressure/reuse makes it worthwhile; never summarize the exact statement or answer that is being edited. Existing periodic memory logic should be revised with measured token budget; deterministic reads should not trigger paid compaction. Failed summary cannot erase history.
+
+Router receives request + minimal authorized candidate titles/counts/focus and attachment type; general chat gets compact relevant dialogue only; generation receives batch quota and selected duplicate descriptors; edit gets exact selected question and constraints; checker gets only data necessary for that check. Do not include raw full documents or all solutions in each call. No provider access to arbitrary DB, private credentials or other users' records. Keep stable versioned system prompt prefix and narrow output schema; apply provider-specific prefix caching only when supported and measure hits. Reserve output space based on actual model limits; never silently cut mandatory input at a character cap. Use bounded escalation when context insufficient. Track actual input/output/cached tokens, total calls, per-stage cost/latency, duplicate rejects, accepted count and final fulfillment. Proposed token targets are tunable, not hard guarantees.
+
+## Existing code inspected
+
+functions/src/mimo/ai-hub.js currently assembles memory/history and slices some context to 4000 characters; memory-store.js and compact-memory.js already implement bounded periodic summaries; draft-agent.js already supports selected question positions and version-pinned chunks. Preserve these foundations and replace broad slicing with budgeted selection. Task 89 recovers a valid TeX prefix but does not generate missing questions. Mimo typed flow/worker manager provide execution primitives; use bounded parent orchestration rather than assume arbitrary graph cycles are supported.
+
+## Acceptance
+
+30 requested, 24 valid, resume missing 6 and verify exact quotas; repeated model answer does not consume a slot; budget exhaustion leaves partial artifact; Q29 edit only touches that revision; concurrent reorder causes conflict; latest correction overrides stale summary; selected long LaTeX survives without truncation; standard retrieval remains zero paid calls; greeting/general chat avoids router when deterministic; compare measured tokens and quality with baseline. Offline first; paid tests only with explicit release/test budget.
+
+## Public design references (not claims about ChatGPT private implementation)
+
+- OpenAI conversation state: https://developers.openai.com/api/docs/guides/conversation-state
+- OpenAI compaction: https://developers.openai.com/api/docs/guides/compaction
+- OpenAI prompt caching: https://developers.openai.com/api/docs/guides/prompt-caching
+- Anthropic context engineering: https://www.anthropic.com/research/effective-context-engineering-for-ai-agents
+
+## Stable master tasks
+
+- 90. Request Understanding / Task Planner: Fast deterministic path; ambiguous intent through one bounded Mimo router; explicit objective and constraints.
+- 91. Quiz Topic Distribution Planner: Exact topic/difficulty/type quotas; deterministic arithmetic, one planner only where necessary.
+- 92. Batch-based Quiz Generation: Generate bounded missing slots; shared budget; save accepted checkpoints.
+- 93. Duplicate Question Checker: Exact hashes and normalized mathematical fingerprints; candidate near-duplicate comparison, review ambiguity.
+- 94. Question Count Checker / Missing Question Recovery: Count accepted unique slots against per-topic quota; retry only missing slots under finite budget.
+- 95. Incremental Artifact Storage / Final Merge: Persist individual question revisions and ordered manifest; no full quiz in chat reply.
+- 96. General Chat + Auto unification: One user-facing default; keep backend chat.general capability and explicit shortcuts.
+- 97. Real Task Progress / Plan details: Actual stage events, counts, budget state and approval; no fabricated progress or hidden reasoning.
+- 98. Final Request Fulfillment Checker: Compare explicit requirements to validated outputs; mark partial when unmet.
+- 99. Context Manager / Efficient Transfer Routing: Server-owned context selection per capability, authorization and version checks; no full history by default.
+- 100. Versioned Quiz Artifact / Stable Question References: Map display number to stable slot and expected revision; separate read/edit focus; manifest and revision-aware summaries.
+- 101. Targeted Quiz Patches: Return scoped operations; validate touched fields, duplicate risk, mathematical correctness review and concurrency; diff before save.
+- 102. Layered Memory and Context Compaction: Separate raw history, compact conversation state and deterministic task manifest; summarize on measured pressure, not every step.
+- 103. Prompt Budget / Caching / Output Reservation: Per-mode token budgets, mandatory evidence never silently truncated, stable prefixes where supported, actual usage metrics.
+- 104. Workflow Context Handoff: Pass artifact references, accepted slot IDs, quotas and compact result records; fetch necessary source just-in-time.
+- 105. Context Efficiency Acceptance: Compare tokens, cost, latency and task fulfillment for Q29 edits, 30-question recovery, follow-ups and ordinary chat; no paid tests by default.
