@@ -13,7 +13,7 @@ import {
   prepareFloatingAssistantRequest, isUncertainAssistantError,
 } from "../services/floating-assistant-chat.js";
 import { renderChatMarkdown, typesetChatMarkdown } from "./ai-chat-markdown.js";
-import { e, dialog, confirmDialog, toast } from "./ui.js";
+import { e, icon, dialog, confirmDialog, toast } from "./ui.js";
 import { snipPageContent } from "./page-snip.js";
 import { snip } from "./snip.js";
 import { typeset } from "./math-content.js";
@@ -99,7 +99,12 @@ export function mountAssistant(session) {
   busy = false;
   root = document.createElement("div");
   root.id = "ai-assistant";
-  root.innerHTML = `<div class="ai-dock" aria-label="Floating assistant toolbar"><button class="ai-dock-handle" type="button" aria-label="Move assistant toolbar; arrow keys also work" title="Drag to move · arrow keys to reposition">⠿</button><button class="ai-fab" type="button" aria-label="Open AI assistant" aria-expanded="false"><span aria-hidden="true">✦</span><span class="ai-fab-text">Assistant</span></button><button class="ai-fab ai-snip-fab" type="button" aria-label="Snip visible page text or mathematics" title="Select page text and LaTeX · no screen sharing">✂</button><button class="ai-fab ai-pixel-fab" type="button" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission required">▣</button></div><aside class="ai-panel" role="dialog" aria-label="AI assistant" hidden><header class="ai-head"><div><strong>Teacher AI assistant</strong><span class="ai-tag">Mimo · Live</span></div><div class="ai-head-actions"><button class="icon-button" type="button" data-ai="snip-page" aria-label="Snip visible page text or mathematics" title="Snip page content · no permission">✂</button><button class="icon-button" type="button" data-ai="snip" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission">▣</button><a class="icon-button" data-ai="open-studio" href="ai.html" aria-label="Open saved chat in AI Studio" title="View saved conversation">↗</a><button class="icon-button" type="button" data-ai="reset" aria-label="Clear conversation" title="Clear conversation">↺</button><button class="icon-button" type="button" data-ai="close" aria-label="Close assistant">✕</button></div></header><span class="ai-grip ai-grip--w" data-grip="w" role="separator" aria-orientation="vertical" aria-label="Resize width (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--n" data-grip="n" role="separator" aria-orientation="horizontal" aria-label="Resize height (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--nw" data-grip="nw" aria-hidden="true"></span><details class="ai-context" hidden><summary></summary><div class="ai-context-body"></div></details><div class="ai-log" aria-live="polite"></div><form class="ai-composer"><div class="ai-files"></div><div class="ai-row"><label class="ai-attach" title="Attach a PDF, PNG or JPEG"><span aria-hidden="true">📎</span><span class="sr-only">Attach files</span><input type="file" accept=".pdf,image/png,image/jpeg" hidden></label><textarea rows="1" placeholder="Ask a mathematical question…" maxlength="3000" aria-label="Message"></textarea><button class="button primary small" type="submit">Send</button></div><div class="ai-footnote"><label>Workflow <select data-ai-mode><option value="auto">Auto</option><option value="math.solve">Solve</option><option value="math.hint">Hint</option><option value="math.proof_review">Proof review</option><option value="quiz.generate">Quiz</option><option value="problem.generate">Problem design</option><option value="quiz.audit">Quiz audit</option><option value="latex.check">LaTeX</option></select></label> · PDF page or image</div></form></aside>`;
+  root.innerHTML = `<div class="ai-dock" aria-label="Floating assistant toolbar"><button class="ai-dock-handle" type="button" aria-label="Move assistant toolbar; arrow keys also work" title="Drag to move · arrow keys to reposition">⠿</button><button class="ai-fab" type="button" aria-label="Open AI assistant" aria-expanded="false"><span aria-hidden="true">✦</span><span class="ai-fab-text">Assistant</span></button><button class="ai-fab ai-snip-fab" type="button" aria-label="Snip visible page text or mathematics" title="Select page text and LaTeX · no screen sharing">${icon("snip")}</button><button class="ai-fab ai-pixel-fab" type="button" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission required">${icon("crop")}</button></div><aside class="ai-panel" role="dialog" aria-label="AI assistant" hidden><header class="ai-head"><strong>Mimo</strong><div class="ai-head-actions"><button class="icon-button" type="button" data-ai="snip-page" aria-label="Snip visible page text or mathematics" title="Snip page content · no permission">${icon("snip")}</button><button class="icon-button" type="button" data-ai="snip" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission">${icon("crop")}</button><a class="icon-button" data-ai="open-studio" href="ai.html" aria-label="Open saved chat in AI Studio" title="View saved conversation">${icon("external")}</a><button class="icon-button" type="button" data-ai="reset" aria-label="New chat" title="New chat">${icon("plus")}</button><button class="icon-button" type="button" data-ai="close" aria-label="Close assistant">${icon("close")}</button></div></header><span class="ai-grip ai-grip--w" data-grip="w" role="separator" aria-orientation="vertical" aria-label="Resize width (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--n" data-grip="n" role="separator" aria-orientation="horizontal" aria-label="Resize height (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--nw" data-grip="nw" aria-hidden="true"></span><details class="ai-context" hidden><summary></summary><div class="ai-context-body"></div></details><div class="ai-log" aria-live="polite"></div>
+  <div class="ai-progress" hidden>
+    <span class="ai-typing" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span role="status"></span>
+    <button type="button" data-ai="stop" hidden>Stop</button>
+  </div><form class="ai-composer"><div class="ai-files"></div><div class="ai-row"><button class="ai-attach" type="button" aria-label="Attach PDF or image" title="Attach PDF or image">${icon("attach")}</button><input type="file" accept=".pdf,image/png,image/jpeg" hidden><textarea rows="1" placeholder="Ask Mimo…" maxlength="3000" aria-label="Message"></textarea><button class="button primary small" type="submit">Send</button></div><div class="ai-footnote"><label><span class="sr-only">Workflow</span><select data-ai-mode><option value="auto">Auto</option><option value="math.solve">Solve</option><option value="math.hint">Hint</option><option value="math.proof_review">Proof review</option><option value="quiz.generate">Quiz</option><option value="problem.generate">Problem design</option><option value="quiz.audit">Quiz audit</option><option value="latex.check">LaTeX</option></select></label><a href="ai.html?mode=jobs">AI runs ↗</a></div></form></aside>`;
   document.body.append(root);
   log = root.querySelector(".ai-log");
   form = root.querySelector("form");
@@ -113,7 +118,10 @@ export function mountAssistant(session) {
     fab.setAttribute("aria-expanded", String(open));
     root.classList.toggle("is-open", open);
     save();
-    if (open) input.focus({ preventScroll: true });
+    if (open) {
+      input.dispatchEvent(new Event("input"));
+      input.focus({ preventScroll: true });
+    } else if (panel.contains(document.activeElement)) fab.focus({preventScroll:true});
   };
   openPanel = setOpen;
   refreshContext = () => {
@@ -129,9 +137,12 @@ export function mountAssistant(session) {
   refreshContext();
   initResize(panel);
   disposeDock = initDockDrag(root.querySelector(".ai-dock"));
+  const ownerGeneration = generation;
+  const active = () => generation === ownerGeneration && root?.isConnected;
   const appendClip = async () => {
     try {
       const clipped = await snipPageContent();
+      if (!active()) return;
       if (!clipped) {
         toast("No visible text found there. For diagrams, use Visual snip.", { tone: "info" });
         return;
@@ -143,6 +154,7 @@ export function mountAssistant(session) {
         confirm: "Add to message",
       });
       if (!accepted) return;
+      if (!active()) return;
       setOpen(true);
       input.value = [input.value.trim(), "Selected material:\n" + clipped]
         .filter(Boolean).join("\n\n");
@@ -156,7 +168,7 @@ export function mountAssistant(session) {
     document.documentElement.classList.add("ai-capture-in-progress");
     try {
       const file = await snip();
-      if (!file) return;
+      if (!file || !active()) return;
       if (file.size > 4194304) {
         toast("Image is too large to attach (4 MiB limit).", { tone: "error" });
         return;
@@ -184,14 +196,20 @@ export function mountAssistant(session) {
   root.querySelector("[data-ai=reset]").onclick = async () => {
     if (busy) return;
     if (
-      state.messages.length &&
+      (state.messages.length || input.value || pendingFiles.length || state.context) &&
       !(await confirmDialog(
-        "Clear this conversation?",
-        "Extracted problems in the chat will be discarded.",
-        "Clear",
+        "Start a new chat?",
+        "This clears the local messages, attachment and draft. Saved chats remain in AI Studio.",
+        "New chat",
       ))
     )
       return;
+    if (!active() || busy) return;
+    pendingFiles = [];
+    drawFiles();
+    input.value = "";
+    input.dispatchEvent(new Event("input"));
+    input.focus({preventScroll:true});
     state.messages = [];
     state.threadId = null;
     state.context = "";
@@ -204,13 +222,17 @@ export function mountAssistant(session) {
   root.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && state.open) setOpen(false);
   });
-  form.querySelector("input[type=file]").onchange = (event) => {
+  const picker = form.querySelector("input[type=file]");
+  form.querySelector(".ai-attach").onclick = () => picker.click();
+  picker.onchange = (event) => {
     const file=event.target.files?.[0];
+    if(!active())return;
     if(file){const pdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);if(file.size> (pdf?MAX_MIMO_FILE_BYTES:4194304)||(!pdf&&!["image/png","image/jpeg"].includes(file.type)))toast("Choose a PDF up to 8 MiB or PNG/JPEG up to 4 MiB.",{tone:"error"});else pendingFiles=[file];}
     event.target.value = "";
     drawFiles();
   };
   input.addEventListener("input", () => {
+    if(panel.hidden)return;
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 120) + "px";
   });
@@ -253,7 +275,7 @@ function drawFiles() {
   fileList.innerHTML = pendingFiles
     .map(
       (f, i) =>
-        `<span class="ai-chip">${e(f.name)}<button type="button" data-rm="${i}" aria-label="Remove ${e(f.name)}">✕</button></span>`,
+        `<span class="ai-chip"><span>${e(f.name)}</span><button type="button" data-rm="${i}" aria-label="Remove ${e(f.name)}">${icon("close")}</button></span>`,
     )
     .join("");
   fileList.querySelectorAll("[data-rm]").forEach(
@@ -297,11 +319,22 @@ async function send({ prompt, files = [] }) {
   state.messages.push(row);
   busy = true;
   const submit = form.querySelector('button[type="submit"]');
+  const reset = root.querySelector("[data-ai=reset]");
+  const progress = root.querySelector(".ai-progress");
+  const label = progress.querySelector('[role="status"]');
+  const stop = progress.querySelector("button");
+  const stage = text => { if(label.textContent!==text)label.textContent=text; };
+  progress.hidden = false;
+  stage(file ? "Preparing attachment…" : "Preparing request…");
+  reset.disabled = true;
   submit.disabled = true;
+  if (file) { pendingFiles=[]; drawFiles(); }
   input.value = ""; // submitted message is already visible in chat
+  input.dispatchEvent(new Event("input"));
+  input.focus({preventScroll:true});
   form.setAttribute("aria-busy","true");
   save();
-  render(true);
+  render();
   try {
     // A single server-authorized Firebase callable, exactly as in Ask AI.
     // No automatic retry: an uncertain response may already be billable.
@@ -316,7 +349,8 @@ async function send({ prompt, files = [] }) {
         if(!current())return;
         if(plan.action==="read"&&!file){
           const target=!plan.title.trim()?{}:await findDraft(api,plan.title,linked,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
-          if(!target||!current())return;
+          if(!current())return;
+          if(!target)throw Error("No quiz selected.");
           const answer=await teacherChatHistory("draft.read",{...(target.id?{quizId:target.id}:{}),...(plan.source?{source:plan.source}:{}),threadId:state.threadId,number:plan.number,message,requestId});
           if(!current())return;
           row.confirmed=true;state.threadId=answer.threadId;
@@ -336,7 +370,6 @@ async function send({ prompt, files = [] }) {
         state.threadId=saved.threadId||state.threadId;
         const link=root.querySelector("[data-ai=open-studio]");if(link&&state.threadId)link.href="ai.html?thread="+encodeURIComponent(state.threadId);
         row.confirmed=true;state.messages.push({role:"assistant",confirmed:true,text:result.notice+". Open the private draft to review before publishing."});
-        if(file){pendingFiles=[];drawFiles();}
         return;
       }
       capability=plan.capability;
@@ -346,12 +379,12 @@ async function send({ prompt, files = [] }) {
       if(!current())return;
       const canDirect=!pdf&&(await teacherChatHistory("chat.list",{limit:1})).directImage===true;
       if(!current())return;
-      if(canDirect){image={jobId:null,assetId};capability="image.understand";pendingFiles=[];drawFiles();}
+      if(canDirect){image={jobId:null,assetId};capability="image.understand";}
       else {
       // Reuse the same durable extraction service as AI Studio. No second upload or automatic retry.
       const receipt=await submitMimoExtraction(file,pageNumber,{target:"chat",imageAssetId:assetId});
       if(!current())return;
-      pendingFiles=[];drawFiles();
+      stage(pdf ? "Reading PDF page "+pageNumber+"…" : "Reading image…");
       const deadline=Date.now()+180000;
       while(current()&&Date.now()<deadline){
         const result=await readMimoExtraction(receipt.jobId);
@@ -365,16 +398,59 @@ async function send({ prompt, files = [] }) {
       }
     }
     if(!current())return;
+    stage("Submitting request…");
     let response=await startTeacherWork({message,context:payload.context,threadId:state.threadId,requestId,capability,image},current);
+    if(!current())return;
+    if(response.threadId){
+      state.threadId=response.threadId;
+      root.querySelector("[data-ai=open-studio]").href="ai.html?thread="+encodeURIComponent(state.threadId);
+      save();
+    }
+    let stopped=false, wakePoll;
+    stop.disabled=false;
+    stop.onclick=async()=>{
+      stop.disabled=true;
+      stage("Stopping…");
+      try{
+        const result=await teacherChatHistory("chat.cancel",{requestId});
+        if(!current()||!busy||state.messages.at(-1)!==row)return;
+        stopped=result.status==="cancelled";
+        if(stopped)wakePoll?.();
+        stage(stopped?"Stopped":"Checking final status…");
+      }catch(error){
+        if(!current()||!busy||state.messages.at(-1)!==row)return;
+        stop.disabled=false;
+        toast("Could not confirm cancellation. Check AI runs.",{tone:"error"});
+      }
+    };
     const until=Date.now()+180000;
     let delay=1800;
     while(current()&&["starting","running"].includes(response.status)&&Date.now()<until){
-      await new Promise(resolve=>setTimeout(resolve,delay));delay=Math.min(8000,Math.round(delay*1.5));
+      stop.hidden=false;
+      const p=response.progress;
+      if(!stop.disabled)stage(p ? p.accepted+" / "+p.total+" questions ready" :
+        response.status==="starting" ? "Starting…" : "Working…");
+      if(!stopped)await new Promise(resolve=>{
+        const timer=setTimeout(resolve,delay);
+        wakePoll=()=>{clearTimeout(timer);resolve();};
+      });
+      wakePoll=null;
+      delay=Math.min(8000,Math.round(delay*1.5));
       if(!current())return;
+      if(stopped){response={status:"cancelled"};break;}
       response=await teacherChatHistory("chat.status",{requestId});
     }
     if(!current())return;
-    if(response.status!=="completed")throw Error("AI job "+response.status+". Open AI Studio → Jobs to inspect request "+requestId+".");
+    if(response.status==="cancelled"){
+      state.messages.push({role:"assistant",text:"Request stopped.",confirmed:false});
+      if(!input.value&&!pendingFiles.length){
+        input.value=oldDraft;
+        if(file){pendingFiles=[file];drawFiles();}
+      }
+      return;
+    }
+    if(response.status!=="completed")throw Error("AI run "+response.status+". Open AI runs to inspect request "+requestId+".");
+    stop.hidden=true;
     if(!response.reply){
       const saved=await teacherChatHistory("chat.get",{threadId:response.threadId});
       response={...response,reply:saved.messages?.find(m=>m.role==="assistant"&&m.requestId===requestId)?.content,saved:true};
@@ -395,7 +471,10 @@ async function send({ prompt, files = [] }) {
   } catch (error) {
     if (generation !== myGeneration || mountedUid !== myOwner || !root) return;
     const uncertain = isUncertainAssistantError(error);
-    if (!input.value) input.value = oldDraft;
+    if (!input.value && !pendingFiles.length) {
+      input.value = oldDraft;
+      if(file){pendingFiles=[file];drawFiles();}
+    }
     state.messages.push({
       role:"assistant", error:true, confirmed:false,
       text:(error?.code?mimoChatErrorMessage(error):error?.message||"Request unavailable.") +
@@ -404,28 +483,29 @@ async function send({ prompt, files = [] }) {
   } finally {
     if (generation === myGeneration && mountedUid === myOwner && root) {
       busy = false;
+      progress.hidden = true;
+      stop.hidden=true;
+      stop.onclick=null;
+      reset.disabled=false;
       submit.disabled = false;
       input.readOnly = false;
       form.removeAttribute("aria-busy");
       save();
       render();
-      input.focus({preventScroll:true});
+      input.dispatchEvent(new Event("input"));
     }
   }
 }
 
-function render(thinking = false) {
-  const welcome = `<div class="ai-msg assistant"><p>Ask me to explain mathematics, check reasoning, or work through a problem. This chat uses the same real Mimo service as Ask AI in Quizer.</p><p class="ai-limitation">Choose a workflow or attach an image or PDF page. Use Auto for private draft editing and AI Studio for full documents.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
+function render() {
+  const welcome = `<div class="ai-msg assistant"><p>Ask a question, check a solution or edit a quiz draft.</p><p class="ai-limitation">Use Auto for draft edits. Attach an image or one PDF page, or snip math from this page.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
   log.innerHTML =
     (state.messages.length ? "" : welcome) +
     state.messages.map((m, i) => {
       if (m.role === "user")
         return `<div class="ai-msg user"><p>${e(m.text)}</p><button type="button" class="ai-copy-msg" data-ai="copy-msg" data-i="${i}" aria-label="Copy your message">Copy</button></div>`;
       return `<div class="ai-msg assistant ${m.error ? "error" : ""}"><div class="ai-rich" data-ai-rich="${i}"></div><button type="button" class="ai-copy-msg" data-ai="copy-msg" data-i="${i}" aria-label="Copy assistant message">Copy</button></div>`;
-    }).join("") +
-    (thinking
-      ? `<div class="ai-msg assistant" role="status"><p class="ai-typing" aria-label="Mimo is thinking"><i></i><i></i><i></i></p></div>`
-      : "");
+    }).join("");
   for (const node of log.querySelectorAll("[data-ai-rich]")) {
     const message = state.messages[Number(node.dataset.aiRich)];
     if (message) renderChatMarkdown(node, message.text);
@@ -452,7 +532,7 @@ async function onLogClick(event) {
   if (event.target.closest("[data-ai=how]")) {
     state.messages.push({
       role:"assistant", confirmed:false,
-      text:"This assistant uses Quizer Firebase Authentication and the existing teacher-only Mimo chat workflow. You can ask follow-up questions; only completed exchanges are used as history. The existing chat quota is 4 requests per minute and 250 per UTC day. Scissors select visible text; visual snips, images and PDF pages use the same durable extraction as AI Studio.",
+      text:"Try “Give me a hint” or “Find the Algebra quiz and change question 3”. Auto picks the workflow. Review draft changes before saving. Use the open button to continue in AI Studio, or AI runs to check a pending request.",
     });
     save();
     render();

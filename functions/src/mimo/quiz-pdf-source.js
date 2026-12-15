@@ -7,6 +7,7 @@ const mathCommands=new Set(("frac dfrac tfrac sqrt binom dbinom tbinom sum prod 
  "left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr overline underline bar vec overrightarrow overleftarrow hat widehat tilde widetilde dot ddot overbrace underbrace overset underset stackrel text textrm textbf textit mathrm mathbf mathit mathbb mathcal mathsf mathtt operatorname displaystyle textstyle scriptstyle scriptscriptstyle quad qquad enspace thinspace limits nolimits cases ").trim().split(/\s+/));
 const textCommands=new Set(["textbf","textit","emph","underline","texttt"]);
 const mathEnvs=new Set(["aligned","alignedat","gathered","array","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","cases","split"]);
+const tables=new Set(["array","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","tabular"]);
 const short=new Set(["\\","{","}","%","_","#","&","$"," ",",",";","!",":","|","(",")","[","]"]);
 const aliases=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const imageName=/^image-[1-9][0-9]{0,2}\.(?:png|jpg)$/;
@@ -31,6 +32,20 @@ function fragment(value,bindings,used,math=false){
         out+=delim[2]+fragment(value.slice(i+delim[0].length,end),{},used,true)+delim[3];
         i=end+closing.length;continue;
       }
+      // Text tables accept only simple columns. Math cells still go
+      // through the normal delimiter parser and command allowlist.
+      const table=rest.match(/^\\begin\s*\{tabular\}\s*\{([lcr| ]{1,80})\}/);
+      if(table){
+        if(environments.includes("tabular")||!/[lcr]/.test(table[1]))invalid("Invalid table columns");
+        environments.push("tabular");
+        out+="\\begin{tabular}{"+table[1]+"}";i+=table[0].length;continue;
+      }
+      const tableEnd=rest.match(/^\\end\s*\{tabular\}/);
+      if(tableEnd){
+        if(environments.pop()!=="tabular")invalid("Unbalanced tabular environment");
+        out+="\\end{tabular}";i+=tableEnd[0].length;continue;
+      }
+      if(rest[0]==="&"&&environments.at(-1)==="tabular"){out+="&";i++;continue;}
       const wrapper=rest.match(/^\\(begin|end)\{(center|figure|enumerate|itemize)\}(?:\[[^\]\r\n]{0,150}\])?/);
       if(wrapper){
         const [,cmd,env]=wrapper;
@@ -64,6 +79,14 @@ function fragment(value,bindings,used,math=false){
           if(cmd==="begin")environments.push(env[1]);
           else if(environments.pop()!==env[1])invalid();
           out+="\\"+cmd+"{"+env[1]+"}";i+=env[0].length;continue;
+        }
+        if(tables.has(environments.at(-1))){
+          if(cmd==="hline"){out+="\\hline";i+=word[0].length;continue;}
+          if(cmd==="cline"){
+            const range=rest.match(/^\\cline\s*\{\s*([1-9]\d?)\s*-\s*([1-9]\d?)\s*\}/);
+            if(!range||Number(range[1])>Number(range[2]))invalid("Invalid table column range");
+            out+="\\cline{"+range[1]+"-"+range[2]+"}";i+=range[0].length;continue;
+          }
         }
         if((math&&!mathCommands.has(cmd))||(!math&&!textCommands.has(cmd)))invalid("Unsupported LaTeX command: \\"+cmd);
         // MathJax accepts these spellings but AMS LaTeX needs the equivalents.

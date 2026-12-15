@@ -12,8 +12,7 @@
 :where(main){width:100%;max-width:var(--content-max)}
 #math-bg{display:none}
 
-/* One calm, permanent Quizer identity. The old rotating second logo face
-   remains in the markup for existing JS/tests, but is never displayed. */
+/* Shared mathematical mark, separate from the Home link. */
 #site-header{
   height:64px;
   background:color-mix(in srgb,var(--surface) 94%,transparent);
@@ -30,9 +29,7 @@
   background:var(--brand);color:var(--on-brand);
   box-shadow:0 4px 14px color-mix(in srgb,var(--brand) 18%,transparent)
 }
-.brand .logo-flip-container{padding-bottom:0}
-.brand .logo-flip-card{transform:none!important;transition:none!important;animation:none!important}
-.brand .flip-face--back{display:none!important}
+.brand .logo-face{display:inline-flex;align-items:baseline;gap:3px;line-height:1}
 .brand .logo-face--small{font-size:1.05rem;font-weight:800}
 .brand .logo-mark{color:var(--accent)}
 .brand .logo-az{color:var(--text);letter-spacing:-.055em}
@@ -428,7 +425,6 @@ body:has(#site-header.q-shell) #mobile-nav{display:none!important}
 @media(max-width:760px){
   #site-header.q-shell .header-inner{padding:6px 10px;gap:6px;flex-wrap:wrap}
   #site-header.q-shell .q-mobile-toggle{display:inline-grid}
-  #site-header.q-shell .brand .logo-flip-container{display:none}
   #site-header.q-shell .brand-icon{width:30px;height:30px}
   #site-header.q-shell #desktop-nav{display:flex;flex:1;gap:2px;overflow:visible}
   #site-header.q-shell #desktop-nav a{font-size:.75rem;padding:0 6px;gap:4px}
@@ -470,7 +466,6 @@ body:has(#site-header.q-shell) #mobile-nav{display:none!important}
 #site-header.q-shell .brand{gap:8px;align-items:center}
 #site-header.q-shell .brand-icon{width:36px;height:36px;border-radius:10px;box-shadow:none;display:grid;place-items:center}
 #site-header.q-shell .brand-icon svg{width:30px;height:30px}
-.q-brand-word{font-size:1.12rem;font-weight:800;letter-spacing:-.045em;white-space:nowrap}
 :where(.button,.icon-button,.q-action-trigger,.q-action-panel button,.q-nav-toggle,.q-mobile-toggle,.profile-link,.theme-trigger){font-family:inherit;transition:background .14s,border-color .14s,color .14s}
 body .button{min-height:var(--q-control-height);padding:8px 14px;border-radius:var(--q-control-radius);font-size:.84rem;font-weight:650;gap:var(--q-control-gap);box-shadow:none}
 body .button.primary{background:var(--brand);border:1px solid var(--brand);color:var(--on-brand);box-shadow:none}
@@ -487,7 +482,12 @@ body :is(.button,.icon-button,.q-action-trigger):disabled{opacity:.48;cursor:not
 body :is(.button,.icon-button,.q-action-trigger)[aria-busy="true"]{cursor:progress}
 body .q-action-panel{border-radius:12px;padding:5px}
 body .q-action-panel button{border-radius:8px}
-@media(max-width:760px){#site-header.q-shell .brand-icon{width:32px;height:32px}#site-header.q-shell .brand-icon svg{width:27px;height:27px}.q-brand-word{display:none}}
+@media(max-width:760px){#site-header.q-shell .brand-icon{width:32px;height:32px}#site-header.q-shell .brand-icon svg{width:27px;height:27px}}
+@media(max-width:460px){
+  #site-header.q-shell .brand{gap:4px}
+  #site-header.q-shell .brand .logo-face{font-size:14px;gap:1px}
+}
+@media(max-width:379px){#site-header.q-shell .brand .logo-face{display:none}}
 @media(pointer:coarse){body .button:not(.small){min-height:44px}body .icon-button{min-width:44px;min-height:44px}}
 @media(prefers-reduced-motion:reduce){:where(.button,.icon-button,.q-action-trigger,.q-action-panel button){transition:none}}
 

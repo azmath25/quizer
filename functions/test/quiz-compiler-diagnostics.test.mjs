@@ -38,3 +38,19 @@ test("private PDF errors report the question and option without sending raw logs
   }
   assert.equal(posts,5);
 });
+
+import {makeQuizPdfSource} from "../src/mimo/quiz-pdf-source.js";
+
+test("#41 Q11 permits table rules in arrays and plain tables without enabling arbitrary commands",()=>{
+  const render=statement=>makeQuizPdfSource({title:"Functions",questions:[
+    ...Array(10).fill(data.questions[0]),{statement,options:[],bindings:{}}]}).source;
+  const array="\\[\\begin{array}{|c|c|}\\hline x&y\\\\\\hline 1&2\\\\\\cline{1-2}\\end{array}\\]";
+  assert.ok(render(array).includes("\\hline x&y\\\\\\hline 1&2\\\\\\cline{1-2}"));
+  assert.ok(render("A & B \\begin{tabular}{lr}\\hline $x$ & $y$ \\\\ \\hline\\end{tabular}").includes("A \\& B \\begin{tabular}{lr}\\hline \\(x\\) & \\(y\\)"));
+  for(const bad of ["\\hline","$\\hline$","$\\begin{array}{c}\\end{array}\\hline$",
+      array.replace("\\hline","\\hlineExtra"),array.replace("1-2","2-1"),
+      array.replace("1-2","\\input{secret}"),"\\begin{tabular}{c}\\input{bad}\\end{tabular}",
+      "\\begin{tabular}{@{\\input{bad}}c}\\end{tabular}"]){
+    assert.throws(()=>render(bad),/Question 11 · statement/);
+  }
+});

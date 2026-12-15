@@ -270,7 +270,7 @@ function renderRelated(){
     const link=item("a","Quiz import",String(job.status||"submitted").replaceAll("_"," "),"clock");
     link.href="activity.html#jobs";jobItems.push(link);
   }
-  if(relatedLimited)target.append(node("p","Showing a limited selection. Open Jobs for the full list.","ai-related-empty"));
+  if(relatedLimited)target.append(node("p","Showing a limited selection. Open AI runs for the full list.","ai-related-empty"));
   if(jobItems.length)group("Quiz & document jobs",jobItems,"");
   const docs=new Map(relatedDocs.map(j=>[j.jobId,j]));
   for(const m of messages)if(m.imageJobId&&!docs.has(m.imageJobId))docs.set(m.imageJobId,{jobId:m.imageJobId,title:"Attached page or image",state:"saved",kind:"single"});
@@ -345,9 +345,9 @@ function safeError(err){
   const reason=String(err?.details?.reason||"");
   if(reason==="PREVIEW_GONE")return "This quiz preview has expired or was deleted.";
   if(reason==="CHECKPOINT_CORRUPT")return "Stored questions failed verification. Import stopped. Check the original job before retrying.";
-  if(reason==="TASK_CHANGED"||reason==="JOB_NOT_READY")return "This job changed. Refresh Jobs and check the latest result.";
+  if(reason==="TASK_CHANGED"||reason==="JOB_NOT_READY")return "This job changed. Refresh AI runs and check the latest result.";
   if(reason==="JOB_ACTIVE")return "Cancel the active generation before deleting it.";
-  if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open Jobs to check or stop it before sending again.";
+  if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open AI runs to check or stop it before sending again.";
   if(reason==="PUBLISHED_UNAVAILABLE")return "That question is unavailable in the published quiz. Check the number or ask for the draft.";
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
   if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
@@ -369,7 +369,7 @@ function activeTab(tab){
   $("ai-tab-chat").classList.toggle("active",chat);
   $("ai-tab-jobs").classList.toggle("active",!chat);
   $("ai-pin-filter").classList.toggle("active",chat&&pinnedOnly);
-  app.classList.remove("show-sidebar");
+  if(!chat)app.classList.remove("show-sidebar");
   app.classList.toggle("documents-mode",!chat);
   if(!chat)inspectorVisible=false;
   applyStudioLayout();
@@ -456,8 +456,8 @@ async function showHistory(quiet=false){
   if(!quiet){
     activeTab("jobs");setDocumentView("history");
     $("ai-tab-jobs").classList.remove("active");$("ai-tab-jobs").setAttribute("aria-selected","false");
-    $("ai-route-name").textContent="Jobs";
-    $("ai-doc-title").textContent="Jobs";$("ai-doc-description").hidden=true;
+    $("ai-route-name").textContent="AI runs";
+    $("ai-doc-title").textContent="AI runs";$("ai-doc-description").hidden=true;
     history.replaceState(null,"","ai.html?mode=jobs");
   }
   clearTimeout(historyTimer);
@@ -919,6 +919,7 @@ async function openThread(id){
   if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"},data.linked.issues);
   studioMode=autoAvailable?"auto":modeFor(messages.at(-1)?.capability);
   history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
+  app.classList.remove("show-sidebar");
   activeTab("chat");drawThreads();drawMessages();void refreshRelated();
 }
 async function loadOlder(){
@@ -939,6 +940,7 @@ async function loadOlder(){
 function newThread(){
   if(submissionInFlight){status("A reply is in progress. Stop it or let it finish before starting a new chat.",true);return;}
   revisionOf=null;
+  app.classList.remove("show-sidebar");
   threadNavigation++;detachChat();
   threadId=null;currentThreadMeta=null;messages=[];hasOlder=false;imageContext="";selectedImage=null;
   history.replaceState(null,"","ai.html");
@@ -999,10 +1001,10 @@ async function sendText(message,context="",chosenMode=studioMode){
             selectedImage=null;revisionOf=null;$("pending").replaceChildren();
           }
         }
-        const recovery=answer.progress?.accepted?" Open Jobs → Review saved questions.":"";
+        const recovery=answer.progress?.accepted?" Open AI runs → Review saved questions.":"";
         status(quizIssue(answer.diagnosticCode)?quizIssue(answer.diagnosticCode)+recovery:answer.status==="cancelled"?"Generation stopped."+recovery:answer.status==="waiting_for_review"?
-          "Waiting for Mimo review. The same job will resume after approval. Check Jobs for the answer.":
-          "Check Jobs for this request before sending again.",true);return false;
+          "Waiting for Mimo review. The same job will resume after approval. Check AI runs for the answer.":
+          "Check AI runs for this request before sending again.",true);return false;
       }
       if(!answer.reply){
         if(sentView===chatViewEpoch){pendingReply=false;busyChat=false;await openThread(answer.threadId);}
@@ -1691,7 +1693,7 @@ function renderSimpleQuizJob(id,job,stale){
   const done=Math.max(0,Number(job.completed)||0),total=Math.max(0,Number(job.pageCount)||0);
   if(total){const progress=node("progress");progress.max=total;progress.value=Math.min(done,total);progress.setAttribute("aria-label","Document progress");
     card.append(node("p",done+" of "+total+" pages completed","ai-progress-label"),progress);}
-  const message=job.quizId?"Your private quiz is ready. Check the questions before publishing.":preparing(job)?"Saving your private quiz in the background. You can leave this page.":job.draftStatus==="review"?"Check the extracted questions, answers and diagrams before importing.":job.autoDraft&&ready?"Open Jobs to check the saved import.":ready?"Extraction complete. Open quiz to save or reopen the private draft.":job.state==="attention"?(canRepairDocument(job)?"Retry only the failed pages eligible for repair. Completed pages are saved.":"Processing paused. No pages will be resent automatically."):job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
+  const message=job.quizId?"Your private quiz is ready. Check the questions before publishing.":preparing(job)?"Saving your private quiz in the background. You can leave this page.":job.draftStatus==="review"?"Check the extracted questions, answers and diagrams before importing.":job.autoDraft&&ready?"Open My activity → Jobs to check the saved import.":ready?"Extraction complete. Open quiz to save or reopen the private draft.":job.state==="attention"?(canRepairDocument(job)?"Retry only the failed pages eligible for repair. Completed pages are saved.":"Processing paused. No pages will be resent automatically."):job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
   card.append(node("p",message,"ai-document-message"));
   if(Number.isFinite(job.totalUsd)&&job.totalUsd>0){
     const policy=node("details","","ai-cost-policy");
@@ -2168,7 +2170,7 @@ const STUDIO_COMMANDS=[
   {name:"Solve mathematics",hint:"Step-by-step mathematics",icon:"math",run:()=>{studioMode="solver";newThread();$("ai-prompt").focus();}},
   {name:"Review and audit",hint:"Check mathematics and wording",icon:"review",run:()=>{studioMode="review";newThread();$("ai-prompt").focus();}},
   {name:"Extract PDF or image",hint:"Start a private background job",icon:"doc",run:openNewExtraction},
-  {name:"Saved Mimo jobs",hint:"Open the live workbench",icon:"clock",run:openDocuments},
+  {name:"AI runs",hint:"View chat and document progress",icon:"clock",run:()=>void showHistory()},
   {name:"Refresh saved chats",hint:"Read your Neon history",icon:"retry",run:()=>void loadThreads()},
   {name:"Import TXT / TeX",hint:"Add a local source to your draft without sending",icon:"doc",run:()=> $("ai-chat-text-file").click()},
   {name:"Snip visible math",hint:"Extract text and original MathJax source",icon:"snip",run:()=>{activeTab("chat");$("ai-snip-math").click();}},

@@ -4,7 +4,6 @@ import { icon, e } from "./ui.js";
 const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
-  ["jobs", "activity.html#jobs", "Jobs"],
   ["teach", "teaching.html", "Teaching"],
   ["ai", "ai.html", "AI Studio"],
   ["admin", "admin.html", "Admin"],
@@ -108,12 +107,12 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   if (existingHeader) existingHeader.dataset.shellMounted = "true";
   if (showBackdrop) mountBackdrop();
   const header = document.querySelector("#site-header");
-  header.innerHTML = `<div class="header-inner"><span class="brand" aria-label="Quizer"><span class="brand-icon"><svg viewBox="0 0 32 32" aria-hidden="true" fill="none"><circle cx="14.5" cy="14.5" r="8.5" stroke="currentColor" stroke-width="2.8"/><path d="m18 18 6.5 6.5" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><path d="m11 14.5 2.6 2.6 4.8-5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="q-brand-word">Quizer</span></span><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details><a class="profile-link" id="account-link" href="profile.html" aria-label="Profile">${icon("profile")}<span>Profile</span></a></div></div>`;
+  header.innerHTML = `<div class="header-inner"><span class="brand" role="img" aria-label="Quizer · Math Quiz"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M43 17H21l11 15-11 15h22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-orbit" cx="46" cy="46" r="5" fill="var(--accent)"/></svg></span><span class="logo-face logo-face--small" aria-hidden="true"><span class="logo-mark">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span></span><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details><a class="profile-link" id="account-link" href="profile.html" aria-label="Profile">${icon("profile")}<span>Profile</span></a></div></div>`;
   header.classList.add("q-shell");
   const desktopNav=document.querySelector("#desktop-nav");
   const mobileNav=document.querySelector("#mobile-nav");
   if(mobileNav){mobileNav.hidden=true;mobileNav.replaceChildren();}
-  const navIcon={quiz:"quiz",home:"home",activity:"activity",jobs:"clock",teach:"teach",ai:"sparkles",admin:"admin"};
+  const navIcon={quiz:"quiz",home:"home",activity:"activity",teach:"teach",ai:"sparkles",admin:"admin"};
   const navLink=([key,url,label])=>`<a href="${url}" aria-label="${e(label)}">${icon(navIcon[key])}<span>${e(label)}</span></a>`;
   desktopNav.innerHTML='<div class="q-nav-primary">'+navLink(["home","index.html","Home"])+navLink(links[0])+
     '<button class="q-nav-toggle" type="button" aria-label="More navigation" aria-expanded="false" aria-controls="q-nav-extra">'+icon("chevronRight")+'</button></div><div class="q-nav-extra" id="q-nav-extra" hidden></div>';
@@ -121,13 +120,15 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   hamburger.type="button";hamburger.className="q-mobile-toggle";hamburger.setAttribute("aria-label","More navigation");hamburger.setAttribute("aria-expanded","false");hamburger.setAttribute("aria-controls","q-nav-extra");hamburger.innerHTML=icon("menu");
   header.querySelector(".header-inner").prepend(hamburger);
   const extraPanel=desktopNav.querySelector(".q-nav-extra"),toggle=desktopNav.querySelector(".q-nav-toggle");
+  const menuKey="mathquiz.nav.expanded";
   const expand=value=>{
+    try { sessionStorage.setItem(menuKey,String(value)); } catch {}
     extraPanel.hidden=!value;header.classList.toggle("q-expanded",value);
     for(const b of [toggle,hamburger])b.setAttribute("aria-expanded",String(value));
     toggle.innerHTML=icon(value?"chevronLeft":"chevronRight");
   };
   toggle.onclick=hamburger.onclick=()=>expand(extraPanel.hidden);
-  extraPanel.addEventListener("click",event=>{if(event.target.closest("a"))expand(false);});
+  try { if(sessionStorage.getItem(menuKey)==="true")expand(true); } catch {}
   let menuSignature=null;
   let assistantModule=null;
   const draw = (s) => {
@@ -142,8 +143,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       .filter(([key]) => key !== "teach" || s.capabilities.teach)
       .filter(([key]) => key !== "admin" || s.capabilities.admin)
       .filter(([key]) => key !== "ai" || s.capabilities.teach || s.capabilities.admin)
-      .filter(([key]) => key !== "activity" || !!s.user)
-      .filter(([key]) => key !== "jobs" || s.capabilities.teach || s.capabilities.admin);
+      .filter(([key]) => key !== "activity" || !!s.user);
     const active = (url) => {
       const sectionByPage = {
         home: "index.html",
@@ -163,10 +163,6 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
         profile: "profile.html",
         login: "login.html",
       };
-      if(page==="activity"){
-        if(url==="activity.html#jobs")return location.hash==="#jobs";
-        if(url==="activity.html")return location.hash!=="#jobs";
-      }
       return url === sectionByPage[page];
     };
     const settled=s.authResolved&&(!s.user||s.roleResolved);
@@ -216,12 +212,11 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     }
   });
   document.addEventListener("keydown",event=>{
-    if(event.key==="Escape"&&!extraPanel.hidden){expand(false);(hamburger.offsetWidth?hamburger:toggle).focus();}
+    if(event.key==="Escape"&&!event.defaultPrevented&&!extraPanel.hidden&&header.contains(event.target)&&!event.target.closest("#theme-menu[open]")){expand(false);(hamburger.offsetWidth?hamburger:toggle).focus();}
   });
   watchSession(draw);
   document.addEventListener("route-changed", () => {
     draw(getSession());
-    popLogo();
   });
 }
 export function applyAppearance(preferences = {}) {
@@ -235,15 +230,4 @@ export function applyAppearance(preferences = {}) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.setProperty("--text-scale", String(textScale));
   updateThemeSwitcher(theme);
-}
-
-let popTimer;
-function popLogo() {
-  const card = document.querySelector(".logo-flip-card");
-  if (!card) return;
-  clearTimeout(popTimer);
-  card.classList.remove("is-flipped");
-  void card.offsetWidth;
-  card.classList.add("is-flipped");
-  popTimer = setTimeout(() => card.classList.remove("is-flipped"), 520);
 }

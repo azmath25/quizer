@@ -17,6 +17,11 @@ try{
   questions[0].statement+=" \\includegraphics{diagram}";
   questions[1].statement+=String.raw` $f(x)=\lvert x\rvert\leqslant\lVert x\rVert$`;
   questions[2].statement+=String.raw` $\overrightarrow{AB}\perpendicular CD,\ \lcm(2,3)\geqslant\omicron$`;
+  questions[10].statement+=String.raw` \[
+    \begin{array}{|c|c|}\hline x & f(x) \\ \hline
+    1 & 11 \\ \cline{1-2} 2 & 22 \\ \hline\end{array}\]`;
+  questions[11].statement+=String.raw` \begin{tabular}{|l|r|}\hline
+    Input & Output \\ \hline $3$ & $33$ \\ \hline\end{tabular}`;
   questions[0].bindings.diagram="image-1.png";
   const images={"image-1.png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="};
   const doc=makeQuizPdfSource({title,questions,images});
@@ -25,6 +30,8 @@ try{
   run("xelatex","-no-shell-escape","-halt-on-error","-interaction=nonstopmode","quiz.tex");
   const text=run("pdftotext","-layout","quiz.pdf","-");
   assert.ok(text.includes(title));
+  assert.match(text,/1\s+11\s+2\s+22/);
+  assert.match(text,/Input\s+Output[\s\S]{0,145}\b3\s+33\b/);
   assert.ok(text.split("\f").filter(page=>page.trim()).length>1);
   assert.ok(!text.includes("�"));
   assert.doesNotMatch(readFileSync(join(cwd,"quiz.log"),"utf8"),/Missing character:/);

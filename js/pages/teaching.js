@@ -29,7 +29,7 @@ export async function mount(root) {
       "Teaching",
       "Manage your quizzes, participants and marking.",
       linkButton("Problem bank", "problems.html", "secondary", "book") +
-        linkButton("Create quiz", "upload.html", "primary", "plus") + linkButton("Jobs", "activity.html#jobs", "secondary") + (canUseMimoTeacherChat()?linkButton("AI Studio · document extraction", "ai.html?mode=job", "secondary"):""),
+        linkButton("Create quiz", "upload.html", "primary", "plus") + (canUseMimoTeacherChat()?linkButton("AI Studio · document extraction", "ai.html?mode=job", "secondary"):""),
     ) +
     `<div class="toolbar" id="filters"></div><div data-message></div><div id="teaching-list"></div>`;
   const list = root.querySelector("#teaching-list"),

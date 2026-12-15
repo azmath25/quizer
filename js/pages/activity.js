@@ -23,7 +23,7 @@ export async function mount(root) {
         : "attempts";
   root.innerHTML =
     `<div class="tabs workspace-subnav" role="tablist" aria-label="Activity"><button role="tab" data-tab="attempts">Attempts</button><button role="tab" data-tab="requests">Access requests</button><button role="tab" data-tab="updates">Updates</button>${canTeach?'<button role="tab" data-tab="jobs">Jobs</button>':""}</div>` +
-    pageHead("My activity", "Your attempts, access requests and updates.") +
+    pageHead("My activity", canTeach ? "Track attempts, access requests, updates and background jobs." : "Your attempts, access requests and updates.") +
     `<div data-message></div><div class="panel" id="activity-list"></div>`;
   const list = root.querySelector("#activity-list");
   const page = pagination(list, load);

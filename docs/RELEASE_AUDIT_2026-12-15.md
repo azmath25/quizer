@@ -16,14 +16,21 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 - [x] Linked Work sənədləri, batch işlərini və quiz importlarını saxlayır. Ayrı problem yaratma və ümumi söhbət siyahıya düşmür. Aktiv link dəyişəndə əvvəlki işlər saxlanır. Xülasə 100 chat işi, 50 tək sənəd, 20 batch, 20 import və 30 quiz ilə məhdudlaşır. Əvvəllər əlaqəsi yazılmamış işlər avtomatik bərpa edilmir. İlk 100-lük sorğu bütün tarixçənin ən son 100 işi olacağına təminat vermir.
 - [x] Planşet menyusu genişlənəndə ayrıca sətirdə açılır. Kiçik ekranlarda görünüş və hesab düymələri böyüdülüb. Natamam LaTeX sonrakı abzası udmur.
 
+## 16 dekabr 2026 · PDF, menyu və üzən köməkçi
+
+- #7, #12–19, #87. Ümumi iş siyahısı **My activity → Jobs** bölməsindədir. **AI Studio → AI runs** model sorğularını və sənəd emalını göstərir. Əvvəlki keçidlər işləyir. Baş menyunun açıq və ya bağlı olması həmin tabda saxlanılır. Başlıqda əvvəlki Σ və √MathQuiz loqosu bərpa edilib.
+- #41–42. 11-ci sual üçün bildirilən `\hline` xətası nümunə ilə təkrarlandı. 35 suallıq XeLaTeX sınağında 11-ci sualın `array` və 12-ci sualın `tabular` cədvəllərindəki qiymətlər PDF-dən geri oxundu. Cədvəldən kənar əmrlərin rədd edilməsi də yoxlandı. Dəyişiklik `mimoQuizPdf` funksiyasına daxildir. Təkcə Hosting yenilənərsə əvvəlki HTTP 400 cavabı qalacaq.
+- #56. Üzən köməkçi aktiv sorğunun gedişini göstərir. Stop əməliyyatı mövcud sorğunun identifikatoru ilə işləyir. Pəncərəni bağlamaq sorğunu ləğv etmir. Sonrakı mesaj və fayl əvvəlki cavab üzündən silinmir. Bu sınaqda Firebase cavabları lokal olaraq əvəz edilib.
+- Canlı qəbul zamanı orijinal quizin 11-ci sualını, PDF cədvəlini və müəllim hesabı ilə AI runs keçidini yoxlayın. Bu dəyişikliklər üçün deploy edilməyib.
+
 ## Son lokal yoxlamalar
 
 - AI Studio lokal serverlə 320, 390 və 1280 px-də keçdi. İş statusu, 1/30 nəticəsi və natamam importdan imtina yoxlanıb.
-- 758 tətbiq testi, 166 Functions testi, 10 Firestore emulator sınağı və 19 route üzrə statik build keçdi.
+- 758 tətbiq testi, 167 Functions testi və 19 route üzrə statik yoxlama keçdi. Əvvəlki mərhələdə 10 Firestore emulator sınağı keçmişdi.
 - Lokal PostgreSQL-də 9 oxu yaddaş növbəsi yaratmadı. 3 qısa AI növbəsindən sonra xülasə gözlədi, 6 növbədən sonra ilk 4-ü seçildi. Sonrakı uzun mesaj ikinci hissəni aktivləşdirdi.
 - 30 yerlik sınaqda 24 təsdiqlənmiş sualdan sonra yalnız 25–30 seçildi. Dörd sorğudan sonra iş bir dəqiqəlik limitə görə gözlədi. Emulatorun saatı irəli çəkildikdə arxa plan işçisi 5-ci hissəni götürdü. Mimo və söhbət yaddaşının cavabları imitasiya edildi. Riyazi dəqiqlik ayrıca yoxlanmalıdır.
 - Hissəli generasiya standart olaraq sönülüdür. Aktivləşdirmə üçün həm hub, həm də planlı işçi eyni QUIZER_MIMO_NEXT və QUIZER_MIMO_QUIZ_BATCH parametrlərini tələb edir. Hər ikisi true olmalıdır. Canlı konfiqurasiya dəyişdirilməyib. Aktivləşdirmədən qabaq 30 günlük müddəti və xidmətlərin icazələrini təsdiqləyin.
-- Yeni hissəli iş bitəndən 30 gün sonra önizləməyə giriş bağlanır. Arxivləmə müddəti uzatmır. Jobs → Delete preview sualları, hissə qeydlərini və ümumi vəziyyəti silir. Saxlanmış draft, quiz və ayrıca ödəniş uçotu qalır.
+- Yeni hissəli iş bitəndən 30 gün sonra önizləməyə giriş bağlanır. Arxivləmə müddəti uzatmır. AI runs → Delete preview sualları, hissə qeydlərini və ümumi vəziyyəti silir. Saxlanmış draft, quiz və ayrıca ödəniş uçotu qalır.
 - Söhbət silinəndə aktiv generasiya əvvəlcə dayandırılmalıdır. Silinmə sorğusu Neon və Firestore arasında yarımçıq qalarsa, planlı işçi təkrar yoxlayır. Firestore emulatoru realdır. Söhbət yaddaşı və Mimo bu sınaqlarda imitasiya edilib.
 - XeLaTeX sınağında 35 sual, Azərbaycan hərfləri, modul, norma, müqayisə işarələri və PNG bir neçə səhifədə yığıldı. Canlı HTTP 400 hələ təsdiqlənməyib.
 
@@ -47,10 +54,16 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 npm ci --no-audit --no-fund
 npm ci --prefix functions --no-audit --no-fund
 npm run prepare:backend
-npm run verify:static
-npm run build
 npm test
 (cd functions && node --test test/*.test.mjs)
+npm run verify:static
+# Staging testi dist/ qovluğunu dəyişir. Son build həmişə testlərdən sonra aparılır.
+npm run build
+# Lokal brauzer sınaqları üçün Playwright və Chromium tələb olunur.
+python3 tests/qa/navigation-assistant.py
+python3 tests/qa/unified-studio.py
+# PDF sınağı üçün XeLaTeX və Poppler tələb olunur.
+node tests/qa/compiled-quiz.mjs
 ```
 
 3. Cloud Shell-də mövcud tam buraxılış aktivdirsə `bash scripts/release/final-patch-cloudshell.sh --plan` işlədin. Bu addım planı yoxlayır. Hər iki backend-in tam buraxılışı ayrıca tələb edilərsə `bash scripts/release/next-cloudshell.sh --plan` istifadə olunur. Eyni buraxılış üçün hər iki apply yolunu işə salmayın. Bu sessiyada canlı plan icra olunmayıb.
@@ -106,7 +119,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 38 | Error recovery | Q | Müvəqqəti status xətalarından sonra eyni icra yoxlanır. Cavabı qeyri-müəyyən yaratma sorğusu təkrarlanmır. |
 | 39 | Partial refresh | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 40 | Toasts | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 41 | Functions quiz HTTP400 | A | Windows sətir sonlarının yaratdığı rədd cavabı düzəldildi. Canlı Functions və Equations quizlərində HTTP 400 səbəbi təsdiqlənməyib. |
+| 41 | Functions quiz HTTP400 | Q | Windows sətir sonları və 11-ci sualda cədvəl əmri üzrə rədd cavabı lokal düzəldilib. Orijinal Functions və Equations quizlərində canlı yoxlama qalır. |
 | 42 | PDF-compatible LaTeX/diagram | K | Modul, norma, müqayisə işarələri və vektorlar əlavə edildi. Məhdud TeX əmrləri və diaqram bağlamaları saxlanılır. |
 | 43 | Xətalı problem nömrəsi | K | Kompilyatorun sətir nömrəsi uyğun sual və varianta bağlanır. Xəritəyə düşməyən xətalar üçün ümumi bildiriş göstərilir. |
 | 44 | Image/TikZ transport | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
@@ -121,7 +134,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 53 | 18 AI workflows | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 54 | Chat find quiz və edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 55 | 60-question draft edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
-| 56 | Floating Assistant / AI Studio parity | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 56 | Floating Assistant / AI Studio parity | Q | Gedişat, dayandırma, fokus və mesajın saxlanması lokal brauzerdə yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 57 | Image/PDF attachments | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 58 | LaTeX QC prompts | K | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 59 | Duplicate AI request protection | K | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
@@ -152,7 +165,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 84 | Quiz retrieval + hybrid Auto | Q | Router v2 yayımlanmışdı. Yeni lokal marşrutların real hesablarla qəbulu qalır. |
 | 85 | Document Input + Results + page selection | K | Seçilmiş səhifələr, sahiblik və heş testləri keçib. Canlı retry və original preview qalır |
 | 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |
-| 87 | Bütün logo/icon/button redesign | Q | Qismən vizual düzəlişlər edilib. Tam ikon və marka auditi qalır |
+| 87 | Bütün logo/icon/button redesign | Q | Əvvəlki Σ loqosu və favicon bərpa olunub. Tam ikon və marka auditi qalır |
 | 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |
 | 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
 | 90 | Request Understanding / Task Planner | Q | Salamlaşma, PDF müzakirəsi, sadə generasiya və konkret redaktələr lokal seçilir. Mürəkkəb niyyətlər Router-ə ötürülür. Ümumi planın təkrar istifadəsi qalır. |

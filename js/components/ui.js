@@ -4,6 +4,9 @@ import { escapeHTML as e } from "../common.js";
 import { errorMessage } from "../firebase-client.js";
 export { e };
 const paths = {
+  snip: "M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M8 8l12 12 M8 16 20 4",
+  crop: "M3 6h3V3 M18 3v3h3 M21 18h-3v3 M6 21v-3H3 M9 9h6v6H9z",
+  attach: "M20 12l-8 8a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8",
   menu: "M4 6h16 M4 12h16 M4 18h16",
   more: "M5 12h.1 M12 12h.1 M19 12h.1",
   chevronRight: "m9 6 6 6-6 6",

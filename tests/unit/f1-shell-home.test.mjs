@@ -182,7 +182,7 @@ test("F1 teacher/admin nav keeps each route only once with no duplicated bottom 
   for(const admin of [false,true])for(const compact of [false,true]){
     const session={...teacher,authResolved:true,capabilities:{teach:true,admin}};
     const n=shellNav(session,{compact});
-    assert.deepEqual(n.routes,["index.html","quizzes.html","activity.html","activity.html#jobs","teaching.html","ai.html",...(admin?["admin.html"]:[])]);
+    assert.deepEqual(n.routes,["index.html","quizzes.html","activity.html","teaching.html","ai.html",...(admin?["admin.html"]:[])]);
     assert.equal(n.account.href,"profile.html");
     assert.equal(n.mobile.hidden,true);
   }

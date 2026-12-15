@@ -84,7 +84,7 @@
           <button class="icon-btn mobile-only" type="button" data-act="sidebar" aria-label="Open saved conversations"><svg class="ico" aria-hidden="true"><use href="#ic-bars"/></svg></button>
           <button id="ai-tab-chat" class="studio-mode active" role="tab" type="button" aria-selected="true"><svg class="ico sm" aria-hidden="true"><use href="#ic-chat"/></svg> Chat</button>
           <button id="ai-tab-jobs" class="studio-mode" role="tab" type="button" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Documents <span id="ai-active-job-badge" hidden></span></button>
-          <button id="ai-tab-history" class="studio-mode" type="button" role="tab" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> Jobs</button>
+          <button id="ai-tab-history" class="studio-mode" type="button" role="tab" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> AI runs</button>
           <button id="ai-related-toggle" class="studio-mode ai-related-toggle" type="button" aria-controls="ai-related-panel" aria-expanded="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Linked work</button>
           <span id="ai-route-name" hidden>New chat</span>
         </div>
@@ -175,7 +175,7 @@
         <button class="icon-btn" data-act="inspector" type="button" aria-label="Close workbench"><svg class="ico" aria-hidden="true"><use href="#ic-x"/></svg></button>
       </div>
       <div class="axiom-workbench-tabs" role="tablist" aria-label="Workbench views">
-        <button id="ai-workbench-jobs" role="tab" aria-selected="true" class="active" type="button"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> Jobs</button>
+        <button id="ai-workbench-jobs" role="tab" aria-selected="true" class="active" type="button"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> AI runs</button>
         <button id="ai-workbench-extract" role="tab" aria-selected="false" type="button"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Extract</button>
       </div>
       <div class="inspector-actions">
@@ -211,7 +211,7 @@
 <dialog id="ai-command-dialog" aria-labelledby="ai-command-heading" class="axiom-command-dialog">
   <div class="axiom-command-content">
     <div class="axiom-command-head"><label id="ai-command-heading" for="ai-command-query"><svg class="ico" aria-hidden="true"><use href="#ic-search"/></svg> Search tools and commands</label><button class="icon-btn" type="button" data-act="close-dialog" aria-label="Close commands"><svg class="ico" aria-hidden="true"><use href="#ic-x"/></svg></button></div>
-    <input id="ai-command-query" type="search" placeholder="Chat, solve, PDF, saved jobs, snip..." autocomplete="off" aria-label="Find a studio command">
+    <input id="ai-command-query" type="search" placeholder="Chat, solve, PDF, AI runs, snip..." autocomplete="off" aria-label="Find a studio command">
     <div id="ai-command-results" class="axiom-command-results" role="listbox" aria-label="Available commands"></div>
     <div class="axiom-command-help">Choose an action · Esc closes · No hidden model requests</div>
   </div>
