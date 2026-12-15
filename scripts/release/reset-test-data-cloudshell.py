@@ -5,6 +5,8 @@ No credentials printed, no deployment, no Cloud Storage or Auth deletion.
 """
 import argparse
 import collections
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
 from datetime import datetime, timezone
 import json
 import subprocess
@@ -14,6 +16,7 @@ import urllib.request
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--apply", action="store_true")
+parser.add_argument("--workers", type=int, default=12, choices=range(1,17), metavar="1-16")
 parser.add_argument("--cancel-stale-job", metavar="JOB_ID", help="Cancel only this abandoned test job before resetting history")
 args = parser.parse_args()
 PROJECT = "sat-quiz-fd317"
@@ -28,8 +31,19 @@ def call(path="", body=None, query=None):
     url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
     req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=90) as response:
-        return json.load(response)
+    attempts = 1 if path == ":commit" else 3
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:500]
+            if exc.code not in (429, 500, 502, 503, 504) or attempt + 1 == attempts:
+                raise RuntimeError(f"Firestore {exc.code} at {path}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt + 1 == attempts:
+                raise RuntimeError(f"Firestore request failed at {path}: {exc}") from exc
+        time.sleep(2 ** attempt)
 
 def relative(doc):
     return doc["name"][len(ROOT)+1:]
@@ -62,11 +76,36 @@ def child_collections(path):
         if not cursor:
             return out
 
-def descendants(doc):
-    for coll in child_collections(relative(doc)):
-        for child in list_docs(relative(doc) + "/" + coll):
-            yield from descendants(child)
-    yield doc
+def direct_children(doc):
+    path = relative(doc)
+    return [child for coll in child_collections(path)
+            for child in list_docs(path + "/" + coll)]
+
+def walk_trees(roots, label):
+    # Bounded parallel, breadth-first discovery. Missing parent placeholders
+    # must still be visited because Firestore can retain subcollections.
+    seen = set()
+    pending = list(roots)
+    total = 0
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        while pending:
+            level = []
+            for doc in pending:
+                if doc["name"] not in seen:
+                    seen.add(doc["name"])
+                    level.append(doc)
+            pending = []
+            if not level:
+                break
+            futures = {pool.submit(direct_children, doc): doc for doc in level}
+            for future in as_completed(futures):
+                doc = futures[future]
+                pending.extend(future.result())
+                total += 1
+                if total == 1 or total % 25 == 0:
+                    print(f"SCAN {label}: {total} documents, {len(pending)} discovered children", flush=True)
+                yield doc
+    print(f"SCAN {label} DONE: {total} documents", flush=True)
 
 def real(doc):
     return bool(doc.get("updateTime"))
@@ -76,7 +115,11 @@ keep = [q for q in quizzes if field(q, "lifecycle") == "active" and field(q, "pu
 if len(keep) != 2:
     raise SystemExit(f"STOP: expected exactly two live published quizzes, found {len(keep)}")
 keep_ids = {relative(q).split("/")[-1] for q in keep}
+EXPECTED = {"cloud-17c1fa52eebb3b0a14aa3b19aba3", "cloud-4f11a92d88ad120b0df2ee33d421"}
+if keep_ids != EXPECTED:
+    raise SystemExit("STOP: published quiz IDs differ from the two explicitly protected quizzes")
 pins = set()
+protected_roots = []
 def scan_pins(value):
     if isinstance(value, dict):
         for k, v in value.items():
@@ -93,11 +136,12 @@ for q in keep:
     rev = call("/" + path + "/revisions/" + field(q, "publishedRevisionId"))
     if field(rev, "state") != "ready" or field(q, "publishingJobId"):
         raise SystemExit("STOP: publication not settled: " + path)
-    print("KEEP:", field(q, "title"), path)
+    print("KEEP:", field(q, "title"), path, flush=True)
     for collection in ("draftItems", "revisions"):
-        for row in list_docs(path + "/" + collection):
-            for doc in descendants(row):
-                scan_pins(doc.get("fields", {}))
+        protected_roots.extend(list_docs(path + "/" + collection))
+for doc in walk_trees(protected_roots, "protected quiz sources"):
+    scan_pins(doc.get("fields", {}))
+print("PROTECTED_PROBLEM_IDS:", json.dumps(sorted(pins)), flush=True)
 
 jobs = list_docs("jobs")
 active = [j for j in jobs if field(j, "status") in ("queued", "running")]
@@ -144,13 +188,13 @@ if active:
         raise SystemExit("STOP: new active job detected")
 
 delete = {}
+roots = []
 def add_tree(doc):
-    for row in descendants(doc):
-        if real(row):
-            delete[row["name"]] = row["updateTime"]
+    roots.append(doc)
 def add_collection(path):
-    for row in list_docs(path):
-        add_tree(row)
+    rows = list_docs(path)
+    roots.extend(rows)
+    print(f"ROOTS {path}: {len(rows)}", flush=True)
 
 for q in quizzes:
     if relative(q).split("/")[-1] not in keep_ids:
@@ -178,8 +222,14 @@ users = [u for u in list_docs("users") if real(u)]
 for u in users:
     add_collection(relative(u) + "/notifications")
 
+print(f"Discovering history and unwanted quiz data ({len(roots)} root documents)…", flush=True)
+for row in walk_trees(roots, "cleanup"):
+    if real(row):
+        delete[row["name"]] = row["updateTime"]
+# Delete descendants before parents. A failed batch can be rerun safely.
+delete = dict(sorted(delete.items(), key=lambda item: (-item[0].count("/"), item[0])))
 counts = collections.Counter(name[len(ROOT)+1:].split("/")[0] for name in delete)
-print("USER_PROFILE_COUNT:", len(users))
+print("USER_PROFILE_COUNT:", len(users), flush=True)
 print("DELETE_COUNTS:", json.dumps(dict(counts), sort_keys=True))
 print("PROTECTED_PROBLEM_IDS:", json.dumps(sorted(pins)))
 if not args.apply:
@@ -188,6 +238,12 @@ if not args.apply:
 
 # Every existing document is conditional on its observed update time.
 # If a user edits a record concurrently, stop rather than deleting the change.
+# Recheck the protected publication set and the ordinary job queue before writing.
+latest = [q for q in list_docs("quizzes") if field(q, "lifecycle") == "active" and field(q, "publishedRevisionId")]
+if {relative(q).split("/")[-1]: q.get("updateTime") for q in latest} != {relative(q).split("/")[-1]: q.get("updateTime") for q in keep}:
+    raise SystemExit("STOP: protected quiz changed during planning")
+if any(field(j, "status") in ("queued", "running") for j in list_docs("jobs")):
+    raise SystemExit("STOP: new active job detected")
 items = list(delete.items())
 for start in range(0, len(items), 250):
     writes = [{"delete": name, "currentDocument": {"updateTime": updated}}
