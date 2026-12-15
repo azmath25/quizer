@@ -1,4 +1,4 @@
-import {applyPlan} from "./draft-plan.js";
+import {applyPlan,checkDiagramReferences} from "./draft-plan.js";
 import {privateDiagramCopy} from "../components/preview-images.js";
 
 const normalize=s=>s.trim().toLowerCase().normalize("NFC");
@@ -31,11 +31,14 @@ export async function editFromChat(plan,linked,file,{api,upload,choose,approve,c
     return applyPlan(target,await propose(quizId,plan.numbers),{api,current,approve});
   }
   const {draft,items}=await api("getQuizDraft",{quizId});
+  if(plan.action==="image"&&target.version!=null&&target.version!==draft.version)
+    throw Error("Draft changed. Reopen the conversation and select the diagram again.");
   const title=draft.title||target.title;
   const save={quizId,expectedDraftVersion:draft.version};
   if(!current())return;
   if(plan.action==="link")return {id:quizId,title,notice:"Linked draft"};
   if(plan.action==="rename"){
+    if(title===plan.newTitle)return;
     if(!approve(title+" → "+plan.newTitle))return;
     const saved=await api("saveQuizDraft",{...save,patch:{title:plan.newTitle}});
     return {id:quizId,title:plan.newTitle,notice:"Draft renamed",undo:{quizId,expectedDraftVersion:saved?.draftVersion,patch:{title}}};
@@ -52,6 +55,8 @@ export async function editFromChat(plan,linked,file,{api,upload,choose,approve,c
   if(plan.action==="replace"){
     if(!plan.before||old.split(plan.before).length!==2)throw Error("Quote a unique part of the question exactly.");
     c.statementLatex=old.replace(plan.before,()=>plan.after);
+    if(c.statementLatex===old)return;
+    checkDiagramReferences(old,c.statementLatex);
     if(!approve(label+"\n\n"+old+"\n\n→ "+c.statementLatex+"\n\nAnswers and points stay unchanged."))return;
   }else{
     if(!file||!["image/png","image/jpeg"].includes(file.type)||file.size>4194304)throw Error("Attach a PNG or JPEG up to 4 MB.");

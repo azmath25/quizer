@@ -139,3 +139,16 @@ test("hybrid save enforces draft version and rejects duplicate order",async()=>{
     .handle(auth,z),/Draft order must contain/);
   assert.equal(y.db.writes,0);
 });
+test("60 draft pins are checked in two Neon reads and saved as one version",async()=>{
+  const {db,root}=fixture(),sizes=[];
+  root.neonReader.getProblemBatchForTeacher=async({pins})=>{
+    sizes.push(pins.length);
+    return Promise.all(pins.map(p=>root.neonReader.getProblemForTeacher(p)));
+  };
+  const input={...request(),upsertItems:Array.from({length:60},(_,i)=>({...item,clientKey:"client_"+i,problemId:"new_"+i}))};
+  const out=await createProd1DraftMutationGateway(root).handle(auth,input);
+  assert.deepEqual(sizes,[50,10]);
+  assert.equal(out.draftVersion,5);
+  assert.equal(db.documents["quizzes/quiz_1/drafts/current"].itemOrder.length,60);
+  assert.equal(db.transactions,1);
+});

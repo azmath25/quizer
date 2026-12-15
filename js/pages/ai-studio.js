@@ -1,3 +1,5 @@
+import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
+import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact} from "../../shared/quiz-artifact.js";
@@ -46,7 +48,7 @@ const icon=(name,small=false)=>{
 const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",proof:"math.proof_review",quiz:"quiz.generate",designer:"problem.generate",review:"quiz.audit",latex:"latex.check",source:"document.discuss",image:"image.understand"};
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
-let linkedDraft=null,autoAvailable=false;
+let linkedDraft=null,autoAvailable=false,directImage=false;
 const MODES={
   auto:{name:"Auto",icon:"chat",desc:"Let AI choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
   diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
@@ -252,6 +254,7 @@ function status(text,error=false){
 function safeError(err){
   const reason=String(err?.details?.reason||"");
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
+  if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
   if(reason==="DRAFT_TOO_LONG")return "Include the question numbers and request fewer questions at once.";
   if(reason.startsWith("MIMO_")||reason==="RATE_LIMITED")
     return mimoChatErrorMessage(err);
@@ -308,6 +311,44 @@ function setDocumentView(view){
   if(view==="library")scheduleLibraryRefresh();
   inspectorVisible=false;applyStudioLayout();
 }
+// Refresh only the recent page. Older pages are loaded on demand, per account.
+const jobPages=new Map();
+async function pageJobs(kind,fetchPage,older=false){
+  const epoch=getSession().epoch,previous=jobPages.get(kind);
+  if(older&&!previous?.before)return previous;
+  const result=await fetchPage(older?previous.before:null);
+  if(epoch!==getSession().epoch)throw Error("Account changed.");
+  const page=result.jobs||[],key=j=>j.jobId||j.requestId;
+  const keep=previous?.expanded||older;
+  const list=older?[...previous.jobs,...page]:[...page,...(keep?previous.jobs:[])];
+  const seen=new Set(),merged=list.filter(j=>!seen.has(key(j))&&seen.add(key(j)));
+  const state={jobs:merged,expanded:keep,before:keep&&!older?previous.before:result.before};
+  jobPages.set(kind,state);
+  return state;
+}
+const jobLists={
+  chat:before=>teacherChatHistory("chat.jobs",before?{before}:{}),
+  single:before=>listMimoExtractions(before),batch:before=>listMimoBatches(before)
+};
+function olderButton(historyView){
+  const button=node("button",historyView?"Load older jobs":"Load older documents","mini-btn");
+  button.type="button";
+  button.onclick=async()=>{
+    const epoch=documentEpoch;
+    button.disabled=true;
+    try{
+      for(const [kind,fetchPage] of Object.entries(jobLists)){
+        if(!historyView&&kind==="chat")continue;
+        if(epoch!==documentEpoch)return;
+        if(jobPages.get(kind)?.before)await pageJobs(kind,fetchPage,true);
+      }
+      if(epoch!==documentEpoch)return;
+      if(historyView)await showHistory(true);else await loadJobs();
+    }catch(e){if(epoch===documentEpoch)status(safeError(e),true);}
+    finally{button.disabled=false;}
+  };
+  return button;
+}
 let historyFilter="all",historyTimer=null,historyQuery="";
 const jobPhase=job=>job.requestId?
   (["starting","running","queued"].includes(job.status)?"active":job.status==="completed"?"ready":job.status==="cancelled"?"cancelled":"attention"):
@@ -325,7 +366,7 @@ async function showHistory(quiet=false){
   const epoch=documentEpoch,target=$("ai-job-history");
   if(!quiet)target.replaceChildren(node("p","Loading jobs…","ai-muted"));
   target.setAttribute("aria-busy","true");
-  const [chats,docs]=await Promise.allSettled([teacherChatHistory("chat.jobs"),loadJobs()]);
+  const [chats,docs]=await Promise.allSettled([pageJobs("chat",jobLists.chat),loadJobs()]);
   if(epoch!==documentEpoch||target.hidden)return;
   const partial=chats.status==="rejected"||docs.status==="rejected"||jobListError;
   const rows=[...(chats.value?.jobs||[]),...jobs.filter(j=>!j.removed)]
@@ -380,7 +421,9 @@ async function showHistory(quiet=false){
   const caret=focused?document.activeElement.selectionStart:0;
   target.replaceChildren(controls,filters);
   if(partial&&rows.length){summary.textContent="Some jobs could not load. Refresh to retry.";target.append(summary);}
-  target.append(results);paint();target.setAttribute("aria-busy","false");
+  target.append(results);
+  if([...jobPages.values()].some(p=>p.before))target.append(olderButton(true));
+  paint();target.setAttribute("aria-busy","false");
   if(focused){query.focus({preventScroll:true});query.setSelectionRange(caret,caret);}
   if(!partial&&rows.some(j=>jobPhase(j)==="active"))historyTimer=setTimeout(()=>{
     if(!document.hidden&&epoch===documentEpoch)void showHistory(true);
@@ -517,7 +560,24 @@ function drawMessages({preserveScroll=false}={}){
     meta.append(node("strong",role==="assistant"?"Mimo assistant":"You"));
     if(m.createdAt||m.at)meta.append(node("time",humanTime(m.createdAt||m.at)));
     const body=node("div","","msg-body");
-    if(role==="assistant")renderChatMarkdown(body,m.content||"");
+    const drawing=role==="assistant"&&m.capability==="image.understand"&&parseDiagram(m.content);
+    if(drawing){
+      const attach=file=>{
+        const photo=$("ai-chat-photo"),input=$("ai-prompt");
+        if(busyChat||revisionOf||quizSelection.size||photo.files.length||input.value.trim()){
+          status("Finish the current message before attaching a diagram.",true);return;
+        }
+        const number=window.prompt("Question number in the linked draft (1–100)");
+        if(number===null)return;
+        if(!/^(100|[1-9]\d?)$/.test(number)){status("Choose a question from 1 to 100.",true);return;}
+        const files=new DataTransfer();files.items.add(file);photo.files=files.files;
+        selectedImage=null;studioMode="auto";studioHead();
+        photo.dispatchEvent(new Event("change"));
+        input.value="Add this image to question "+number+" in the linked draft.";
+        input.focus();
+      };
+      body.append(chatDiagram(drawing,linkedDraft&&autoAvailable&&!currentThreadMeta?.archived?attach:null));
+    }else if(role==="assistant")renderChatMarkdown(body,m.content||"");
     else body.textContent=m.content||"";
     const actions=node("div","","msg-actions");
     const copy=node("button","","ai-copy-msg");
@@ -546,7 +606,7 @@ function drawMessages({preserveScroll=false}={}){
         if($("ai-prompt").value.trim()&&!confirm("Replace the current draft?"))return;
         quizSelection.clear();updateQuizSelection();
         revisionOf=source.requestId;studioMode=modeFor(source.capability);
-        selectedImage=source.imageJobId?{jobId:source.imageJobId,assetId:source.imageAssetId}:null;
+        selectedImage=(source.imageJobId||source.imageAssetId)?{jobId:source.imageJobId,assetId:source.imageAssetId}:null;
         $("ai-chat-photo").value="";$("ai-prompt").value=source.content;studioHead();
         const cancel=node("button","Cancel edit","mini-btn");cancel.type="button";
         cancel.onclick=()=>{revisionOf=null;selectedImage=null;$("ai-prompt").value="";$("pending").replaceChildren();};
@@ -608,7 +668,7 @@ function drawMessages({preserveScroll=false}={}){
         if(epoch===getSession().epoch&&img.isConnected&&urls.attached)img.src=urls.attached;
       }).catch(()=>{img.alt="Attached image unavailable for this account";});
     }
-    if(role==="assistant")void typesetChatMarkdown(body,typeset);
+    if(role==="assistant"&&!drawing)void typesetChatMarkdown(body,typeset);
   }
   // One temporary, accessible reply indicator; not part of persisted messages.
   updateQuizSelection();
@@ -645,7 +705,8 @@ async function loadThreads({append=false}={}){
     const search=$("ai-chat-search").value.trim().slice(0,120);
     const result=await teacherChatHistory("chat.list",chatManagement?{limit:100,archived:archivedOnly,search,...(append&&threads.length?{before:threads.at(-1).id}:{})}:{limit:100});
     if(epoch!==threadListEpoch)return false;
-    available=new Set(result?.capabilities||[]);autoAvailable=result?.autoRoute===true;
+    const previouslyAutomatic=autoAvailable;
+    available=new Set(result?.capabilities||[]);autoAvailable=result?.autoRoute===true;directImage=result?.directImage===true;
     $("ai-choose-mode").hidden=!available.size;
     for(const button of $("types").querySelectorAll("[data-mode]")){
       button.disabled=button.dataset.mode==="auto"?!autoAvailable:button.dataset.mode!=="document"&&!available.has(capabilities[button.dataset.mode]);
@@ -657,6 +718,8 @@ async function loadThreads({append=false}={}){
     threads=append?[...new Map([...threads,...rows].map(t=>[t.id,t])).values()]:rows;
     if(threadId&&rows.some(t=>t.id===threadId))currentThreadMeta=rows.find(t=>t.id===threadId);
     drawThreads();if(managementChanged)drawJobs();
+    if(linkedDraft&&previouslyAutomatic!==autoAvailable&&messages.some(m=>m.capability==="image.understand"))
+      drawMessages({preserveScroll:true});
     return true;
   } catch(error) {
     if(epoch!==threadListEpoch)return false;
@@ -694,7 +757,7 @@ async function openThread(id){
   hasOlder=data?.hasMore===true;
   revisionOf=null;imageContext="";$("ai-chat-photo").value="";$("pending").replaceChildren();$("ai-prompt").value="";
   if(data.pendingDraft)status("This quiz import is still pending. Reopen the chat after the job finishes.");
-  if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"});
+  if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"},data.linked.issues);
   studioMode=data.linked?"auto":modeFor(messages.at(-1)?.capability);
   history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
   activeTab("chat");drawThreads();drawMessages();
@@ -765,8 +828,16 @@ async function sendText(message,context="",chosenMode=studioMode){
         if(sentView!==chatViewEpoch)return false;
       }
       if(answer.status!=="completed"){
-        if(sentView===chatViewEpoch){messages=snapshot;pendingReply=false;drawMessages();if(!input.value)input.value=message;}
-        status(answer.status==="cancelled"?"Generation stopped.":"Check Jobs for this request before sending again.",true);return false;
+        if(sentView===chatViewEpoch){
+          messages=snapshot;pendingReply=false;drawMessages();
+          if(!input.value&&["cancelled","failed"].includes(answer.status))input.value=message;
+          else if(["waiting_for_review","running","starting"].includes(answer.status)){
+            selectedImage=null;revisionOf=null;$("pending").replaceChildren();
+          }
+        }
+        status(answer.status==="cancelled"?"Generation stopped.":answer.status==="waiting_for_review"?
+          "Waiting for Mimo review. The same job will resume after approval. Check Jobs for the answer.":
+          "Check Jobs for this request before sending again.",true);return false;
       }
       if(!answer.reply){
         if(sentView===chatViewEpoch)await openThread(answer.threadId);
@@ -840,7 +911,8 @@ function showLinkedDraft(target,issues=[]){
   }
   bar.append(open,unlink);
   for(const issue of issues){
-    const button=node("button","Page "+issue.page+" · Q"+issue.position+" · add image","mini-btn");
+    const button=node("button",(issue.page?"Page "+issue.page+" · ":"")+"Q"+issue.position+
+      (issue.remaining>1?" · "+issue.remaining+" missing":"")+" · add image","mini-btn");
     button.type="button";button.title=issue.description;
     button.onclick=()=>{
       $("ai-prompt").value="Add this image to question "+issue.position+" in the linked draft.";
@@ -854,8 +926,9 @@ async function persistDraft(result,issues=[]){
   const view=chatViewEpoch;
   showLinkedDraft(result,issues);
   try{
-    const saved=await teacherChatHistory("draft.link",{threadId,quizId:result.id,requestId:crypto.randomUUID()});
+    const saved=await teacherChatHistory("draft.link",{threadId,quizId:result.id,requestId:crypto.randomUUID(),...(result.jobId?{jobId:result.jobId}:{})});
     if(view!==chatViewEpoch)return;
+    if(saved.linked&&linkedDraft===result)showLinkedDraft({...result,...saved.linked},saved.linked.issues);
     if(!threadId){threadId=saved.threadId;history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));void loadThreads();}
   }catch{if(view===chatViewEpoch)status("Linked for this session only. Check the saved draft before retrying.",true);}
 }
@@ -865,7 +938,7 @@ async function autoTurn(message,file){
   if(!message){status("Describe the task or name a quiz.",true);return;}
   busyChat=true;$("ai-send").disabled=true;status("Choosing a workflow…");
   try{
-    const imageTarget=file&&linkedDraft&&message.match(/^Add this image to question ([1-9]\d?) in the linked draft\.$/);
+    const imageTarget=file&&linkedDraft&&message.match(/^Add this image to question (100|[1-9]\d?) in the linked draft\.$/);
     const direct=message.match(/^\/(solve|hint|quiz|latex|proof|review|chat)\s+([\s\S]+)$/);
     if(direct){
       const mode=direct[1]==="solve"?"solver":direct[1];
@@ -888,7 +961,9 @@ async function autoTurn(message,file){
     }
     if(file&&plan.action!=="image")throw Error("Describe which question should receive the attached image.");
     const result=await editFromChat(plan,linkedDraft,file,{api,current,upload:uploadAsset,
-      propose:(quizId,numbers)=>teacherChatHistory("draft.plan",{quizId,numbers,message,requestId:crypto.randomUUID()}),
+      propose:(quizId,numbers)=>collectProposal(
+        {quizId,numbers,message,requestId:crypto.randomUUID()},
+        {current,request:args=>teacherChatHistory("draft.plan",args),approve:text=>window.confirm(text),progress:status}),
       choose:rows=>{
         const index=Number(window.prompt("Choose the draft number:\n"+rows.map((q,i)=>(i+1)+". "+q.title+" · "+q.id).join("\n")));
         return rows[index-1];
@@ -924,7 +999,9 @@ async function sendAttachment(file,prompt,mode){
     if(pageText===null)return;
     const pageNumber=Number(pageText);
     if(!Number.isInteger(pageNumber)||pageNumber<1||pageNumber>100){status("Choose a page from 1 to 100.",true);return;}
-    if(!confirm("Send this attachment to Mimo and ask the assistant about the extracted mathematics?"))return;
+    const visual=!pdf&&directImage&&["chat","image"].includes(mode);
+    if(!confirm(visual?"Send the image directly to Mimo for visual analysis?":
+      "Send this attachment to Mimo and ask the assistant about the extracted mathematics?"))return;
     pendingImageQuestion=prompt||"Explain the mathematics in this source page.";
     const attachmentPrompt=pendingImageQuestion,attachmentView=chatViewEpoch,attachmentEpoch=getSession().epoch;
     const sameChat=()=>attachmentView===chatViewEpoch&&attachmentEpoch===getSession().epoch&&!app.classList.contains("documents-mode");
@@ -932,6 +1009,14 @@ async function sendAttachment(file,prompt,mode){
     try {
       status("Submitting the selected source privately…");
       const imageAssetId=pdf?null:await uploadAsset(file,()=>{},"image");
+      if(visual){
+        if(!sameChat())return;
+        selectedImage={jobId:null,assetId:imageAssetId};
+        pendingImageQuestion="";busyChat=false;
+        $("ai-chat-photo").value="";$("pending").replaceChildren();
+        await sendText(attachmentPrompt,"","image");
+        return;
+      }
       const result=await submitMimoExtraction(file,pageNumber,{
         target:"chat",imageAssetId,
       });
@@ -960,7 +1045,10 @@ async function sendAttachment(file,prompt,mode){
   }
 
 async function manageDocument(entry,patch){
-  try{await teacherChatHistory("job.update",{kind:entry.kind,jobId:entry.jobId,...patch});await loadJobs();status("Document library updated.");}
+  try{await teacherChatHistory("job.update",{kind:entry.kind,jobId:entry.jobId,...patch});
+    const previous=jobPages.get(entry.kind)?.jobs.find(item=>item.jobId===entry.jobId);
+    if(previous)Object.assign(previous,patch,patch.title?{displayName:patch.title}:{});
+    await loadJobs();status("Document library updated.");}
   catch(e){status(safeError(e),true);}
 }
 function documentMenu(entry){
@@ -1005,6 +1093,7 @@ function drawJobs(){
       b.onclick=()=>void selectJob(job.jobId,job);const row=node("div","","document-list-row");row.append(b);if(chatManagement)row.append(documentMenu(job));target.append(row);
     }
     if(!visible.length){const empty=node("div","","ai-library-empty");empty.append(node("p",search?"No matching documents.":jobListError?"Documents could not be loaded.":jobsLoading?"Loading documents…":jobsLoaded?"No documents yet.":"Loading documents…","ai-muted"));if(!search&&jobsLoaded&&!jobListError){const create=node("button","Create quiz","ai-primary");create.type="button";create.onclick=openNewExtraction;empty.append(create);}else if(jobListError){const refresh=node("button","Refresh","ai-secondary");refresh.onclick=()=>void loadJobs().catch(e=>status(safeError(e),true));empty.append(refresh);}target.append(empty);}
+    if(jobPages.get("single")?.before||jobPages.get("batch")?.before)target.append(olderButton(false));
   }
 }
 function scheduleLibraryRefresh(){
@@ -1014,7 +1103,7 @@ function scheduleLibraryRefresh(){
 async function loadJobs(){
   if(jobsLoading)return jobsLoading;
   jobsLoading=(async()=>{
-    const [single,batches]=await Promise.allSettled([listMimoExtractions(),listMimoBatches()]);
+    const [single,batches]=await Promise.allSettled([pageJobs("single",jobLists.single),pageJobs("batch",jobLists.batch)]);
     if(single.status==="rejected"&&batches.status==="rejected"){jobListError=true;drawJobs();throw batches.reason;}
     const previous=jobs.slice();
     const next=(result,kind)=>result.status==="fulfilled"&&Array.isArray(result.value?.jobs)?result.value.jobs.map(x=>({...x,kind})):previous.filter(x=>x.kind===kind);
@@ -1432,7 +1521,7 @@ function renderSimpleQuizJob(id,job,stale){
       const chat=node("button","Edit in chat","ai-secondary");chat.type="button";
       chat.onclick=()=>{
         studioMode="auto";newThread();
-        void persistDraft({id:job.quizId,title:job.fileName,notice:"Linked draft"},issues);
+        void persistDraft({id:job.quizId,title:job.fileName,jobId:job.jobId,notice:"Linked draft"},issues);
         status(issues.map(x=>"Page "+x.page+" · Q"+x.position+" needs a diagram. "+x.description).join(" "));
       };
       actions.append(chat);
@@ -2105,7 +2194,7 @@ async function boot(){
       // A role refresh should not remove the workspace. Only sign-out clears
       // the user-specific view. Server-side callables reject students.
       if(value.authResolved&&value.user?.uid!==owner){
-        messages=[];threads=[];jobs=[];
+        messages=[];threads=[];jobs=[];jobPages.clear();
         for(const url of transientUrls)URL.revokeObjectURL(url);
         transientUrls=[];
         if(value.user)location.reload();else location.replace(loginURL());

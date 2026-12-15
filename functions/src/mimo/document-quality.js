@@ -16,11 +16,15 @@ export function compareCandidates(first,verified){
     if(clean(prev.statement_latex)!==clean(q.statement_latex))reasons.push("Check corrected question text and formulas against the source.");
     if(q.options.length!==new Set(options(q).map(x=>x[1])).size)reasons.push("Duplicate answer choices.");
     if(bad(q))reasons.push("Check LaTeX delimiters and commands.");
-    if(!reasons.length)return q;
+    const combined=[...new Set([...(prev.review_reasons||[]),...(q.review_reasons||[]),...reasons])];
+    const spans=[...new Map([...(prev.uncertain_spans||[]),...(q.uncertain_spans||[])]
+      .map(s=>[JSON.stringify([s.text,s.reason]),s])).values()];
+    if(!combined.length&&!spans.length&&!prev.review_required&&!q.review_required)return q;
+    if(!combined.length)combined.push("Unresolved source uncertainty. Compare this question with the original.");
     const base=(prev.has_figure&&!q.has_figure)||(bad(q)&&!bad(prev))?prev:q;
-    return {...base,review_required:true,review_reasons:[...new Set([...reasons,...prev.review_reasons,...q.review_reasons])].slice(0,20)};
+    return {...base,review_required:true,review_reasons:combined.slice(0,20),uncertain_spans:spans.slice(0,30)};
   });
-  return {...verified,questions,...(questions.some(q=>q.review_required)?{quality_status:"review_required"}:{})};
+  return {...verified,questions,...(first.quality_status==="review_required"||questions.some(q=>q.review_required)?{quality_status:"review_required"}:{})};
 }
 
 // Work on private copies only. Never infer a join from repeated numbers alone.

@@ -261,3 +261,11 @@ body[data-page="problems"] .flip-face {
   width: 100%;
 }
 body[data-page="problems"] .flip-container { display: block; }
+
+/* Keep the checkbox clear of the card label and fixed navigation at high text zoom. */
+@media (max-width: 600px) {
+  .problem-wrapper .prob-tabs { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .problem-wrapper .tab-meta { width: fit-content; flex-wrap: wrap; }
+  .problem-wrapper .tab-meta .meta-tag { white-space: normal; overflow-wrap: anywhere; }
+  .problem-wrapper .prob-select { scroll-margin-block: 100px 130px; }
+}

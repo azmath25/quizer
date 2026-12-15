@@ -310,10 +310,10 @@ define(
     assert(
       Array.isArray(upserts) &&
         Array.isArray(removes) &&
-        upserts.length <= 20 &&
-        removes.length <= 20,
+        upserts.length <= 60 &&
+        removes.length <= 60,
       "INVALID_FIELDS",
-      "Save at most 20 changed problems per request.",
+      "Save at most 60 changed problems per request.",
     );
     const order = [...draft.itemOrder],
       mapping = {},

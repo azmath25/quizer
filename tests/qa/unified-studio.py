@@ -27,6 +27,9 @@ if(x.action==="chat.route"&&x.message==="Find Algebra")return {action:"link",tit
 if(x.action==="chat.route")return {action:"workflow",capability:"math.hint"};
 if(x.action==="chat.list")return {managementVersion:1,autoRoute:true,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
 if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
+if(x.action==="chat.get"&&x.threadId.startsWith("2222"))return {thread:{id:x.threadId},linked:{id:"q1",title:"Algebra",version:4},messages:[
+ {role:"assistant",capability:"image.understand",content:JSON.stringify({schema:"quizer.diagram.v1",caption:"Radius OA",shapes:[["circle",400,250,150],["line",400,250,550,250],["label",380,260,"O"]]})}
+]};
 if(x.action==="chat.get")return {thread:{id:threadId},messages:[
  {role:"assistant",capability:"latex.check",content:"Saved\n\\frac{1}{2"},
  {role:"assistant",capability:"latex.check",content:"$x^2$"},
@@ -60,6 +63,18 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.on("pageerror",lambda e:errors.append(e))
   page.on("console",lambda m:print(m.type,m.text[:150]) if m.type=="error" and not m.text.startswith("Failed to load") else None)
   page.route("**/*",lambda r:r.fulfill(body=mock,content_type="application/javascript") if 'firebase-client.js' in r.request.url else r.continue_() if r.request.url.startswith(base) else r.abort())
+  page.goto(base+"ai.html?thread=22222222-1111-4111-8111-111111111111")
+  page.get_by_text("Radius OA",exact=True).wait_for()
+  assert page.evaluate("document.documentElement.scrollWidth")<=width
+  page.get_by_role("button",name="Use in draft").wait_for()
+  with page.expect_download(timeout=12000) as png:
+   page.get_by_role("button",name="Download PNG").click()
+  assert png.value.path().read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+  page.once("dialog",lambda dialog:dialog.accept("100"))
+  page.get_by_role("button",name="Use in draft").click()
+  page.wait_for_function("document.querySelector('#ai-chat-photo').files[0]?.type==='image/png'")
+  assert page.locator("#ai-prompt").input_value()=="Add this image to question 100 in the linked draft."
+  assert page.evaluate("!window.saves && !window.routeRequests && !window.lastPayload")
   page.goto(base+"ai.html")
   page.locator('#ai-choose-mode').wait_for()
   assert page.evaluate('document.documentElement.scrollWidth')<=width

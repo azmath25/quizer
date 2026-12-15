@@ -83,7 +83,7 @@ export function createTeacherChat({
     if (auth.token?.email_verified !== true) fail("EMAIL_UNVERIFIED");
     const policy=workflowPolicy(binding?.id||"chat.general",binding||MIMO_CHAT_CONFIG);
     const client = createMimoClient({
-      useTypedChat:binding?.execution==="background"?process.env.QUIZER_MIMO_TYPED_CHAT==="true":
+      useTypedChat:binding?.uploadImage?false:binding?.execution==="background"?process.env.QUIZER_MIMO_TYPED_CHAT==="true":
         process.env.QUIZER_MIMO_TYPED_INTERACTIVE==="true",
       ...MIMO_CHAT_CONFIG, ...policy,projectKey, fetchImpl, timeoutMs: 95000,
     });
@@ -91,7 +91,7 @@ export function createTeacherChat({
     const uid = authorize(auth, roleDoc.exists ? roleDoc.data() : null,binding);
 
     // Atomic daily and rolling-minute quota. No network I/O in the transaction.
-    const digest = createHash("sha256").update(body.input).digest("hex");
+    const digest = createHash("sha256").update(body.input+(binding?.imageIdentity||"")).digest("hex");
     const quotaRef = db.doc(LIMITS_COLLECTION + "/" + uid);
     const current = now();
     await db.runTransaction(async tx => {
@@ -115,7 +115,8 @@ export function createTeacherChat({
       });
     });
     try {
-      const result = await client.start({
+      const imageArtifactId=binding?.uploadImage?await binding.uploadImage():null;
+      const result = await client.start({imageArtifactId,
         uid, requestId: body.requestId, input: body.input, background: binding?.execution==="background",
       });
       if(binding?.execution==="background")return {runId:result.runId,policy,...(result.transport?{transport:result.transport}:{})};

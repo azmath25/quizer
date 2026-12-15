@@ -230,14 +230,14 @@ def viewport_check(browser, width, height, touch, attempt_id, scale=False):
                         full_page=False)
         if width == 1024 and not scale:
             page.goto(BASE + "/index.html", wait_until="domcontentloaded")
-            page.locator(".home-simple .home-results .section-head").wait_for(
+            page.locator(".home-rail .home-section .section-head").wait_for(
                 state="visible", timeout=40000)
-            left = rect(page.locator(".home-simple > .stack .home-section .section-head").first)
-            right = rect(page.locator(".home-simple .home-results > .section-head"))
+            left = rect(page.locator(".home-feed .home-section .section-head").first)
+            right = rect(page.locator(".home-rail .home-section > .section-head"))
             require(abs(left["top"] - right["top"]) <= 2,
                     "Dashboard section headings do not align: " +
                     str({"quizzes":left,"results":right}))
-            panel = rect(page.locator(".home-results-panel"))
+            panel = rect(page.locator(".home-rail .home-side-panel"))
             require(panel["top"] >= right["bottom"],
                     "Recent results panel starts above its section title")
             page.screenshot(path=str(OUTPUT / "1024px-home-alignment.png"),

@@ -51,7 +51,8 @@ test("typed job scope, budget, approved output and provenance are mandatory",asy
 });
 test("review, uncertain outcomes and cancellation never issue a new run",async()=>{
   const {client,calls}=fake({...base,status:"review"},{...base,status:"attention"},{...base,status:"cancelled"});
-  for(let i=0;i<2;i++)assert.equal((await client.getRun({runId:job})).status,"waiting_for_review");
+  assert.equal((await client.getRun({runId:job})).status,"waiting_for_review");
+  assert.equal((await client.getRun({runId:job})).status,"attention");
   assert.equal((await client.cancelRun({runId:job})).status,"cancelled");
   assert.deepEqual(calls.map(x=>x.method),["GET","GET","POST"]);
   assert.ok(calls[2].url.endsWith("/v2/jobs/"+job+"/cancel"));

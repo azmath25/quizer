@@ -36,7 +36,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       });
       return receipt((await doc.get()).data());
     }
-    if(row.status!=="running")return receipt(row);
+    if(!["running","waiting_for_review"].includes(row.status))return receipt(row);
     let run;
     try{
       run=await (stop?client(row).cancelRun({runId:row.runId}):client(row).getRun({runId:row.runId}));
@@ -49,8 +49,17 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     if(run.status==="completed"&&stop)return read(uid,requestId);
     const reply=run.output?.exports?.reply;
     const status=run.status==="completed"?(typeof reply==="string"&&reply.trim()&&reply.length<=14000?"completed":"attention"):
-      ["cancelled","failed"].includes(run.status)?run.status:run.status==="waiting_for_review"?"attention":"running";
-    if(status==="running")return receipt(row);
+      ["cancelled","failed","attention","waiting_for_review"].includes(run.status)?run.status:"running";
+    if(["running","waiting_for_review"].includes(status)){
+      if(row.status===status)return receipt(row);
+      // A late polling response must never reopen a settled or revoked job.
+      return db.runTransaction(async tx=>{
+        const live=(await tx.get(doc)).data();
+        if(live.status!==row.status||live.runId!==row.runId)return receipt(live);
+        tx.update(doc,{status,nextAt:now()+60000,...(status==="running"?{resumedAt:now()}:{reviewAt:now()})});
+        return receipt({...live,status});
+      });
+    }
     if(status==="completed")await store().saveTurn({...row,reply});
     await doc.update({status,nextAt:null,message:null,imageJobId:null,imageAssetId:null});
     return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
@@ -68,9 +77,11 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       }catch{ /* No new paid runs. Rotate transient failures behind other work. */ }
       await db.runTransaction(async tx=>{
         const current=(await tx.get(doc.ref)).data();
-        if(current?.status==="running"){
-          const expired=now()-current.createdAt>86400000;
-          tx.update(doc.ref,expired?{status:"attention",message:null,nextAt:null}:{nextAt:now()+60000});
+        if(["running","waiting_for_review"].includes(current?.status)){
+          const reviewing=current.status==="waiting_for_review";
+          const since=reviewing?current.reviewAt:current.resumedAt;
+          const expired=now()-(since??current.createdAt)>(reviewing?7:1)*86400000;
+          tx.update(doc.ref,expired?{status:"attention",message:null,nextAt:null}:{nextAt:now()+(reviewing?300000:60000)});
         }
       });
     }));

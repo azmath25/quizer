@@ -60,11 +60,11 @@ export function decodeRequest(data,fail){
       request.documentId=input.asset_id;
     }else if(input.type==="image"&&name==="diagram"){
       check(input,["name","type","asset_id","job_id"]);
-      if(!input.job_id)fail("INVALID_FIELDS");
+      if(!input.job_id&&!(binding.id==="image.understand"&&input.job_id==null&&input.asset_id))fail("INVALID_FIELDS");
       request.imageJobId=input.job_id;request.imageAssetId=input.asset_id??null;
     }else fail("INVALID_FIELDS");
   }
-  if(!request.message||binding.id==="image.understand"&&!request.imageJobId||
+  if(!request.message||binding.id==="image.understand"&&!request.imageJobId&&!request.imageAssetId||
     binding.id==="document.discuss"&&!request.documentId&&!request.imageJobId||
     data.revision_of!=null&&(!request.threadId||typeof data.revision_of!=="string"||!/^[\w-]{16,100}$/.test(data.revision_of)))fail("INVALID_FIELDS");
   request.context=parts.join("\n");

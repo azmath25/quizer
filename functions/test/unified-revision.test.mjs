@@ -148,3 +148,39 @@ test("selected quiz sources come from the owner thread in selection order and su
   await assert.rejects(hub({auth,data}),{code:"INVALID_FIELDS"});
   assert.equal(calls.length,2);
 });
+
+test("direct image chat binds only a verified private asset to the new image workflow",async t=>{
+  const old=process.env.QUIZER_MIMO_POLICIES;
+  t.after(()=>{if(old===undefined)delete process.env.QUIZER_MIMO_POLICIES;else process.env.QUIZER_MIMO_POLICIES=old;});
+  const {deps,docs,saved,calls}=setup();
+  const bytes=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=","base64");
+  const sha256=(await import("node:crypto")).createHash("sha256").update(bytes).digest("hex");
+  const asset={ownerId:uid,kind:"image",status:"ready",contentType:"image/png",generation:"12",sha256,
+    storagePath:"assets/"+uid+"/img/image.png",sizeBytes:bytes.length};
+  docs.set("assets/img",asset);
+  let uploads=0;
+  const handler=createAiHub({...deps,storage:()=>({file:(path,opts)=>{
+    assert.equal(path,asset.storagePath);assert.equal(opts.generation,"12");return {download:async()=>[bytes]};
+  }}),fetchImpl:async(url,opts)=>{
+    if(!url.endsWith("/integrations/artifacts"))return deps.fetchImpl(url,opts);
+    uploads++;
+    assert.deepEqual(Buffer.from(await opts.body.get("file").arrayBuffer()),bytes);
+    return Response.json({id:runId,checksum_sha256:sha256});
+  }});
+  const data={...request,capability:"image.understand",inputs:[{name:"message",type:"text",value:"What is drawn?"},
+    {name:"diagram",type:"image",asset_id:"img",job_id:null}]};
+  delete process.env.QUIZER_MIMO_POLICIES;
+  await assert.rejects(handler({auth,data}),{code:"MIMO_NOT_CONFIGURED"});
+  process.env.QUIZER_MIMO_POLICIES=JSON.stringify({"image.direct":{workflowId:"qnext_image_direct",version:1}});
+  asset.ownerId="other";
+  await assert.rejects(handler({auth,data}),{code:"INVALID_IMAGE_ASSET"});
+  assert.equal(uploads,0);asset.ownerId=uid;
+  const result=await handler({auth,data});
+  assert.deepEqual(await handler({auth,data}),result);
+  assert.equal(uploads,1);assert.equal(calls.length,1);
+  assert.match(calls[0][0],/qnext_image_direct\/runs$/);
+  const input=JSON.parse(calls[0][1].body).input;
+  assert.equal(input.kind,"mimo_image_artifact");assert.equal(input.artifact_id,runId);assert.match(input.text,/What is drawn/);
+  await handler({auth,data:{action:"chat.status",requestId}});
+  assert.equal(saved[0].imageAssetId,"img");
+});

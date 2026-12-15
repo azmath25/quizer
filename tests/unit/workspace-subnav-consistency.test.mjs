@@ -23,13 +23,13 @@ test("Every public workspace submenu uses the shared anchored class",()=>{
     /class="tabs workspace-subnav mobile-editor-tabs" role="tablist" aria-label="Quiz editor"/);
 });
 
-test("All page-level submenus directly follow headings; admin instructions come after tabs",()=>{
+test("Primary menus precede variable-height headings and administration instructions",()=>{
   for(const [name,file,label] of pages){
     const src=read(file);
     const head=src.indexOf("pageHead(");
     const tabs=src.indexOf('class="tabs workspace-subnav"');
-    assert(head>=0&&tabs>head,name+" must follow its heading");
-    const gap=src.slice(head,tabs);
+    assert(tabs>=0&&head>tabs,name+" must precede its heading");
+    const gap=src.slice(tabs,head);
     assert(!gap.includes('class="admin-intro"'),
       "Administration intro must not shift the tab bar down");
   }

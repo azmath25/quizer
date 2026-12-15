@@ -1,3 +1,4 @@
+import {historyPage} from "./job-history.js";
 /**
  * Teacher-only PDF/image -> published Mimo workflow bridge.
  * The Firebase callable receives bounded file bytes and keeps the Mimo key server-side.
@@ -284,16 +285,12 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
   async function list({auth,data}) {
     const uid=await authorizeExtractionRole(db,auth);
     if (data && (typeof data!=="object" || Array.isArray(data) ||
-        Object.keys(data).some(key=>key!=="limit"))) fail("INVALID_FIELDS");
+        Object.keys(data).some(key=>key!=="limit"&&key!=="before"))) fail("INVALID_FIELDS");
     const limit=data?.limit ?? 25;
     if(!Number.isInteger(limit)||limit<1||limit>50)fail("INVALID_FIELDS");
-    // Order before limiting so recent documents stay visible after the 50th upload.
-    const docs=await db.collection("mimoExtractionJobs")
-      .where("uid","==",uid).orderBy("createdAt","desc").limit(50).get();
-    const rows=docs.docs.map(item=>({id:item.id,...item.data()}))
-      .sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")))
-      .slice(0,limit);
-    return {jobs:rows.map(item=>({
+    const {docs,before}=await historyPage(db,"mimoExtractionJobs",uid,data?.before,limit,fail);
+    const rows=docs.map(item=>({id:item.id,...item.data()}));
+    return {...(before?{before}:{}),jobs:rows.map(item=>({
       jobId:item.id,state:item.state,fileName:item.fileName,displayName:item.displayName||null,archived:item.archived===true,removed:item.removed===true,
       pageNumber:item.pageNumber,createdAt:item.createdAt,
       target:item.target??"quiz",costLimitUsd:item.costLimitUsd??0.15,budgetAuthority:"mimo",

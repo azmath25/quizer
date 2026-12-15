@@ -32,9 +32,9 @@ export function createProd1DraftMutationGateway({
       /^[A-Za-z0-9_-]{16,100}$/.test(r.requestId),
       "INVALID_FIELDS","Invalid draft mutation envelope.");
     const upserts=r.upsertItems??[], removes=r.removeItemIds??[];
-    assert(Array.isArray(upserts)&&upserts.length<=20&&
-      Array.isArray(removes)&&removes.length<=20,
-      "INVALID_FIELDS","Save at most 20 modified slots.");
+    assert(Array.isArray(upserts)&&upserts.length<=60&&
+      Array.isArray(removes)&&removes.length<=60,
+      "INVALID_FIELDS","Save at most 60 modified slots.");
     // Metadata-only and unchanged saves retain the existing efficient
     // Firebase path. Avoid any SQL call or TeX/source read.
     if(upserts.length===0)
@@ -72,10 +72,13 @@ export function createProd1DraftMutationGateway({
       assetIds(resolved.content,resolved.grading).forEach(a=>assets.add(a));
     };
     if(unique.length&&typeof neonReader.getProblemBatchForTeacher==="function"){
-      const loaded=await neonReader.getProblemBatchForTeacher({actor,pins:unique.map(({problemId,revisionId})=>({problemId,revisionId}))});
-      assert(Array.isArray(loaded)&&loaded.length===unique.length,
-        "RESOURCE_UNAVAILABLE","Pinned revisions unavailable.");
-      loaded.forEach((entry,i)=>check(unique[i],entry));
+      for(let offset=0;offset<unique.length;offset+=50){
+        const group=unique.slice(offset,offset+50);
+        const loaded=await neonReader.getProblemBatchForTeacher({actor,pins:group.map(({problemId,revisionId})=>({problemId,revisionId}))});
+        assert(Array.isArray(loaded)&&loaded.length===group.length,
+          "RESOURCE_UNAVAILABLE","Pinned revisions unavailable.");
+        loaded.forEach((entry,i)=>check(group[i],entry));
+      }
     }else{
       for(let i=0;i<unique.length;i+=3){
         const group=unique.slice(i,i+3);

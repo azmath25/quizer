@@ -88,7 +88,7 @@ export async function submitMimoBatch(file,{
     }),requestId};
   }catch(error){error.requestId=requestId;throw error;}
 }
-export const listMimoBatches=()=>invoke("mimoBatchList",{limit:30},30000);
+export const listMimoBatches=(before)=>invoke("mimoBatchList",{limit:30,...(before?{before}:{})},30000);
 export const readMimoBatch=jobId=>invoke("mimoBatchStatus",{jobId},30000);
 /** Checks existing run IDs only: never re-uploads or starts a paid workflow. */
 export const reconcileMimoBatch=jobId=>invoke("mimoBatchReconcile",{jobId},60000);
@@ -144,7 +144,7 @@ export const readMimoBatchPrepared=jobId=>
 
 export const readMimoExtraction=jobId=>invoke("mimoExtractStatus",{jobId});
 export const retryMimoExtraction=(jobId,expectedRunId)=>invoke("mimoExtractRetry",{jobId,expectedRunId},120000);
-export const listMimoExtractions=()=>invoke("mimoExtractList",{limit:30},30000);
+export const listMimoExtractions=(before)=>invoke("mimoExtractList",{limit:30,...(before?{before}:{})},30000);
 export const readMimoPng=(jobId,runId=null)=>runId
   ?cachedPng(["single",jobId,runId],()=>invoke("mimoExtractImage",{jobId},30000))
   :invoke("mimoExtractImage",{jobId},30000);

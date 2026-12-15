@@ -738,3 +738,19 @@ body[data-page="quiz-editor"] #main{max-width:1440px}
 .editor-preview .preview-question{scroll-margin:80px 0 96px}
 .editor-preview #editor-preview[aria-busy=true]{opacity:.68}
 @media(max-width:540px){.editor-preview .section-head,.editor-preview .section-head .actions{display:flex;flex-wrap:wrap;gap:8px}.editor-preview .section-head h2{margin:0}}
+
+/* Only the list scrolls. A long selection must never scroll its own toggle out of view. */
+@media (max-width: 899px) {
+  body[data-page="problems"] .bank-layout:has(.selection-panel:not([hidden])) > .selection-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: visible;
+  }
+  body[data-page="problems"] .selection-panel .sel-head { flex: none; }
+  body[data-page="problems"] .selection-panel #selection-details:not([hidden]) {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  body[data-page="problems"] #toggle-selection { scroll-margin-block: 120px; }
+}

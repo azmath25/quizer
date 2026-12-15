@@ -17,6 +17,8 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
   if(quiz?.ownerId!==auth.uid||draft.itemOrder.length>100)fail("ROLE_REQUIRED");
   const selected=numbers.length?[...new Set(numbers)]:draft.itemOrder.map((_,i)=>i+1);
   if(selected.some(n=>!Number.isInteger(n)||n<1||n>draft.itemOrder.length))fail("INVALID_FIELDS");
+  if(selected.length>60)fail("DRAFT_SELECTION_LIMIT");
+  if(data.version!==undefined&&draft.version!==data.version)fail("DRAFT_CHANGED");
   const ids=selected.map(n=>draft.itemOrder[n-1]),rows=[...(questions||[])];
   if(!questions)for(let i=0;i<ids.length;i+=20)rows.push(...(await read("getQuizDraftItems",{itemIds:ids.slice(i,i+20)})).items);
   const source=ids.map((id,i)=>{
@@ -26,20 +28,67 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
     return {number:selected[i],statement:row.content.statementLatex,choices:row.content.options?.length?row.content.options:undefined,
       answer:row.grading.correctOptionId??row.grading.acceptedAnswers,solution:row.grading.explanationLatex||undefined,points:row.points};
   });
-  const context=JSON.stringify({title:draft.title,settings:draft.settings,count:draft.itemOrder.length,questions:source,request:message});
-  if(context.length>9000||Buffer.byteLength(JSON.stringify(context))>9200)fail("DRAFT_TOO_LONG");
-  const result=await send({auth,data:{requestId:"plan_"+requestId,message:prompt,context}},
+  // Partition by the actual escaped transport size as well as operation count.
+  // A single callable makes at most one paid request, pinned to the inspected version.
+  const contextFor=questions=>JSON.stringify({title:draft.title,settings:draft.settings,
+    count:draft.itemOrder.length,questions,request:message});
+  const fits=questions=>{
+    const encoded=contextFor(questions);
+    return questions.length<=20&&encoded.length<=9000&&Buffer.byteLength(JSON.stringify(encoded))<=9200;
+  };
+  const parts=[];
+  let group=[];
+  for(const q of source){
+    if(!fits([...group,q])){
+      if(!group.length||!fits([q]))fail("DRAFT_TOO_LONG");
+      parts.push(group);group=[];
+    }
+    group.push(q);
+  }
+  if(!fits(group))fail("DRAFT_TOO_LONG");
+  parts.push(group);
+  const part=data.part??0;
+  if(!Number.isInteger(part)||part<0||part>=parts.length)fail("INVALID_FIELDS");
+  const meta={version:draft.version,parts:parts.length};
+  if(parts.length>1&&data.version===undefined)return meta;
+  const batch=parts[part],allowed=new Set(batch.map(q=>q.number));
+  const scope=parts.length===1?"":`\nBatch ${part+1} of ${parts.length}. Apply the request only to the supplied original numbers. Never infer other questions. Omit unaffected questions. Use [] when no local changes apply. Only batch 1 may propose global settings. Do not add, move or remove across batches.`;
+  const result=await send({auth,data:{requestId:"plan_"+hash(JSON.stringify([requestId,quizId,draft.version,part])),message:prompt+scope,context:contextFor(batch)}},
     {...MIMO_CHAT_CONFIG,id:"draft.plan",execution:"interactive"});
   let ops;
   try{ops=JSON.parse(result.reply);}catch{fail("MIMO_INVALID_RESPONSE");}
-  if(!Array.isArray(ops)||ops.length<1||ops.length>20||
+  if(!Array.isArray(ops)||ops.length>20||
       ops.some(o=>!o||!["edit","move","remove","settings","add"].includes(o.op)||
-        (["edit","move","remove"].includes(o.op)&&!selected.includes(o.number))))fail("MIMO_INVALID_RESPONSE");
-  return {ops,version:draft.version};
+        (parts.length>1&&o.op!=="edit"&&!(part===0&&o.op==="settings"))||
+        (["edit","move","remove"].includes(o.op)&&!allowed.has(o.number))))fail("MIMO_INVALID_RESPONSE");
+  return {...meta,ops};
 }
 
 export function linkDoc(db,uid,id){
   return db.doc("mimoDraftLinks/"+hash(JSON.stringify([uid,id])));
+}
+// Derive reminders from the current private revision, never from an old question index.
+export async function draftLinkSnapshot({auth,uid,dispatch,fail},quizId,prior=[]){
+  const {data:{quiz,draft,questions}}=await dispatch(auth,{apiVersion:2,action:"getQuizDraft",quizId,includeContent:true});
+  if(quiz.ownerId!==uid||quiz.lifecycle!=="active")fail("ROLE_REQUIRED");
+  const byItem=new Map(prior.map(issue=>[issue.itemId,issue]));
+  const issues=[];
+  const rows=questions||[];
+  // Large snapshots contain only metadata. Re-read content in bounded groups.
+  if(!questions)for(let i=0;i<draft.itemOrder.length;i+=20){
+    const {data}=await dispatch(auth,{apiVersion:2,action:"getQuizDraftItems",quizId,itemIds:draft.itemOrder.slice(i,i+20)});
+    if(data.draftVersion!=null&&data.draftVersion!==draft.version)fail("DRAFT_CHANGED");
+    rows.push(...data.items);
+  }
+  for(const row of rows){
+    const position=draft.itemOrder.indexOf(row.itemId)+1;
+    const remaining=row.content?.statementLatex?.split("[Diagram required]").length-1;
+    if(!position||!remaining)continue;
+    const saved=byItem.get(row.itemId);
+    issues.push({itemId:row.itemId,position,remaining,...(saved?.page?{page:saved.page}:{}),
+      description:saved?.description||"Missing diagram. Attach a picture to this question."});
+  }
+  return {id:quizId,title:draft.title,version:draft.version,issues};
 }
 export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
   let id=data.threadId;
@@ -54,15 +103,23 @@ export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
   }
   if(quizId===null&&id){await linkDoc(db,uid,id).delete();return {threadId:id};}
   if(typeof quizId!=="string"||!/^[-\w]{1,128}$/.test(quizId))fail("INVALID_FIELDS");
-  const {data:{quiz,draft}}=await dispatch(auth,{apiVersion:2,action:"getQuizDraft",quizId});
-  if(quiz.ownerId!==uid||quiz.lifecycle!=="active")fail("ROLE_REQUIRED");
+  const previous=id?(await linkDoc(db,uid,id).get()).data():null;
+  const linked=await draftLinkSnapshot({auth,uid,dispatch,fail},quizId,previous?.id===quizId?previous.issues:[]);
+  if(data.jobId!==undefined){
+    if(typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId))fail("INVALID_FIELDS");
+    const job=(await db.doc("mimoBatchJobs/"+data.jobId).get()).data();
+    if(job?.uid!==uid||job.quizId!==quizId||job.removed)fail("JOB_NOT_FOUND");
+    if(linked.version===1)for(const issue of linked.issues){
+      const original=job.missingFigures?.find(x=>x.position===issue.position);
+      if(original){issue.page=original.page;issue.description=String(original.description||issue.description).slice(0,240);}
+    }
+  }
   if(!id){
     if(typeof data.requestId!=="string"||!/^[-\w]{16,90}$/.test(data.requestId))fail("INVALID_FIELDS");
-    const turn=await store.saveTurn({uid,requestId:data.requestId,message:"Edit "+draft.title,
-      reply:"Linked private draft · "+draft.title,capability:"chat.general"});
+    const turn=await store.saveTurn({uid,requestId:data.requestId,message:"Edit "+linked.title,
+      reply:"Linked private draft · "+linked.title+linked.issues.map(i=>"\nQ"+i.position+" needs an image.").join(""),capability:"chat.general"});
     id=turn.threadId;
   }
-  const linked={id:quizId,title:draft.title};
   await linkDoc(db,uid,id).set(linked);
   return {threadId:id,linked};
 }

@@ -33,7 +33,7 @@ export function typedChat(cfg,request,invalid){
        job.workflow_id!==flow||job.workflow_version!==1||job.max_runs!==1||
        job.per_run_microusd!==Math.floor(cfg.costLimitUsd*1e6)||
        !["queued","running","review","attention","completed","cancelled"].includes(job.status))invalid();
-    return {runId:job.job_id,status:["review","attention"].includes(job.status)?"waiting_for_review":job.status,
+    return {runId:job.job_id,status:job.status==="review"?"waiting_for_review":job.status,
       output:null,version:cfg.version,transport:"typed-v2"};
   }
   const url=id=>"/v2/jobs/"+id;

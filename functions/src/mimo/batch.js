@@ -1,3 +1,4 @@
+import {historyPage} from "./job-history.js";
 /**
  * Durable whole-document Mimo orchestration.
  * Parent jobs are owner-scoped Firestore records; each page is a separately
@@ -232,15 +233,12 @@ export function createBatchService({
   }
   async function list({auth,data}){
     const uid=await authorizeExtractionRole(db,auth);
-    if(data&&(!isObj(data)||Object.keys(data).some(k=>k!=="limit")))
+    if(data&&(!isObj(data)||Object.keys(data).some(k=>k!=="limit"&&k!=="before")))
       fail("INVALID_FIELDS");
     const limit=data?.limit??20;
     if(!Number.isInteger(limit)||limit<1||limit>30)fail("INVALID_FIELDS");
-    const found=await db.collection("mimoBatchJobs")
-      .where("uid","==",uid).orderBy("createdAt","desc").limit(30).get();
-    return {jobs:found.docs.map(x=>summarize(x.data()))
-      .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
-      .slice(0,limit).map(({pages,...rest})=>rest)};
+    const {docs,before}=await historyPage(db,"mimoBatchJobs",uid,data?.before,limit,fail);
+    return {...(before?{before}:{}),jobs:docs.map(x=>summarize(x.data())).map(({pages,...rest})=>rest)};
   }
   async function status({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>k!=="jobId"))fail("INVALID_FIELDS");

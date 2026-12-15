@@ -1,4 +1,6 @@
-import {draftPlan,linkDoc,saveLink} from "./draft-agent.js";
+import {historyPage} from "./job-history.js";
+import {directImagePolicy,directImageBinding} from "./direct-image.js";
+import {draftPlan,linkDoc,saveLink,draftLinkSnapshot} from "./draft-agent.js";
 import {routeTurn} from "./route-turn.js";
 import {available,decodeRequest} from "./capabilities.js";
 import {chatJobs} from "./chat-jobs.js";
@@ -52,7 +54,7 @@ async function authorize(db,auth) {
 }
 
 export function createAiHub({
-  db,dispatch,projectKey,databaseUrl="",memoryStore=null,fetchImpl,now,
+  db,dispatch,projectKey,storage,databaseUrl="",memoryStore=null,fetchImpl,now,
   createChat=createTeacherChat,
 }={}) {
   if (!db?.doc || typeof db.runTransaction !== "function")
@@ -67,7 +69,7 @@ export function createAiHub({
     // Do not require Neon availability for that deployed-compatible path.
     if (data && typeof data === "object" && data.action === undefined)
       return sendMimo({auth,data});
-    object(data,["action","quizId","importJobId","numbers","message","context","history","requestId",
+    object(data,["action","quizId","importJobId","part","version","numbers","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before",
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
@@ -88,12 +90,12 @@ export function createAiHub({
       });
     }
     if(data.action==="draft.link"){
-      object(data,["action","quizId","importJobId","threadId","requestId"]);
+      object(data,["action","quizId","importJobId","threadId","requestId","jobId"]);
       if(data.threadId!=null)uuid(data.threadId);
       return saveLink({db,uid,data,store:store(),auth,dispatch,fail});
     }
     if(data.action==="draft.plan"){
-      object(data,["action","quizId","numbers","message","requestId"]);
+      object(data,["action","quizId","numbers","message","requestId","version","part"]);
       return draftPlan({auth,data,dispatch,send:sendMimo,fail});
     }
     if(data.action==="chat.route"){
@@ -101,9 +103,9 @@ export function createAiHub({
       return routeTurn(auth,data,sendMimo,fail);
     }
     if(data.action==="chat.jobs"){
-      object(data,["action"]);
-      const docs=await db.collection("mimoChatJobs").where("uid","==",uid).orderBy("createdAt","desc").limit(30).get();
-      return {jobs:docs.docs.map(snapshot=>{
+      object(data,["action","before"]);
+      const {docs,before}=await historyPage(db,"mimoChatJobs",uid,data.before,30,fail);
+      return {...(before?{before}:{}),jobs:docs.map(snapshot=>{
         const {requestId,threadId,status,createdAt,capability,policy}=snapshot.data();
         return {requestId,threadId,status,createdAt,capability,...(policy?{maxUsd:policy.costLimitUsd}:{})};
       })};
@@ -115,7 +117,7 @@ export function createAiHub({
     }
     if (data.action === "chat.list") {
       object(data,["action","limit","archived","before","search"]);
-      return {managementVersion:1,autoRoute:true,capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
+      return {managementVersion:1,autoRoute:true,...(storage&&directImagePolicy()?{directImage:true}:{}),capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
     }
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);
@@ -128,9 +130,22 @@ export function createAiHub({
         if(job.status!=="succeeded"||!job.result?.quizId)return {...result,pendingDraft:true};
         const quiz=(await db.doc("quizzes/"+job.result.quizId).get()).data();
         if(quiz?.ownerId!==uid||quiz.lifecycle!=="active")return result;
-        return {...result,linked:{id:job.result.quizId,title:quiz.title||job.input.name}};
+        linked.id=job.result.quizId;
       }
-      return linked?.id?{...result,linked}:result;
+      if(!linked?.id)return result;
+      try{
+        if(linked.version!==undefined){
+          const [quiz,draft]=await Promise.all(["","/drafts/current"].map(async suffix=>
+            (await db.doc("quizzes/"+linked.id+suffix).get()).data()));
+          if(quiz&&quiz.ownerId===uid&&quiz.lifecycle==="active"&&draft?.version===linked.version)
+            return {...result,linked};
+        }
+        const fresh=await draftLinkSnapshot({auth,uid,dispatch,fail},linked.id,linked.issues);
+        return {...result,linked:fresh};
+      }catch{
+        // A removed or inaccessible draft must not lock the conversation.
+        return {...result,draftUnavailable:true};
+      }
     }
     if (data.action === "chat.update") {
       object(data,["action","threadId","title","archived","pinned"]);
@@ -198,12 +213,14 @@ export function createAiHub({
     if(imageAssetId!==null&&
       (typeof imageAssetId!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(imageAssetId)))
       fail("INVALID_FIELDS");
-    if(imageAssetId&&!imageJobId)fail("INVALID_FIELDS");
+    let vision=null;
+    if(imageAssetId&&!imageJobId&&typed?.binding.id!=="image.understand")fail("INVALID_IMAGE_ASSET");
     if(imageAssetId){
       const img=await db.doc("assets/"+imageAssetId).get();
       if(!img.exists||img.data()?.ownerId!==uid||
         img.data()?.kind!=="image"||img.data()?.status!=="ready")
         fail("INVALID_IMAGE_ASSET");
+      if(!imageJobId)vision=directImageBinding({uid,assetId:imageAssetId,asset:img.data(),storage,projectKey,fetchImpl,fail});
     }
     if(imageJobId){
       // The text-only chat model is given a bounded summary of a real,
@@ -256,7 +273,7 @@ export function createAiHub({
     }
 
     if(typed){
-      const {binding,revisionOf}=typed;
+      const {revisionOf}=typed,binding=vision||typed.binding;
       if(quizSources){
         // Resolve references against this owner's thread. Selection excludes
         // unrelated history and summary, including answers from other turns.
@@ -270,7 +287,7 @@ export function createAiHub({
         if(context.length>9000||Buffer.byteLength(JSON.stringify({message,authorized_context:context,recent_history:[]}))>11000)
           fail("INVALID_FIELDS");
       }else if(binding.instruction)context=(binding.instruction+"\n"+context).slice(0,4000);
-      return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:binding.id,revisionOf,...(quizSources?{quizSources}:{})},
+      return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:typed.binding.id,revisionOf,...(quizSources?{quizSources}:{})},
         ()=>sendMimo({auth,data:{message,context,history,requestId}},binding),{context:data.context,documentId});
     }
     const answer=await sendMimo({auth,data:{message,context,history,requestId}});

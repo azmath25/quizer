@@ -109,7 +109,7 @@ export function createMimoClient({
 
   return Object.freeze({
     /** Use the SAME requestId on ambiguous retries, otherwise charges can duplicate. */
-    start({ uid, requestId, input, background = true }) {
+    start({ uid, requestId, input, background = true, imageArtifactId = null }) {
       if (typeof uid !== 'string' || !uid || uid.length > 128 ||
           typeof requestId !== 'string' || !REQUEST_ID.test(requestId) ||
           typeof input !== 'string' || !input.trim() ||
@@ -117,6 +117,8 @@ export function createMimoClient({
         throw new MimoTransportError('MIMO_INVALID_INPUT');
       }
       const digest = createHash('sha256').update(JSON.stringify([uid, requestId])).digest('hex');
+      if(imageArtifactId!==null&&(!RUN_ID.test(imageArtifactId)||typed||!background))
+        throw new MimoTransportError('MIMO_INVALID_INPUT');
       if(typed){
         if(!cfg.version||cfg.costLimitUsd<0.000001)throw new MimoTransportError('MIMO_NOT_CONFIGURED');
         const key="quizer-"+digest;
@@ -138,7 +140,7 @@ export function createMimoClient({
         })();
       }
       return request('POST', `/v1/workflows/${encodeURIComponent(cfg.workflowId)}/runs`, {
-        body: { input, version: cfg.version, background,
+        body: { input:imageArtifactId?{kind:"mimo_image_artifact",artifact_id:imageArtifactId,text:input}:input, version: cfg.version, background,
                 cost_limit_usd: cfg.costLimitUsd, cost_mode: 'hard' },
         idempotencyKey: `quizer-${digest}`,
       });
