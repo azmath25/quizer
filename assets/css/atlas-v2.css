@@ -463,3 +463,30 @@ body:has(#site-header.q-shell) #mobile-nav{display:none!important}
 @keyframes q-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.q-mini-spinner{animation:none}}
 @media(max-width:380px){#site-header.q-shell #desktop-nav a{padding:0 3px;gap:3px}#site-header.q-shell .header-inner{gap:4px;padding-inline:6px}.q-action-progress{font-size:.65rem}}
+
+/* Q87: single visual hierarchy for navigation, actions, and compact menus.
+   Keep existing theme colors and layouts; do not change answer-state styles. */
+:root{--q-control-radius:9px;--q-control-height:40px;--q-control-small:34px;--q-control-gap:7px}
+#site-header.q-shell .brand{gap:8px;align-items:center}
+#site-header.q-shell .brand-icon{width:36px;height:36px;border-radius:10px;box-shadow:none;display:grid;place-items:center}
+#site-header.q-shell .brand-icon svg{width:30px;height:30px}
+.q-brand-word{font-size:1.12rem;font-weight:800;letter-spacing:-.045em;white-space:nowrap}
+:where(.button,.icon-button,.q-action-trigger,.q-action-panel button,.q-nav-toggle,.q-mobile-toggle,.profile-link,.theme-trigger){font-family:inherit;transition:background .14s,border-color .14s,color .14s}
+body .button{min-height:var(--q-control-height);padding:8px 14px;border-radius:var(--q-control-radius);font-size:.84rem;font-weight:650;gap:var(--q-control-gap);box-shadow:none}
+body .button.primary{background:var(--brand);border:1px solid var(--brand);color:var(--on-brand);box-shadow:none}
+body .button.primary:hover{transform:none;background:var(--brand-hover);border-color:var(--brand-hover)}
+body .button.secondary{background:var(--surface);border:1px solid var(--border-strong);color:var(--text)}
+body .button.secondary:hover{background:var(--surface-alt);border-color:var(--brand);color:var(--text)}
+body .button.ghost{border:1px solid transparent;color:var(--brand)}
+body .button.danger{background:var(--surface);color:var(--danger);border:1px solid color-mix(in srgb,var(--danger) 38%,var(--border))}
+body .button.danger:hover{background:color-mix(in srgb,var(--danger) 10%,var(--surface))}
+body .button.small{min-height:var(--q-control-small);padding:6px 10px;font-size:.78rem}
+body .icon-button{width:var(--q-control-height);height:var(--q-control-height);border-radius:var(--q-control-radius)}
+body .icon-button:hover{background:var(--surface-alt);border-color:var(--brand)}
+body :is(.button,.icon-button,.q-action-trigger):disabled{opacity:.48;cursor:not-allowed;transform:none;box-shadow:none}
+body :is(.button,.icon-button,.q-action-trigger)[aria-busy="true"]{cursor:progress}
+body .q-action-panel{border-radius:12px;padding:5px}
+body .q-action-panel button{border-radius:8px}
+@media(max-width:760px){#site-header.q-shell .brand-icon{width:32px;height:32px}#site-header.q-shell .brand-icon svg{width:27px;height:27px}.q-brand-word{display:none}}
+@media(pointer:coarse){body .button:not(.small){min-height:44px}body .icon-button{min-width:44px;min-height:44px}}
+@media(prefers-reduced-motion:reduce){:where(.button,.icon-button,.q-action-trigger,.q-action-panel button){transition:none}}
