@@ -252,6 +252,7 @@ function status(text,error=false){
 }
 function safeError(err){
   const reason=String(err?.details?.reason||"");
+  if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open Jobs to check or stop it before sending again.";
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
   if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
   if(reason==="DRAFT_TOO_LONG")return "Include the question numbers and request fewer questions at once.";
@@ -368,6 +369,7 @@ async function showHistory(quiet=false){
   target.setAttribute("aria-busy","true");
   const [chats,docs]=await Promise.allSettled([pageJobs("chat",jobLists.chat),loadJobs()]);
   if(epoch!==documentEpoch||target.hidden)return;
+  if(quiet&&actionMenuOpen()){target.setAttribute("aria-busy","false");historyTimer=setTimeout(()=>void showHistory(true),2000);return;}
   const partial=chats.status==="rejected"||docs.status==="rejected"||jobListError;
   const rows=[...(chats.value?.jobs||[]).filter(j=>!j.removed),...jobs.filter(j=>!j.removed)]
     .sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
@@ -450,6 +452,7 @@ function openNewExtraction(){
   $("ai-job-file").focus();
 }
 function drawThreads(){
+  if(actionMenuOpen())return;
   const target=$("ai-threads"),needle=$("ai-chat-search").value.toLowerCase();
   target.replaceChildren();
   const visible=threads.filter(t=>(!pinnedOnly||isPinned(t))&&
