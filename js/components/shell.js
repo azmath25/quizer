@@ -108,9 +108,16 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   if (existingHeader?.dataset.shellMounted === "true") return;
   if (existingHeader) existingHeader.dataset.shellMounted = "true";
   if (showBackdrop) mountBackdrop();
-  const compactNavQuery = window.matchMedia?.("(min-width: 761px) and (max-width: 1100px)");
   const header = document.querySelector("#site-header");
-  header.innerHTML = `<div class="header-inner"><a class="brand" href="index.html"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M43 17H21l11 15-11 15h22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-orbit" cx="46" cy="46" r="5" fill="var(--accent)"/></svg></span><span class="logo-flip-container" role="img" aria-label="Math Quiz"><span class="flip-card logo-flip-card"><span class="flip-face flip-face--front logo-face--small logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span><span class="flip-face flip-face--back logo-face--big logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span></span></span></a><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details><a class="profile-link" href="profile.html" id="account-link">${icon("profile")}<span>Profile</span></a></div></div>`;
+  header.innerHTML = `<div class="header-inner"><a class="brand" href="index.html"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M43 17H21l11 15-11 15h22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-orbit" cx="46" cy="46" r="5" fill="var(--accent)"/></svg></span><span class="logo-flip-container" role="img" aria-label="Math Quiz"><span class="flip-card logo-flip-card"><span class="flip-face flip-face--front logo-face--small logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span><span class="flip-face flip-face--back logo-face--big logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span></span></span></a><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details></div></div>`;
+  // Mount the same two navigation controls immediately for every account.
+  const desktopNav = document.querySelector("#desktop-nav");
+  const mobileNav = document.querySelector("#mobile-nav");
+  const ellipsis = '<span aria-hidden="true" style="font-size:1.4em;line-height:1">⋯</span>';
+  desktopNav.innerHTML = '<a href="quizzes.html">Quizzes</a><details class="global-more"><summary aria-label="More destinations" title="More destinations">'+ellipsis+'</summary><div class="global-more-options"></div></details>';
+  mobileNav.style.setProperty("--mobile-items","2");
+  mobileNav.innerHTML = '<a href="quizzes.html">'+icon("quiz")+'<span>Quizzes</span></a><details class="mobile-more"><summary aria-label="More destinations">'+ellipsis+'<span>More</span></summary><div class="mobile-more-options"></div></details>';
+  let menuSignature=null;
   let assistantModule=null;
   const draw = (s) => {
     const page = document.body.dataset.page;
@@ -151,70 +158,31 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       }
       return url === sectionByPage[page];
     };
-    // At tablet widths keep the primary teacher destinations visible and
-    // move secondary links to a single accessible More menu, not display:none.
-    const compact = compactNavQuery?.matches === true;
-    const primary = compact
-      ? nav.filter(([key]) => key === "quiz" || key === "teach" || key === "ai")
-      : nav;
-    const secondary = compact
-      ? nav.filter(([key]) => key !== "quiz" && key !== "teach" && key !== "ai")
-      : [];
-    const navLink = ([,url,label]) =>
-      `<a href="${url}" ${active(url) ? 'aria-current="page"' : ""}>${e(label)}</a>`;
-    document.querySelector("#desktop-nav").innerHTML =
-      primary.map(navLink).join("") +
-      (secondary.length
-        ? `<details class="global-more ${secondary.some(([,url]) => active(url)) ? "has-current" : ""}">
-            <summary aria-label="More destinations">More</summary>
-            <div class="global-more-options">${secondary.map(navLink).join("")}</div>
-          </details>`
-        : "");
-    const brand = document.querySelector(".brand");
-    if (brand) {
-      if (page === "home") brand.setAttribute("aria-current", "page");
-      else brand.removeAttribute("aria-current");
+    const settled = s.authResolved && (!s.user || s.roleResolved);
+    const extra = settled ? [
+      ["home","index.html","Home"],
+      ...nav.filter(([key])=>key!=="quiz"),
+      ["profile",s.user?"profile.html":"login.html",s.user?"Profile":"Sign in"],
+    ] : [];
+    const signature = JSON.stringify([settled,extra]);
+    if(menuSignature!==signature){
+      menuSignature=signature;
+      const markup=settled ? extra.map(([,url,label])=>`<a href="${url}">${e(label)}</a>`).join("")
+        : '<span role="status" style="padding:10px 12px;white-space:nowrap">Checking account…</span>';
+      desktopNav.querySelector(".global-more-options").innerHTML=markup;
+      mobileNav.querySelector(".mobile-more-options").innerHTML=markup;
     }
-    const account = document.querySelector("#account-link");
-    account.href = s.authResolved && !s.user ? "login.html" : "profile.html";
-    if (active(s.authResolved && !s.user ? "login.html" : "profile.html")) account.setAttribute("aria-current", "page");
-    else account.removeAttribute("aria-current");
-    // The visible name is hidden only on narrow mobile headers.
-    account.setAttribute("aria-label", s.authResolved && !s.user ? "Sign in" : "Profile");
-    account.innerHTML = s.user
-      ? `<span class="avatar">${e((s.profile?.displayName || s.user.email || "U").slice(0, 1).toUpperCase())}</span><span>${e((s.profile?.displayName || "Profile").split(" ")[0])}</span>`
-      : `${icon("profile")}<span>${s.authResolved ? "Sign in" : "Profile"}</span>`;
-    // Phone: the profile/avatar control is part of this ONE bottom navigation.
-    // Teachers get a More menu for Profile, Activity and Admin when applicable,
-    // avoiding six cramped, competing navigation items.
-    const teacher = !!(s.capabilities.teach || s.capabilities.admin);
-    const mobileLinks = [
-      ["home", "index.html", "Home"],
-      ["quiz", "quizzes.html", "Quizzes"],
-      ...(s.capabilities.teach
-        ? [["teach", "teaching.html", "Teaching"]]
-        : s.user && !teacher ? [["activity", "activity.html", "Activity"]] : []),
-      ...(AI_INTERFACE_ENABLED && teacher ? [["ai", "ai.html", "AI Studio"]] : []),
-      ...(!teacher
-        ? [["profile", s.user ? "profile.html" : "login.html", s.user ? "Profile" : "Sign in"]]
-        : []),
-    ];
-    const mobileNav = document.querySelector("#mobile-nav");
-    const mobileExtra = teacher
-      ? [["profile", "profile.html", "Profile"],
-         ["activity", "activity.html", "My activity"],
-         ["jobs", "activity.html#jobs", "Jobs"],
-         ...(s.capabilities.admin ? [["admin", "admin.html", "Admin"]] : [])]
-      : [];
-    mobileNav.style.setProperty("--mobile-items", String(mobileLinks.length + (mobileExtra.length ? 1 : 0)));
-    mobileNav.innerHTML = mobileLinks.map(([key, url, label]) =>
-      `<a href="${url}" ${active(url) ? 'aria-current="page"' : ""}>
-        ${icon(key === "ai" ? "sparkles" : key)}<span>${e(label)}</span></a>`
-    ).join("") + (mobileExtra.length
-      ? `<details class="mobile-more ${mobileExtra.some(([,url]) => active(url)) ? "has-current" : ""}">
-          <summary aria-label="More destinations">${icon("profile")}<span>More</span></summary>
-          <div class="mobile-more-options">${mobileExtra.map(navLink).join("")}</div>
-        </details>` : "");
+    for(const root of [desktopNav,mobileNav]){
+      for(const a of root.querySelectorAll("a[href]")){
+        if(active(a.getAttribute("href")))a.setAttribute("aria-current","page");
+        else a.removeAttribute("aria-current");
+      }
+      const more=root.querySelector("details");
+      more.classList.toggle("has-current",!!more.querySelector("a[aria-current]"));
+    }
+    const brand=document.querySelector(".brand");
+    if(page==="home")brand?.setAttribute("aria-current","page");
+    else brand?.removeAttribute("aria-current");
     const footer = document.querySelector("#site-footer");
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
@@ -255,7 +223,6 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     }
   });
   watchSession(draw);
-  compactNavQuery?.addEventListener?.("change", () => draw(getSession()));
   document.addEventListener("route-changed", () => {
     draw(getSession());
     popLogo();
