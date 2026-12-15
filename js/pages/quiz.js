@@ -698,7 +698,7 @@ async function runner(root, initial, session) {
       );
   }
   const unload = (event) => {
-    if (pending.size || inflight) {
+    if (!stopped) {
       event.preventDefault();
       event.returnValue = "";
     }
@@ -716,7 +716,7 @@ async function runner(root, initial, session) {
   window.addEventListener("beforeunload", unload);
   document.addEventListener("visibilitychange", visibility);
   document.addEventListener("session-cleared", sessionCleared, { once: true });
-  onLeaveGuard(() => !stopped && (pending.size > 0 || !!inflight));
+  onLeaveGuard(() => !stopped ? "Leave this active quiz? Saved answers are retained, but the timer continues. Unsaved answers may be lost." : false);
   const press = (sel) => {
     const b = root.querySelector(sel);
     if (b && !b.disabled) b.click();
