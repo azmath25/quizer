@@ -4,6 +4,11 @@ import { escapeHTML as e } from "../common.js";
 import { errorMessage } from "../firebase-client.js";
 export { e };
 const paths = {
+  menu: "M4 6h16 M4 12h16 M4 18h16",
+  more: "M5 12h.1 M12 12h.1 M19 12h.1",
+  chevronRight: "m9 6 6 6-6 6",
+  chevronLeft: "m15 6-6 6 6 6",
+  archive: "M3 4h18v4H3z M5 8v12h14V8 M10 12h4",
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3z",
   quiz: "M7 3h10v3H7z M5 5H3v16h18V5h-2 M7 11h10 M7 16h7",
   activity: "M4 18V6 M10 18V10 M16 18V3 M22 21H2",
