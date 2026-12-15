@@ -84,7 +84,15 @@ Proposed logical records, pending placement and migration review:
 | Batch receipt | owner + task + call | Expected version, requested slots, idempotency key, external run reference, outcome and measured usage |
 | Immutable revision | owner + task + slot + digest | Parsed question, validated key, source receipt and fingerprint |
 
-Before enabling dispatch, implement an owner-scoped transactional adapter. Compare the manifest version and insert the reservation in the same transaction. Commit the receipt, accepted revisions and new manifest atomically. Resume by receipt identity after a crash. A duplicate delivery must yield the saved receipt. Rehearse the migration on disposable storage and check cancellation and conflicting workers. No production table, collection or migration was selected.
+### Transactional checkpoint adapter for 92, 94, 95 and 104
+
+The server module functions/src/mimo/quiz-checkpoints.js accepts a private Firestore collection supplied by the caller. It has no production default and no public endpoint. The authenticated owner and current teacher role are checked inside every transaction. The winning claim returns a single work item and a stable request ID. Each subsequent delivery for that version returns progress only. A worker must dispatch outside the transaction and bind the provider run ID to the reservation. The completion transaction stores the receipt, new revisions and manifest together. Replaying the same result returns its original receipt. Conflicting content is rejected.
+
+Call checkReservation from a future scheduler to hold unbound requests after 150 seconds. Only the original request ID can reconcile that hold. Cancellation prevents further claims and local writes from late completions. Stopping an already running provider task and settling actual charges still require integration. Reservations are cap accounting, never proof of provider spend.
+
+The Firestore emulator tests use synthetic data and mock completions. Run node --test tests/integration/quiz-checkpoints.test.mjs with FIRESTORE_EMULATOR_HOST pointing to a loopback emulator. The three scenarios cover contention and recovery, authorization and cancellation, and timeout reconciliation. The 30-slot case creates five receipts and thirty immutable revisions. It also detects a deliberately altered stored revision.
+
+Remaining work includes production storage placement and access rules, retention and deletion, scheduling, the shared account guard, verified Mimo callbacks, cancellation propagation, usage reconciliation and the teacher review UI. No live collection, migration or automatic model call was created.
 
 ### 105 — Offline evidence
 

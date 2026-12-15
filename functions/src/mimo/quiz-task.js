@@ -125,7 +125,7 @@ export function finishBatch(task,version,call,reply){
 
 export function cancelTask(task,version){
   check(task.version===version,"TASK_CHANGED");
-  check(["ready","running"].includes(task.status),"TASK_NOT_READY");
+  check(["ready","running","attention"].includes(task.status),"TASK_NOT_READY");
   return {...task,version:version+1,status:"cancelled"};
 }
 

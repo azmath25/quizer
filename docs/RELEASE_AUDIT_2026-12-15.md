@@ -19,7 +19,7 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 ## Son lokal yoxlamalar
 
 - AI Studio lokal serverlə 320, 390 və 1280 px-də keçdi. İş statusu, 1/30 nəticəsi və natamam importdan imtina yoxlanıb.
-- 756 tətbiq testi, 162 Functions testi və 19 route üzrə statik build keçdi.
+- 756 tətbiq testi, 162 Functions testi, 3 Firestore emulator sınağı və 19 route üzrə statik build keçdi.
 - Lokal PostgreSQL-də 9 oxu yaddaş növbəsi yaratmadı. 3 qısa AI növbəsindən sonra xülasə gözlədi, 6 növbədən sonra ilk 4-ü seçildi. Sonrakı uzun mesaj ikinci hissəni aktivləşdirdi.
 - 30 yerlik sınaqda 24 təsdiqlənmiş sualdan sonra yalnız 25–30 seçildi. Nəticə riyazi baxış gözləyir. Avtomatik davam canlı işlərə qoşulmayıb.
 
@@ -153,10 +153,10 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
 | 90 | Request Understanding / Task Planner | Q | Salamlaşma, PDF müzakirəsi, sadə generasiya və konkret redaktələr lokal seçilir. Mürəkkəb niyyətlər Router-ə ötürülür. Ümumi planın təkrar istifadəsi qalır. |
 | 91 | Quiz Topic Distribution Planner | Q | Açıq kvotalar və qalıq bölgüsü lokal yoxlanıb. Sərbəst mətndən bütün kvotaları çıxarmaq qalır. |
-| 92 | Batch-based Quiz Generation | Q | Maksimum 6 yer, büdcə rezervasiyası və cəhd həddi lokal işləyir. Davamlı iş növbəsinə qoşulmayıb. |
+| 92 | Batch-based Quiz Generation | Q | Hər hissədə ən çox 6 sual var. Eyni hissəni iki işçi istəyəndə yalnız biri icra hüququ aldı. Mimo növbəsinə qoşulmayıb. |
 | 93 | Duplicate Question Checker | Q | Normallaşdırılmış sual mətnləri yoxlanır. Eyni mətnli fərqli variantlara müəllim baxır. Semantik yaxınlıq açıqdır. |
 | 94 | Question Count Checker / Missing Question Recovery | Q | Çat çatışmayan sayı göstərir. Yalnız boş yerlərin doldurulması lokal yoxlanıb. Avtomatik davam üçün #95 lazımdır. |
-| 95 | Incremental Artifact Storage / Final Merge | Q | Versiyalı manifest, ayrıca reviziya və sıralı birləşmə yoxlanıb. Saxlama yeri, miqrasiya və atomik yazma açıqdır. |
+| 95 | Incremental Artifact Storage / Final Merge | Q | Firestore emulatorunda 5 hissə, 30 reviziya və atomik yazma yoxlanıb. Təkrar cavab, ləğv və gecikmə sınaqları keçdi. Canlı saxlanma yeri və tətbiqə qoşulma qalır. |
 | 96 | General Chat + Auto unification | K | Studio və üzən köməkçidə Auto əsas rejimdir. chat.general, qısa əmrlər və köhnə söhbətlər saxlanılır. |
 | 97 | Real Task Progress / Plan details | Q | İşin server statusu və nəticənin sayı görünür. Çoxhissəli işin canlı hadisələri, büdcəsi və təsdiq ekranı qalır. |
 | 98 | Final Request Fulfillment Checker | Q | Say, təkrar, sintaksis, cavab strukturu və tip üzrə yoxlamalar var. Mövzu və çətinliyin mənası, riyazi doğruluq insan baxışı tələb edir. |
@@ -165,5 +165,5 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 101 | Targeted Quiz Patches | Q | Q29 lokal seçilir, seçimlər ləqəblə gedir. Bal dəyişməsi modelsizdir. Təsdiqdən əvvəl dəyişiklik və seçilmiş suallarda təkrar xəbərdarlığı göstərilir. Bütün bank üzrə yoxlama yoxdur. |
 | 102 | Layered Memory and Context Compaction | Q | Xülasə üçün ölçü və istifadə həddi əlavə edilib. Lokal quiz oxunuşu AI xülasəsi yaratmır. Uzun dialoq üzrə keyfiyyət sınağı qalır. |
 | 103 | Prompt Budget / Caching / Output Reservation | Q | JSON həcmi, rejim və dəqiq mənbə yoxlanır. Provider tokenləri, keş və çıxış ehtiyatının model üzrə idarəsi açıqdır. |
-| 104 | Workflow Context Handoff | Q | Lokal ötürmədə boş yerlər, bir kvota və qısa təkrar nümunələri istifadə olunur. Mimo növbəsinə bağlanmayıb. |
+| 104 | Workflow Context Handoff | Q | Sorğu və icra identifikatorları hissəyə bağlanır. Gecikən cavab yalnız ilkin sorğu ilə bərpa olunur. Mimo-dan avtomatik nəticə qəbulu qalır. |
 | 105 | Context Efficiency Acceptance | Q | Sintetik bayt müqayisəsi, Q29, 24/30 bərpa və xərclə bağlı dayanma sınaqları keçdi. Canlı token, gecikmə və xərc fərqi ölçülməyib. |
