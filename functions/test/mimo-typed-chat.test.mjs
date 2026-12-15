@@ -65,9 +65,9 @@ test("teacher submission, duplicate, ownership, completion racing stop and saved
   const rows=new Map([["roles/teacher",{role:"teacher"}]]),saved=[];
   const db={doc:path=>({path,get:async()=>({exists:rows.has(path),data:()=>rows.get(path)}),
     update:async value=>rows.set(path,{...rows.get(path),...value})}),
-    runTransaction:async fn=>fn({get:d=>d.get(),set:(d,v)=>rows.set(d.path,v),create:(d,v)=>rows.set(d.path,v)})};
+    runTransaction:async fn=>fn({get:d=>d.get(),update:(d,v)=>d.update(v),set:(d,v)=>rows.set(d.path,v),create:(d,v)=>rows.set(d.path,v)})};
   const deps={db,projectKey:config.projectKey,fetchImpl};
-  const jobs=chatJobs({...deps,store:()=>({saveTurn:async v=>saved.push(v)}),fail:code=>{throw Error(code);}});
+  const jobs=chatJobs({...deps,store:()=>({getThread:async()=>({messages:saved.map(t=>({role:"assistant",requestId:t.requestId,content:t.reply}))}),saveTurn:async v=>saved.push(v)}),fail:code=>{throw Error(code);}});
   const send=()=>createTeacherChat(deps)({auth:{uid:input.uid,token:{email_verified:true}},
     data:{requestId:input.requestId,message:input.input}},registry["math.solve"]);
   const turn={uid:input.uid,requestId:input.requestId,message:input.input,capability:"math.solve"};
@@ -114,7 +114,7 @@ test("capability-specific grant and lower limit stay with the accepted job",asyn
   const rows=new Map([["roles/teacher",{role:"teacher"}]]);
   const db={doc:path=>({path,get:async()=>({exists:rows.has(path),data:()=>rows.get(path)}),
     update:async value=>rows.set(path,{...rows.get(path),...value})}),
-    runTransaction:async fn=>fn({get:d=>d.get(),set:(d,v)=>rows.set(d.path,v),create:(d,v)=>rows.set(d.path,v)})};
+    runTransaction:async fn=>fn({get:d=>d.get(),update:(d,v)=>d.update(v),set:(d,v)=>rows.set(d.path,v),create:(d,v)=>rows.set(d.path,v)})};
   const deps={db,projectKey:config.projectKey,fetchImpl};
   const jobs=chatJobs({...deps,store:()=>({saveTurn:async()=>{}}),fail:code=>{throw Error(code);}});
   const send=()=>createTeacherChat(deps)({auth:{uid:input.uid,token:{email_verified:true}},

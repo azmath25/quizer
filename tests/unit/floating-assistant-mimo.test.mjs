@@ -66,7 +66,7 @@ test("uncertain network failures retain request reference; limits do not imply a
 
 test("teacher-only floating button uses existing Mimo chat, not the old mock provider",()=>{
   assert.match(assistant,/const allowed = canUseMimoTeacherChat\(session\);/);
-  assert.match(assistant,/await sendTeacherChatMessage\(payload\)/);
+  assert.match(assistant,/await startCapability\(\{message,context:payload\.context,threadId:state\.threadId,requestId,capability,image\}\)/);
   assert.match(assistant,/requestId = crypto\.randomUUID\(\)/);
   assert.doesNotMatch(assistant,/askAssistant\(|AI_CONNECTED|directProvider|QUIZER_MIMO_PROJECT_KEY/);
   assert.match(assistant,/renderChatMarkdown\(node, message\.text\)/);
@@ -86,11 +86,13 @@ test("scissors and screenshot remain, file attachments cannot silently reach the
   assert.match(assistant,/class="ai-fab ai-pixel-fab"/);
   assert.match(assistant,/await snipPageContent\(\)/);
   assert.match(assistant,/await snip\(\)/);
-  assert.match(assistant,/if \(files\.length\) \{/);
-  const blocked=assistant.indexOf('if (files.length) {',assistant.indexOf('async function send('));
-  const paid=assistant.indexOf('await sendTeacherChatMessage(payload)');
-  assert.ok(blocked>=0 && blocked<paid);
-  assert.match(assistant,/Text chat cannot read attached images or PDFs yet/);
-  assert.match(assistant,/pendingFiles\.push\(file\)/);
+  const upload=assistant.indexOf('const assetId=pdf?null:await uploadAsset(file');
+  const extracted=assistant.indexOf('await submitMimoExtraction(file,pageNumber');
+  const paid=assistant.indexOf('await startCapability({message');
+  assert.ok(upload>=0 && upload<extracted && extracted<paid);
+  assert.match(assistant,/if\(canDirect\).*capability="image.understand"/);
+  assert.match(assistant,/if\(!image\)throw Error\("Attachment job saved/);
+  assert.match(assistant,/capability=pdf\?"document.discuss":"image.understand"/);
+  assert.match(assistant,/pendingFiles=\[file\]/);
   assert.match(styles,/\.ai-rich/);
 });

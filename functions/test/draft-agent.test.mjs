@@ -16,7 +16,7 @@ function setup(){
   const records=new Map([["roles/owner",{role:"teacher"}]]);
   const db={doc:key=>({key,get:async()=>({exists:records.has(key),data:()=>records.get(key)}),
     set:async value=>records.set(key,value),delete:async()=>records.delete(key)}),
-    runTransaction:async fn=>fn({get:ref=>ref.get(),update:(ref,patch)=>Object.assign(records.get(ref.key),patch)})};
+    runTransaction:async fn=>fn({get:ref=>ref.get(),set:(ref,value)=>ref.set(value),update:(ref,patch)=>Object.assign(records.get(ref.key),patch)})};
   const quiz={ownerId:"owner",lifecycle:"active"};
   const hub=createAiHub({db,memoryStore:{getThread:async()=>({messages:[]}),saveTurn:async()=>({threadId})},
     dispatch:async()=>({data:{quiz,draft,questions}}),createChat:()=>async({data},binding)=>{

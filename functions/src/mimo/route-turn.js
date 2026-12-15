@@ -8,7 +8,7 @@ Use document.discuss only with attachment_kind pdf; image.understand only with i
 For a saved quiz choose ONE of these shapes. Use the exact existing title or "" for the linked draft.
 For multiple changes, adding questions, changing solutions, points, answers, removing or moving items, changing settings or editing by meaning, use {"action":"plan","title":"...","numbers":[1,3]}. Use [] to read the whole draft.
 {"action":"read","title":"...","number":17}
-Use read for displaying an existing question, never for editing or solving it.
+Use read only to display stored content. For explicit published or draft reads add "source":"published" or "source":"draft". Otherwise omit source. Leave title empty for a read follow-up. With an attachment use only its matching workflow or an explicit image action.
 {"action":"link","title":"..."}
 {"action":"rename","title":"...","newTitle":"..."}
 {"action":"replace","title":"...","number":3,"before":"exact text","after":"replacement text"}
@@ -23,18 +23,24 @@ export function parseRoute(text,fail,attachmentKind=null){
   try{value=JSON.parse(text);}catch{return reject();}
   const keys=new Map([["plan",["title","numbers"]],["workflow",["capability"]],["link",["title"]],["read",["title","number"]],["rename",["title","newTitle"]],
     ["replace",["title","number","before","after"]],["image",["title","number"]]]).get(value?.action);
+  if(value?.action==="read"&&Object.hasOwn(value,"source")){
+    if(!["draft","published"].includes(value.source))return reject();
+    keys.push("source");
+  }
   if(!keys||Object.keys(value).length!==keys.length+1||!keys.every(k=>Object.hasOwn(value,k)))return reject();
   if(value.action==="workflow"){
     if(!modes.includes(value.capability))return reject();
+    if(attachmentKind==="pdf"&&value.capability!=="document.discuss")return reject();
+    if(attachmentKind==="image"&&value.capability!=="image.understand")return reject();
     if(value.capability==="document.discuss"&&attachmentKind!=="pdf")return reject();
     if(value.capability==="image.understand"&&attachmentKind!=="image")return reject();
     return value;
   }
-  if(value.action==="image"&&attachmentKind!=="image"||value.action==="read"&&attachmentKind)return reject();
+  if(attachmentKind ? value.action!=="image"||attachmentKind!=="image" : value.action==="image")return reject();
   for(const k of keys){
     const v=value[k];
     if(k==="numbers"){
-      if(!Array.isArray(v)||v.length>100||v.some(n=>!Number.isInteger(n)||n<1||n>100))return reject();
+      if(!Array.isArray(v)||v.length>60||new Set(v).size!==v.length||v.some(n=>!Number.isInteger(n)||n<1||n>100))return reject();
     }else if(k==="number"){
       if(!Number.isInteger(v)||v<1||v>100)return reject();
     }else if(typeof v!=="string"||v.length>(k==="before"||k==="after"?1200:160)||
@@ -44,7 +50,23 @@ export function parseRoute(text,fail,attachmentKind=null){
 }
 // Explicit read-only commands never consume an AI run.
 export function localQuizRead(message){
-  const input=String(message||"").normalize("NFKC").replace(/İ/g,"I").trim();
+  return parseRead(message,true);
+}
+function parseRead(message,allowSource){
+  let input=String(message||"").normalize("NFKC").replace(/İ/g,"I").trim();
+  const match=input.match(/^(?:show|read|find|give me|tell me)\s+(?:the\s+)?(published|draft)\s+|\s+(?:in|from)\s+(?:the\s+)?(published|draft)(?:\s+version)?\s*[?.!]?$/i);
+  if(match&&allowSource){
+    input=match[1]?input.replace(/^(show|read|find|give me|tell me)\s+(?:the\s+)?(?:published|draft)\s+/i,"$1 "):input.slice(0,match.index);
+    const target=parseRead(input,false);
+    return target?{...target,source:(match[1]||match[2]).toLowerCase()}:null;
+  }
+  const qualified=input.match(/^(.*?\d\s+(?:from|in|of)\s+(?:the\s+)?)(published|draft)\s+(.+\s+quiz\s*[?.!]?)$/i);
+  if(qualified&&allowSource){
+    const target=parseRead(qualified[1]+qualified[3],false);
+    return target?{...target,source:qualified[2].toLowerCase()}:null;
+  }
+  const az=input.match(/^(?:(.+?)\s+(?:quiz|test|sınaq)(?:ində|ında|indən|ından|də|da)?\s+)?(100|[1-9]\d?)(?:-?(?:cı|ci|cu|cü))?\s*(?:sualı|sual|suali|məsələni)\s+(?:göstər|goster|oxu)\s*[?.!]?$/iu);
+  if(az&&(az[1]||"").length<=160)return {action:"read",title:az[1]?.trim()||"",number:Number(az[2])};
   const named=input.match(/^find\s+(?:the\s+)?(.+?)\s+quiz\s+(?:and\s+)?(?:tell me(?:\s+what is)?|show me|show|give me|read)\s+(?:the\s+)?(?:problem|question|q)\s*#?\s*(100|[1-9]\d?)\s*[?.!]?$/i)
     ||input.match(/^(?:show|read|give me|tell me)\s+(?:the\s+)?(?:problem|question|q)\s*#?\s*(100|[1-9]\d?)\s+(?:in|from|of)\s+(?:the\s+)?(.+?)\s+quiz\s*[?.!]?$/i);
   if(named){const reverse=/^(?:show|read|give me|tell me)\b/i.test(input);const title=(reverse?named[2]:named[1]).trim();if(title.length<=160)return {action:"read",title,number:Number(reverse?named[1]:named[2])};}

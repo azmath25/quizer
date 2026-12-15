@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 
 class Node {
-  constructor(tag, text = "") { this.tag = tag; this.children = []; this._text = text; this.href = ""; this.parent=null; this.isConnected=true; }
+  constructor(tag, text = "") { this.tag = tag; this.children = []; this._text = text; this.href = ""; this.parent=null; this.isConnected=true; this.classList={add:name=>this.className=[this.className,name].filter(Boolean).join(" ")};this.dataset={}; }
   set textContent(value) { this._text = String(value); this.children = []; }
   get textContent() { return this._text + this.children.map(c => c.textContent).join(""); }
   append(...items) { for(const item of items){item.parent=this;this.children.push(item);} }
@@ -34,7 +34,7 @@ globalThis.document = {
 };
 
 const src = readFileSync(new URL("../../js/components/ai-chat-markdown.js", import.meta.url), "utf8");
-const {renderChatMarkdown,typesetChatMarkdown} = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const {renderChatMarkdown,typesetChatMarkdown} = await import("../../js/components/ai-chat-markdown.js");
 
 const flatten = node => [node, ...node.children.flatMap(flatten)];
 const render = value => {

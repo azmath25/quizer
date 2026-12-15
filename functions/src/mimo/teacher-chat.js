@@ -102,19 +102,20 @@ export function createTeacherChat({
         const active=(await tx.get(guard)).data();
         if(active?.syncUntil>current)fail("CHAT_BUSY");
         if(active?.requestId){const other=(await tx.get(db.doc("mimoChatJobs/"+createHash("sha256").update(uid+":"+active.requestId).digest("hex")))).data();if(other?.uid===uid&&["starting","running"].includes(other.status))fail("CHAT_BUSY");}
-        tx.set(guard,{syncLease:lease,syncUntil:current+150000});
       }
       const day = new Date(current).toISOString().slice(0, 10);
       const value = old.day === day ? old : {day, count:0, requests:{}, recent:[]};
       const previous = value.requests ?? {};
       if (Object.hasOwn(previous, body.requestId)) {
         if (previous[body.requestId] !== digest) fail("REQUEST_ID_CONFLICT");
+        if(sync)tx.set(guard,{syncLease:lease,syncUntil:current+150000});
         return;
       }
       const recent = (Array.isArray(value.recent) ? value.recent : [])
         .filter(ms => typeof ms === "number" && ms <= current && current - ms < 60000);
       if (recent.length >= MAX_PER_MINUTE || value.count >= MAX_PER_DAY)
         fail("RATE_LIMITED");
+      if(sync)tx.set(guard,{syncLease:lease,syncUntil:current+150000});
       tx.set(quotaRef, {
         day, count: value.count + 1,
         requests: {...previous, [body.requestId]:digest},

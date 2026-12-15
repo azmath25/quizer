@@ -51,23 +51,14 @@ def no_horizontal_overflow(page,label,width):
 def nav_clear(page,selector,width):
     if width>760:return
     dock=page.locator(selector)
-    nav=page.locator("#mobile-nav")
-    require(nav.is_visible(),"Mobile navigation not visible at "+str(width))
-    # Normal-flow selections can scroll below the fixed bottom navigation;
-    # unlike a fixed dock, the user must be able to scroll them clear.
-    if selector=="#selection-panel":
-        position=dock.evaluate("(el) => getComputedStyle(el).position")
-        if position not in ("fixed","sticky"):
-            page.evaluate("""() => {
-              const panel=document.querySelector('#selection-panel');
-              const nav=document.querySelector('#mobile-nav');
-              const delta=panel.getBoundingClientRect().bottom-
-                nav.getBoundingClientRect().top+16;
-              if(delta>0)window.scrollBy(0,delta);
-            }""")
-    require(rect(dock)["bottom"]<=rect(nav)["top"]+1,
-            f"{selector} cannot be scrolled clear of mobile navigation at {width}: "+
-            str({"dock":rect(dock),"nav":rect(nav)}))
+    nav=page.locator("#site-header .q-mobile-toggle")
+    require(nav.is_visible(),"Mobile menu not visible at "+str(width))
+    dock.evaluate("(el)=>el.scrollIntoView({block:'center',behavior:'instant'})")
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    bounds=rect(dock)
+    require(bounds["bottom"]<=page.viewport_size["height"]+1 and
+            bounds["top"]>=rect(nav)["bottom"]-1,
+            f"{selector} overlaps header or viewport edge at {width}: {bounds}")
 
 def tap_or_click(locator,touch):
     locator.tap(timeout=15000) if touch else locator.click(timeout=15000)
@@ -96,12 +87,14 @@ def author_check(browser,width,height,touch,quiz_id,scale=False):
         # Appearance is controlled from the header, never the profile page.
         appearance=page.locator("#theme-trigger")
         if 761 <= width <= 1080:
+            page.locator(".q-nav-toggle").click()
             studio=page.locator('#desktop-nav a[href="ai.html"]')
             require(studio.is_visible(), "Tablet header hides AI Studio")
             require(rect(studio)["width"] >= 68,
                     "Tablet AI Studio link is clipped: "+str(rect(studio)))
             require(rect(studio)["right"]+3 <= rect(appearance)["x"],
                     "Tablet links overlap appearance icon")
+            page.locator(".q-nav-toggle").click()
         require(appearance.count()==1, "Missing compact appearance icon")
         require(rect(appearance)["width"]>=36 and rect(appearance)["height"]>=36,
                 "Appearance icon too small at "+str(width))

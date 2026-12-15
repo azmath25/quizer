@@ -90,6 +90,20 @@ export async function draftLinkSnapshot({auth,uid,dispatch,fail},quizId,prior=[]
   }
   return {id:quizId,title:draft.title,version:draft.version,issues};
 }
+// Replace the edit target atomically without erasing the chat's saved sources.
+async function rememberLink(db,ref,target,batchId){
+  await db.runTransaction(async tx=>{
+    const old=(await tx.get(ref)).data()||{};
+    const recent=(...ids)=>[...new Set(ids.filter(Boolean))].slice(0,20);
+    const batchJobIds=recent(batchId,...(old.batchJobIds||[]));
+    const importJobIds=recent(target?.importJobId,old.importJobId,...(old.importJobIds||[]));
+    const relatedQuizzes=[...new Set([target?.id,old.id,...(old.relatedQuizzes||[])].filter(Boolean))].slice(0,30);
+    const next={...target,relatedQuizzes,batchJobIds,importJobIds,readFigures:old.readFigures||[]};
+    if(old.lastRead && (!target || target.id===old.id))next.lastRead=old.lastRead;
+    tx.set(ref,next);
+  });
+}
+
 export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
   let id=data.threadId;
   const quizId=data.quizId;
@@ -98,12 +112,13 @@ export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
     if(!id||quizId!==undefined||typeof data.importJobId!=="string"||!/^[-\w]{1,128}$/.test(data.importJobId))fail("INVALID_FIELDS");
     const job=(await db.doc("jobs/"+data.importJobId).get()).data();
     if(job?.requestedBy!==uid||job.kind!=="import"||job.input?.bankOnly)fail("JOB_NOT_FOUND");
-    const ref=linkDoc(db,uid,id),previous=(await ref.get()).data();
-    const relatedQuizzes=[...new Set([previous?.id,...(previous?.relatedQuizzes||[])].filter(Boolean))].slice(0,30);
-    await ref.set({importJobId:data.importJobId,relatedQuizzes});
+    await rememberLink(db,linkDoc(db,uid,id),{importJobId:data.importJobId});
     return {threadId:id};
   }
-  if(quizId===null&&id){const ref=linkDoc(db,uid,id),previous=(await ref.get()).data();const relatedQuizzes=(previous?.relatedQuizzes||[]).filter(x=>x!==previous?.id);if(relatedQuizzes.length)await ref.set({relatedQuizzes});else await ref.delete();return {threadId:id};}
+  if(quizId===null&&id){
+    await rememberLink(db,linkDoc(db,uid,id),null);
+    return {threadId:id};
+  }
   if(typeof quizId!=="string"||!/^[-\w]{1,128}$/.test(quizId))fail("INVALID_FIELDS");
   const previous=id?(await linkDoc(db,uid,id).get()).data():null;
   const linked=await draftLinkSnapshot({auth,uid,dispatch,fail},quizId,previous?.id===quizId?previous.issues:[]);
@@ -122,7 +137,6 @@ export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
       reply:"Linked private draft · "+linked.title+linked.issues.map(i=>"\nQ"+i.position+" needs an image.").join(""),capability:"chat.general"});
     id=turn.threadId;
   }
-  const relatedQuizzes=[...new Set([quizId,previous?.id,...(previous?.relatedQuizzes||[])].filter(Boolean))].slice(0,30);
-  await linkDoc(db,uid,id).set({...linked,relatedQuizzes});
+  await rememberLink(db,linkDoc(db,uid,id),linked,data.jobId);
   return {threadId:id,linked};
 }

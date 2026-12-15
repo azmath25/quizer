@@ -55,14 +55,14 @@ test("snipping prepares local composer content; it never sends implicitly",()=>{
   assert.match(selection,/e\(clipped\)/);
   assert.match(selection,/if \(!accepted\) return;/);
   assert.match(selection,/input\.value = \[input\.value\.trim\(\), "Selected material:/);
-  assert.match(selection,/pendingFiles\.push\(file\)/);
+  assert.match(selection,/pendingFiles=\[file\]/);
   assert.match(selection,/drawFiles\(\)/);
   assert.doesNotMatch(selection,/await send\(|api\(|fetch\(/);
 });
 test("no provider or student exam bypass is introduced",()=>{
   assert.match(assistant,/const allowed = canUseMimoTeacherChat\(session\);/);
   assert.match(assistant,/if \(!allowed\)/);
-  assert.match(assistant,/await sendTeacherChatMessage\(payload\)/);
+  assert.match(assistant,/await startCapability\(\{message,context:payload\.context,threadId:state\.threadId,requestId,capability,image\}\)/);
   assert.doesNotMatch(assistant,/await askAssistant\(/);
   assert.match(provider,/export const AI_CONNECTED = false;/);
   assert.match(shell,/import\("\.\/assistant\.js\?v=18"\)/);

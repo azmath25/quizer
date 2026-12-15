@@ -13,7 +13,7 @@ test("new pins cover all teacher modes and internal calls, while old jobs stay p
   for(const key of [...Object.keys(registry),"chat.memory","chat.route","draft.plan","results.explain","image.direct"]){
     const policy=workflowPolicy(key,MIMO_CHAT_CONFIG,"{}");
     assert.equal(policy.workflowId,"qnext_"+key.replaceAll(".","_"));
-    assert.equal(policy.version,1);
+    assert.equal(policy.version,key==="chat.route"?2:1);
     assert.equal(policy.costLimitUsd,MIMO_CHAT_CONFIG.costLimitUsd);
   }
   const pin=pagePin(3);

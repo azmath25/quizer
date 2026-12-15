@@ -898,3 +898,15 @@ test("five pinned page outputs arrive in one read and stale revisions never ente
   stale=true;
   await assert.rejects(mimo.pageOutputs(job,pages),{code:"MIMO_INVALID_RESPONSE"});
 });
+
+test("non-contiguous selection uses original positions, excludes intervening pages and rejects excess",async()=>{
+  const calls=[],app=service(firestore(),upstream(calls));
+  const create=pages=>app.start({auth:auth(uid),data:request("request_batch_selection_"+pages.join("_"),{pages})});
+  const job=await create([3,1]);
+  for(let i=0;i<8;i++)await app.sweep();
+  const state=await app.status({auth:auth(uid),data:{jobId:job.jobId}});
+  assert.deepEqual(state.pages.map(p=>p.number),[1,3]);
+  assert.equal(state.completed,2);
+  for(const pages of [[1,4],[2,2],[101],[]])await assert.rejects(create(pages),{code:"INVALID_PAGE_NUMBER"});
+  assert.equal(calls.filter(c=>c.url.endsWith("/runs")).length,2);
+});

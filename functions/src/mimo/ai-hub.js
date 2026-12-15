@@ -73,7 +73,7 @@ export function createAiHub({
       return sendMimo({auth,data});
     object(data,["action","quizId","importJobId","part","version","numbers","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before","number",
-      "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed","attachmentKind"]);
+      "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed","attachmentKind","source"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
     if(data.action==="draft.partial"){
@@ -111,8 +111,8 @@ export function createAiHub({
       return {fileName:row.fileName,contentType:row.contentType,base64:bytes.toString("base64")};
     }
     if(data.action==="draft.read"){
-      object(data,["action","quizId","threadId","number","message","requestId"]);
-      return readQuizTurn({auth,uid,data,dispatch,store:store(),db,fail});
+      object(data,["action","quizId","threadId","number","message","requestId","source"]);
+      return readQuizTurn({auth,uid,data,dispatch,store:store(),db,storage,fail});
     }
     if(data.action==="chat.route"){
       object(data,["action","message","requestId","threadId","attachmentKind"]);
@@ -142,12 +142,25 @@ export function createAiHub({
         return row?.uid===uid&&!row.removed?{jobId:id,kind:"single",title:row.displayName||row.fileName||"Attached source",state:row.state,archived:row.archived===true}:null;
       }));
       const linked=(await linkDoc(db,uid,thread).get()).data();
-      const quizIds=[...new Set([linked?.id,...(Array.isArray(linked?.relatedQuizzes)?linked.relatedQuizzes:[])].filter(id=>typeof id==="string"&&/^[-\w]{1,128}$/.test(id)))].slice(0,30);
+      const batchIds=(linked?.batchJobIds||[]).filter(id=>/^[a-f0-9]{64}$/.test(id)).slice(0,20);
+      const importIds=[...new Set([linked?.importJobId,...(linked?.importJobIds||[])])]
+        .filter(id=>typeof id==="string"&&/^[-\w]{1,128}$/.test(id)).slice(0,20);
+      const batches=await Promise.all(batchIds.map(async jobId=>{
+        const j=(await db.doc("mimoBatchJobs/"+jobId).get()).data();
+        if(j?.uid!==uid||j.removed)return null;
+        return {jobId,kind:"batch",title:j.displayName||j.fileName||"Quiz document",state:j.state,archived:!!j.archived};
+      }));
+      const imports=(await Promise.all(importIds.map(async jobId=>{
+        const j=(await db.doc("jobs/"+jobId).get()).data();
+        if(j?.requestedBy!==uid||j.kind!=="import"||j.input?.bankOnly||j.removed)return null;
+        return {jobId,status:j.status,quizId:j.status==="succeeded"?j.result?.quizId||null:null};
+      }))).filter(Boolean);
+      const quizIds=[...new Set([linked?.id,...imports.map(j=>j.quizId),...(Array.isArray(linked?.relatedQuizzes)?linked.relatedQuizzes:[])].filter(id=>typeof id==="string"&&/^[-\w]{1,128}$/.test(id)))].slice(0,30);
       const quizzes=await Promise.all(quizIds.map(async id=>{
         const quiz=(await db.doc("quizzes/"+id).get()).data();
         return quiz?.ownerId===uid&&quiz.lifecycle==="active"?{id,title:quiz.title||"Private quiz",active:linked?.id===id}:null;
       }));
-      return {quizzes:quizzes.filter(Boolean),jobs:owned.filter(r=>!r.removed&&["quiz.generate","quiz.audit","problem.generate","document.discuss"].includes(r.capability)).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:docs.filter(Boolean),limited:snap.size===100||sources.size>50};
+      return {imports:imports.map(({jobId,status})=>({jobId,status})),quizzes:quizzes.filter(Boolean),jobs:owned.filter(r=>!r.removed&&["quiz.generate","quiz.audit","document.discuss"].includes(r.capability)).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:[...batches,...docs].filter(Boolean),limited:snap.size===100||sources.size>50||batchIds.length===20||importIds.length===20||quizIds.length===30};
     }
     if(["chat.status","chat.cancel"].includes(data.action)){
       object(data,["action","requestId"]);
@@ -161,8 +174,15 @@ export function createAiHub({
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);
       const result=await store().getThread(uid,uuid(data.threadId),data.before ? uuid(data.before) : null);
-      if(data.before||!dispatch)return result;
+      if(!dispatch)return result;
       const linked=(await linkDoc(db,uid,data.threadId).get()).data();
+      if(linked?.readFigures?.length)for(const m of result.messages||[]){
+        if(m.capability==="quiz.read"&&m.role==="assistant"){
+          const figure=linked.readFigures.find(f=>f.requestId===m.requestId);
+          if(figure)m.figures=figure;
+        }
+      }
+      if(data.before)return result;
       if(linked?.importJobId){
         const job=(await db.doc("jobs/"+linked.importJobId).get()).data();
         if(job?.requestedBy!==uid||job.kind!=="import"||job.input?.bankOnly||["failed","cancelled"].includes(job.status))return result;
@@ -177,7 +197,7 @@ export function createAiHub({
           const [quiz,draft]=await Promise.all(["","/drafts/current"].map(async suffix=>
             (await db.doc("quizzes/"+linked.id+suffix).get()).data()));
           if(quiz&&quiz.ownerId===uid&&quiz.lifecycle==="active"&&draft?.version===linked.version)
-            return {...result,linked};
+            return {...result,linked:{id:linked.id,title:linked.title,version:linked.version,issues:linked.issues||[]}};
         }
         const fresh=await draftLinkSnapshot({auth,uid,dispatch,fail},linked.id,linked.issues);
         return {...result,linked:fresh};
@@ -320,7 +340,7 @@ export function createAiHub({
       // turns have been compacted. Never trust a browser-supplied transcript.
       const unsummarized=Math.max(2, Math.min(4,
         2*Math.max(0,Number(thread.thread?.turnCount||0)-summarized)));
-      history=visible.slice(-unsummarized).map(row=>({
+      history=visible.filter(m=>m.capability!=="quiz.read").slice(-unsummarized).map(row=>({
         role:row.role,content:String(row.content||"").slice(0,650),
       }));
     }

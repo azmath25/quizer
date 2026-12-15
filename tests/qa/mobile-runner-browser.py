@@ -188,11 +188,10 @@ def viewport_check(browser, width, height, touch, attempt_id, scale=False):
         footer = page.locator(".runner-footer")
         footer.scroll_into_view_if_needed()
         if width <= 760:
-            nav = page.locator("#mobile-nav")
-            require(nav.is_visible(), "mobile navigation not visible")
-            require(rect(footer)["bottom"] <= rect(nav)["top"] + 1,
-                    f"quiz actions overlap mobile navigation at {width}px: " +
-                    str({"footer":rect(footer),"nav":rect(nav)}))
+            nav=page.locator("#site-header .q-mobile-toggle")
+            require(nav.is_visible(),"Mobile menu is not visible")
+            require(rect(footer)["bottom"]<=height+1 and rect(footer)["top"]>=rect(nav)["bottom"]-1,
+                    f"quiz actions overlap navigation or viewport at {width}px")
         if width == 320:
             # Intentionally force an answer-save network failure; error and
             # retry must remain visible above navigation. No real data.

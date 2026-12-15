@@ -114,7 +114,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   const mobileNav=document.querySelector("#mobile-nav");
   if(mobileNav){mobileNav.hidden=true;mobileNav.replaceChildren();}
   const navIcon={quiz:"quiz",home:"home",activity:"activity",jobs:"clock",teach:"teach",ai:"sparkles",admin:"admin"};
-  const navLink=([key,url,label])=>`<a href="${url}">${icon(navIcon[key])}<span>${e(label)}</span></a>`;
+  const navLink=([key,url,label])=>`<a href="${url}" aria-label="${e(label)}">${icon(navIcon[key])}<span>${e(label)}</span></a>`;
   desktopNav.innerHTML='<div class="q-nav-primary">'+navLink(["home","index.html","Home"])+navLink(links[0])+
     '<button class="q-nav-toggle" type="button" aria-label="More navigation" aria-expanded="false" aria-controls="q-nav-extra">'+icon("chevronRight")+'</button></div><div class="q-nav-extra" id="q-nav-extra" hidden></div>';
   const hamburger=document.createElement("button");

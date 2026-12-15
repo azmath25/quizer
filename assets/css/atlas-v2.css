@@ -436,8 +436,8 @@ body:has(#site-header.q-shell) #mobile-nav{display:none!important}
   #site-header.q-shell #desktop-nav .q-nav-toggle{display:none}
   #site-header.q-shell #account-link>span{display:none}
   #site-header.q-shell .header-controls{gap:4px}
-  #site-header.q-shell .theme-trigger{width:34px;height:36px}
-  #site-header.q-shell #account-link{min-width:34px;min-height:36px;padding:0 5px}
+  #site-header.q-shell .theme-trigger{width:36px;height:36px}
+  #site-header.q-shell #account-link{min-width:36px;min-height:36px;padding:0 5px}
   #site-header.q-shell.q-expanded .header-inner{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto}
   #site-header.q-shell.q-expanded #desktop-nav{display:contents}
   #site-header.q-shell.q-expanded .q-nav-primary{grid-column:3;grid-row:1;min-width:0;gap:2px}
@@ -490,3 +490,11 @@ body .q-action-panel button{border-radius:8px}
 @media(max-width:760px){#site-header.q-shell .brand-icon{width:32px;height:32px}#site-header.q-shell .brand-icon svg{width:27px;height:27px}.q-brand-word{display:none}}
 @media(pointer:coarse){body .button:not(.small){min-height:44px}body .icon-button{min-width:44px;min-height:44px}}
 @media(prefers-reduced-motion:reduce){:where(.button,.icon-button,.q-action-trigger,.q-action-panel button){transition:none}}
+
+/* Give the expanded tablet menu its own row so role-specific links stay visible. */
+@media(min-width:761px) and (max-width:1080px){
+  #site-header.q-shell.q-expanded .header-inner{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+  #site-header.q-shell.q-expanded #desktop-nav{display:contents}
+  #site-header.q-shell.q-expanded .header-controls{grid-column:3;grid-row:1}
+  #site-header.q-shell.q-expanded .q-nav-extra{grid-column:1/-1;grid-row:2;flex-wrap:wrap;min-width:0}
+}

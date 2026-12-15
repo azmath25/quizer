@@ -68,8 +68,8 @@ test("Mobile navigation exposes AI Studio and Teaching without bypassing roles",
   assert.match(shell, /s\.capabilities\.teach \|\| s\.capabilities\.admin/);
   assert.match(shell, /\["teach", "teaching\.html", "Teaching"\]/);
   assert.match(shell, /\["ai", "ai\.html", "AI Studio"\]/);
-  assert.match(shell, /\["profile", "profile\.html", "Profile"\]/);
-  assert.match(shell, /--mobile-items/);
+  assert.match(shell, /id="account-link" href="profile\.html"/);
+  assert.match(shell, /q-mobile-toggle/);
   assert.match(shell, /watchSession\(draw\)/);
   assert.match(shell, /applyAppearance\(/);
 });

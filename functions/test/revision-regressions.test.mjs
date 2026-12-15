@@ -92,7 +92,7 @@ test("review resumes through scheduler using original run and saves once without
     runTransaction:async fn=>fn({get:d=>d.get(),update:(d,patch)=>Object.assign(row,patch)})};
   let clock=1000;
   const states=["waiting_for_review","waiting_for_review","running","completed"],saved=[];
-  const jobs=chatJobs({db,store:()=>({saveTurn:async value=>saved.push(value)}),fail,now:()=>clock,
+  const jobs=chatJobs({db,store:()=>({getThread:async()=>({messages:saved.map(t=>({role:"assistant",requestId:t.requestId,content:t.reply}))}),saveTurn:async value=>saved.push(value)}),fail,now:()=>clock,
     projectKey:"test-only-fake-firebase-project-key",fetchImpl:async(url,opts)=>{
       assert.equal(opts.method,"GET");assert.ok(url.endsWith(id));return Response.json({id,status:states.shift(),output:{exports:{reply:"x=1"}}});
     }});

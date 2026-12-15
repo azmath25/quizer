@@ -26,7 +26,7 @@ function setup(role="teacher"){
     const status=url.endsWith("/cancel")?"cancelled":opts.method==="GET"||!JSON.parse(opts.body).background?"completed":"queued";
     return new Response(JSON.stringify({id:runId,status,output:{exports:{reply:sample}}}),{headers:{"Content-Type":"application/json"}});
   };
-  const deps={db,projectKey:"test-only-placeholder-project-key",fetchImpl,memoryStore:{saveTurn:async turn=>saved.push(turn)}};
+  const deps={db,projectKey:"test-only-placeholder-project-key",fetchImpl,memoryStore:{getThread:async()=>({messages:saved.map(t=>({role:"assistant",requestId:t.requestId,content:t.reply}))}),saveTurn:async turn=>saved.push(turn)}};
   const hub=createAiHub(deps);
   return {docs,calls,saved,hub,deps};
 }
@@ -135,10 +135,13 @@ test("selected quiz sources come from the owner thread in selection order and su
   assert.ok(input.authorized_context.endsWith("Find x from x+5=7.\n---\n"+sample));
   assert.doesNotMatch(input.authorized_context,/unrelated/i);
   await assert.rejects(hub({auth,data:{...data,inputs:[request.inputs[0],{...questions,refs:[...refs].reverse()}]}}),{code:"REQUEST_ID_CONFLICT"});
+  const edit={...data,request_id:"edit_"+requestId,revision_of:requestId,
+    inputs:[{name:"message",type:"text",value:"Change only the last answer to a fraction."}]};
+  await assert.rejects(hub({auth,data:{...data,request_id:"busy_"+requestId}}),{code:"CHAT_BUSY"});
+  assert.equal((await hub({auth,data:{action:"chat.status",requestId}})).status,"completed");
   rows.push({requestId,role:"user",content:"Generate a quiz"});
-  await hub({auth,data:{...data,request_id:"edit_"+requestId,revision_of:requestId,
-    inputs:[{name:"message",type:"text",value:"Change only the last answer to a fraction."}]}});
-  assert.equal(JSON.parse(JSON.parse(calls[1][1].body).input).authorized_context,input.authorized_context);
+  await hub({auth,data:edit});
+  assert.equal(JSON.parse(JSON.parse(calls[2][1].body).input).authorized_context,input.authorized_context);
   for(const change of [{thread_id:null},{capability:"math.solve"},
     {inputs:[request.inputs[0],{...questions,refs:[refs[0],refs[0]]}]},
     {inputs:[request.inputs[0],{...questions,refs:[{role:"user",request_id:"c".repeat(24)}]}]},
@@ -146,7 +149,7 @@ test("selected quiz sources come from the owner thread in selection order and su
     await assert.rejects(hub({auth,data:{...data,...change}}),{code:"INVALID_FIELDS"});
   rows[2].content="Q".repeat(9050);
   await assert.rejects(hub({auth,data}),{code:"INVALID_FIELDS"});
-  assert.equal(calls.length,2);
+  assert.deepEqual(calls.map(([,opts])=>opts.method),["POST","GET","POST"]);
 });
 
 test("direct image chat binds only a verified private asset to the new image workflow",async t=>{

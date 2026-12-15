@@ -1,3 +1,4 @@
+import {appendQuizFigures} from "../components/quiz-read-figures.js";
 import {rowActionMenu,actionMenuOpen} from "../components/action-menu.js";
 import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
@@ -54,7 +55,7 @@ const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",pro
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
 let linkedDraft=null,autoAvailable=false,directImage=false;
-let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedQuizzes=[],relatedBusy=false,relatedError=false;
+let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedImports=[],relatedLimited=false,relatedQuizzes=[],relatedBusy=false,relatedError=false;
 const MODES={
   auto:{name:"Auto",icon:"chat",desc:"Let AI choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
   diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
@@ -243,7 +244,7 @@ function renderRelated(){
     link.href="upload.html?id="+encodeURIComponent(q.id);return link;
   });
   if(quizzes.length)group("Quizzes",quizzes,"");
-  const jobItems=relatedJobs.filter(j=>["quiz.generate","quiz.audit","problem.generate","document.discuss"].includes(j.capability)).map(j=>{
+  const jobItems=relatedJobs.filter(j=>["quiz.generate","quiz.audit","document.discuss"].includes(j.capability)).map(j=>{
     const b=item("button",(MODES[modeFor(j.capability)]||MODES.chat).name,String(j.status||"starting").replaceAll("_"," ")+(j.archived?" · archived":""),"clock");
     b.onclick=async()=>{
       b.disabled=true;
@@ -255,6 +256,11 @@ function renderRelated(){
       }catch(e){status(safeError(e),true);}finally{b.disabled=false;}
     };return b;
   });
+  for(const job of relatedImports){
+    const link=item("a","Quiz import",String(job.status||"submitted").replaceAll("_"," "),"clock");
+    link.href="activity.html#jobs";jobItems.push(link);
+  }
+  if(relatedLimited)target.append(node("p","Showing a limited selection. Open Jobs for the full list.","ai-related-empty"));
   if(jobItems.length)group("Quiz & document jobs",jobItems,"");
   const docs=new Map(relatedDocs.map(j=>[j.jobId,j]));
   for(const m of messages)if(m.imageJobId&&!docs.has(m.imageJobId))docs.set(m.imageJobId,{jobId:m.imageJobId,title:"Attached page or image",state:"saved",kind:"single"});
@@ -268,7 +274,7 @@ function renderRelated(){
 function recordRelatedJob(job){
   if(!job?.requestId)return;
   relatedPendingThread=job.threadId||relatedPendingThread;
-  if(!["quiz.generate","quiz.audit","problem.generate","document.discuss"].includes(job.capability))return;
+  if(!["quiz.generate","quiz.audit","document.discuss"].includes(job.capability))return;
   relatedJobs=[{...relatedJobs.find(j=>j.requestId===job.requestId),...job},...relatedJobs.filter(j=>j.requestId!==job.requestId)];
   renderRelated();
 }
@@ -281,7 +287,9 @@ async function refreshRelated(){
     if(version!==relatedVersion||view!==chatViewEpoch)return;
     relatedJobs=Array.isArray(data.jobs)?data.jobs:[];
     relatedQuizzes=Array.isArray(data.quizzes)?data.quizzes:[];
-    relatedDocs=[...new Map([...relatedDocs,...(data.documents||[])].map(j=>[j.jobId,j])).values()];
+    relatedImports=data.imports||[];
+    relatedLimited=data.limited===true;
+    relatedDocs=data.documents||[];
   }catch{if(version===relatedVersion)relatedError=true;}
   finally{if(version===relatedVersion){relatedBusy=false;renderRelated();}}
 }
@@ -326,6 +334,7 @@ function status(text,error=false){
 function safeError(err){
   const reason=String(err?.details?.reason||"");
   if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open Jobs to check or stop it before sending again.";
+  if(reason==="PUBLISHED_UNAVAILABLE")return "That question is unavailable in the published quiz. Check the number or ask for the draft.";
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
   if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
   if(reason==="DRAFT_TOO_LONG")return "Include the question numbers and request fewer questions at once.";
@@ -746,6 +755,7 @@ function drawMessages({preserveScroll=false}={}){
     if(role==="assistant"&&m.capability==="latex.check")content.append(latexReport(m.content||""));
     content.append(actions);
     article.append(avatar,content);target.append(article);
+    if(m.figures&&role==="assistant"&&m.capability==="quiz.read")appendQuizFigures(body,m.figures);
     if(m.imageAssetId){
       const img=node("img");img.alt="Private attached mathematics image";img.loading="lazy";
       body.append(img);const epoch=getSession().epoch;
@@ -829,7 +839,7 @@ async function loadThreads({append=false}={}){
 let threadNavigation=0;
 function detachChat(){
   linkedDraft=null;$("draft-link")?.remove();
-  relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedQuizzes=[];relatedBusy=false;relatedError=false;
+  relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedImports=[];relatedLimited=false;relatedQuizzes=[];relatedBusy=false;relatedError=false;
   quizSelection.clear();updateQuizSelection();
   closeFind();
   chatViewEpoch++;
@@ -1039,7 +1049,7 @@ async function autoTurn(message,file){
       return file?await sendAttachment(file,direct[2],mode):await sendText(direct[2],"",mode);
     }
     const plan=imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:
-      await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:threadId||null,attachmentKind:file?(/\.pdf$/i.test(file.name)?"pdf":"image"):null});
+      await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:threadId||null,attachmentKind:file?(file.type==="application/pdf"||/\.pdf$/i.test(file.name)?"pdf":"image"):null});
     if(!current())return;
     if(plan.action==="workflow"){
       if(file){
@@ -1052,12 +1062,12 @@ async function autoTurn(message,file){
       return await sendText(message,"",modeFor(plan.capability));
     }
     if(plan.action==="read"&&!file){
-      const quiz=await findDraft(api,plan.title,linkedDraft,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
+      const quiz=!plan.title.trim()?{}:await findDraft(api,plan.title,linkedDraft,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
       if(!quiz||!current())return;
       const requestId=crypto.randomUUID();
-      const answer=await teacherChatHistory("draft.read",{quizId:quiz.id,threadId,number:plan.number,message,requestId});
+      const answer=await teacherChatHistory("draft.read",{...(quiz.id?{quizId:quiz.id}:{}),...(plan.source?{source:plan.source}:{}),threadId,number:plan.number,message,requestId});
       if(!current())return;
-      messages.push({role:"user",content:message,requestId,capability:"quiz.read"},{role:"assistant",content:answer.reply,requestId,capability:"quiz.read"});
+      messages.push({role:"user",content:message,requestId,capability:"quiz.read"},{role:"assistant",content:answer.reply,requestId,capability:"quiz.read",figures:answer.figures});
       threadId=answer.threadId;relatedQuizzes=[answer.quiz,...relatedQuizzes.filter(q=>q.id!==answer.quiz.id)];
       history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
       if($("ai-prompt").value.trim()===message)$("ai-prompt").value="";

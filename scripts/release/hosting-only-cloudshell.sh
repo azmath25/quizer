@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release only public static assets. No functions, DB, rules or model calls.
+# Release static assets only after a read-only Router v2 check. No model calls.
 set -Eeuo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -16,6 +16,9 @@ trap 'rm -rf "$work"' EXIT
 git archive "$pin" | tar -x -C "$work"
 cd "$work"
 npm ci --no-audit --no-fund
+npm ci --prefix functions --no-audit --no-fund
+node scripts/release/check-router.mjs
+gcloud firestore indexes composite list --project "$project" --format=json | node scripts/release/check-indexes.mjs
 npm run prepare:backend
 npm run verify:static
 npm run build

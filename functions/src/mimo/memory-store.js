@@ -170,11 +170,11 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
           `UPDATE quizer_ai.threads SET updated_at=now(),
             turn_count=turn_count+$3,
             memory_status=CASE
-              WHEN memory_status IN ('idle','pending')
+              WHEN $3>0 AND memory_status IN ('idle','pending')
                AND turn_count+$3-memory_turn_count>=3 THEN 'pending'
               ELSE memory_status END
             WHERE id=$1 AND owner_uid=$2`,
-          [id,uid,prior.rowCount?0:1]);
+          [id,uid,prior.rowCount||capability==="quiz.read"?0:1]);
         await client.query("COMMIT");
         return {threadId:id, saved:true};
       } catch(error) {
@@ -197,7 +197,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
         const row=found.rows[0],claimId=randomUUID();
         const turns=await client.query(
           `SELECT role,body FROM quizer_ai.messages
-            WHERE owner_uid=$1 AND thread_id=$2
+            WHERE owner_uid=$1 AND thread_id=$2 AND capability IS DISTINCT FROM 'quiz.read'
             ORDER BY created_at ASC,id ASC OFFSET $3 LIMIT 8`,
           [row.owner_uid,row.id,Number(row.memory_turn_count)*2]);
         await client.query(

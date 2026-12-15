@@ -7,7 +7,7 @@ MODE=${1:---plan}
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
 MIMO_BRANCH=revision/mimo-typed-flows-20261214
-MIMO_PIN=8d7934d7545cfad58b7d455c198b2e8032e49c24
+MIMO_PIN=b1dc2f2639d98f21c0b55c10438755f8ff1f48f4
 BRANCH=revision/unified-quizer-20261214
 REGION=europe-west1
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -96,18 +96,14 @@ fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; 
 fb hosting:sites:list >/dev/null
 fb functions:list >/dev/null
 echo "NEXT_PLAN_PASS quizer=$QPIN mimo=$MIMO_PIN"
-if [[ $MODE == --plan ]]; then exit 0; fi
+if [[ $MODE == --plan ]]; then echo "Router publication and live indexes are checked during apply."; exit 0; fi
+stage=router-check
+node scripts/release/check-router.mjs
 stage=indexes
 fb deploy --only firestore:indexes
 # Wait until all required job queries are usable. Existing unrelated indexes stay intact.
 for attempt in {1..40}; do
-  gcloud firestore indexes composite list --project "$PROJECT" --format=json >indexes.json
-  if node --input-type=commonjs <<'NODE'
-const live=require("./indexes.json"),needed=require("./firebase/firestore.indexes.json").indexes.filter(i=>i.collectionGroup.startsWith("mimo"));
-const key=i=>i.fields.filter(f=>f.fieldPath!=="__name__").map(f=>f.fieldPath+":"+f.order).join(",");
-const missing=needed.filter(i=>!live.some(v=>v.name.includes("/collectionGroups/"+i.collectionGroup+"/")&&v.queryScope===i.queryScope&&key(v)===key(i)&&v.state==="READY"));
-if(missing.length){console.log("Indexes pending",missing.length);process.exit(1)}
-NODE
+  if gcloud firestore indexes composite list --project "$PROJECT" --format=json | node scripts/release/check-indexes.mjs
   then break; fi
   [[ $attempt != 40 ]] || fail "Indexes still building. Retry later."
   sleep 15

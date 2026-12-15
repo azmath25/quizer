@@ -106,5 +106,5 @@ test("QN12.2 mobile header prevents large-text min-content width and preserves p
   assert.match(layout,/\.header-inner\s*\{[^}]*min-width:\s*0;[^}]*gap:\s*10px;/s);
   assert.match(layout,/\.brand\s*\{[^}]*min-width:\s*0;[^}]*flex:\s*0 1 auto;[^}]*overflow:\s*hidden;/s);
   assert.match(layout,/#account-link > span:last-child\s*\{\s*display:\s*none;/s);
-  assert.match(shell,/account\.setAttribute\("aria-label", s\.authResolved && !s\.user \? "Sign in" : "Profile"\)/);
+  assert.match(shell,/account\.setAttribute\("aria-label",settled&&!loggedIn\?"Sign in":"Profile"\)/);
 });

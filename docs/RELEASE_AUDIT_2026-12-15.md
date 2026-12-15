@@ -1,0 +1,143 @@
+# Quizer və Mimo buraxılış yoxlaması · 15 dekabr 2026
+
+**Qərar** — Lokal kod, build və müqavilə sınaqları keçib. Canlı buraxılış hələ bağlıdır. Bu mərhələdə istehsal məlumatlarına, workflow versiyalarına, Hosting və Pages saytlarına dəyişiklik edilməyib. Model çağırışı edilməyib.
+
+Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [b1dc2f2](https://github.com/azmath25/mimo-backend/commit/b1dc2f2639d98f21c0b55c10438755f8ff1f48f4) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
+
+## P0 və P1 üzrə nəticələr
+
+- [x] Quiz oxunuşu ayrıca söhbət kontekstində saxlanır. Adla tapılan quizdən Q17 → Q18 keçidi aktiv redaktə hədəfini dəyişmir. Eyni adlı nəticə olduqda seçim tələb olunur. Draft və yayımlanmış versiya ayrıca yoxlanır. Yayımlanmış versiya yoxdursa drafta səssiz keçid edilmir.
+- [x] Lokal oxunuşlar AI yaddaş növbəsini artırmır. Avtomatik tarixçə və xülasə üçün lokal sual mətnləri ötürülmür. Müəllimin açıq seçdiyi mesajlarla yeni AI tapşırığı ayrıca əməliyyatdır. Firebase, Neon və fayl oxunuşlarının infrastruktur xərci ola bilər.
+- [x] AI Studio və köməkçi panel diaqramları icazəli URL-lərlə göstərir. Sessiyada URL əvəzinə identifikatorlar saxlanır. Chat üçün son 30 diaqramlı oxunuşun əlaqəsi qorunur. Şəklə əlaqəli hüquqlar dəyişərsə təsvir əlçatan olmaya bilər.
+- [x] Router v2 promptu mənbə, şəkil və PDF qaydalarını ayırır. Çıxış yalnız icazəli JSON formasında qəbul olunur. Sənəd üçün seçilmiş səhifələr ilkin nömrələrini saxlayır. PDF və PNG mənbələri sahiblik və SHA-256 yoxlamasından keçir.
+- [x] 60 suallıq sintetik redaktə üç 20-lik hissədə yoxlanıb. Mətn uzandıqda hissələrin sayı arta bilər. 61 sual və köhnə versiya model çağırışından əvvəl dayandırılır. Bir neçə hissəyə bölünmüş redaktə toplu yerdəyişmə, əlavə və silməni dəstəkləmir.
+- [x] Linked Work sənədləri, batch işlərini və quiz importlarını saxlayır. Ayrı problem yaratma və ümumi söhbət siyahıya düşmür. Aktiv link dəyişəndə əvvəlki işlər saxlanır. Xülasə 100 chat işi, 50 tək sənəd, 20 batch, 20 import və 30 quiz ilə məhdudlaşır. Əvvəllər əlaqəsi yazılmamış işlər avtomatik bərpa edilmir. İlk 100-lük sorğu bütün tarixçənin ən son 100 işi olacağına təminat vermir.
+- [x] Planşet menyusu genişlənəndə ayrıca sətirdə açılır. Kiçik ekranlarda görünüş və hesab düymələri böyüdülüb. Natamam LaTeX sonrakı abzası udmur.
+
+## Lokal sübutlar
+
+| Yoxlama | Nəticə |
+|---|---|
+| Quizer tətbiqi və Functions | 752 və 149 test keçdi |
+| Mimo frontend və backend | 154 və 49 seçilmiş backend testi keçdi. Backend-də Starlette asılılığı üzrə bir köhnəlmə xəbərdarlığı var |
+| Workflow | 18 v1 və ayrıca Router v2 sxemi yoxlanıb. 10 yeni router nümunəsi Quizer parserindən keçdi |
+| PostgreSQL | Təcrid edilmiş bazada miqrasiyalar, 0027 → 0028 → 0027 → 0028, təkrar sorğu, 9 lokal oxunuş və 3 AI növbəsi yoxlanıb. Router icazəsi, heş, ləğv və uğurlu cavab halları sintetik məlumatla sınaqdan keçib |
+| Build və Chromium | 19 route, statik build, 7 runner və 8 müəllif ssenarisi. AI Studio 320, 390 və 1280 px enində simulyasiya edilmiş serverlə Q17, diaqram, Q18, quiz preview və yükləmə əməliyyatlarından keçib |
+| PDF | XeLaTeX 35 sintetik sual, Azərbaycan hərfləri və PNG ilə PDF yığdı. Canlı Functions quizinin HTTP 400 hadisəsi açıq qalır |
+
+## Buraxılış ardıcıllığı
+
+1. Quizer revision budağının uzaq repodakı son commit-i ilə işləyin. Əvvəlki Firebase funksiyalarının versiyalarını, Hosting release-ni, Pages pinlərini və Cloud Run trafik bölgüsünü geri dönüş üçün qeyd edin. Qorunan iki quizin draft, publication və mənbə istinadlarını dəyişməyin.
+2. Lokal yoxlama üçün Node 22 və yuxarı versiyada aşağıdakı əmrləri repo kökündən icra edin.
+
+```bash
+npm ci --no-audit --no-fund
+npm ci --prefix functions --no-audit --no-fund
+npm run prepare:backend
+npm run verify:static
+npm run build
+npm test
+(cd functions && node --test test/*.test.mjs)
+```
+
+3. Cloud Shell-də mövcud tam buraxılış aktivdirsə `bash scripts/release/final-patch-cloudshell.sh --plan` işlədin. Bu addım planı yoxlayır. Hər iki backend-in tam buraxılışı ayrıca tələb edilərsə `bash scripts/release/next-cloudshell.sh --plan` istifadə olunur. Eyni buraxılış üçün hər iki apply yolunu işə salmayın. Bu sessiyada canlı plan icra olunmayıb.
+4. Canlı dəyişikliklər təsdiqlənəndən sonra yalnız yoxlanmış [chat.route.v2.json](https://github.com/azmath25/mimo-backend/blob/b1dc2f2639d98f21c0b55c10438755f8ff1f48f4/design/quizer_next/revisions/chat.route.v2.json) üçün mövcud versiyaları tutuşdurun. V2 yoxdursa onu ayrıca nəşr edin, v1-i saxlayın. V2 artıq varsa və heş fərqlidirsə dayanın. Quizer layihəsinə versiya üzrə run icazəsi verin. Xərc həddi təsdiqlənəndən sonra Mimo üzərindən həmin layihə ilə bir adlandırılmış read sınağı aparın. Lokal parserdən keçən sadə əmr Router v2 sınağı sayılmır.
+5. `node scripts/release/check-router.mjs` icra edin. Skript Cloud Run xidmətindəki DB secret istinadını və Quizer layihə açarını proses daxilində oxuyur. Giriş üçün həmin resurslara oxu icazəsi lazımdır. PostgreSQL sorğuları yalnız oxuyur. Layihənin aktiv açarı, sahiblik, sabit v2 heşi, açıq icazə və son 30 tamamlanmış işdə ən az bir düzgün adlandırılmış read cavabı təsdiqlənməlidir. Bu yoxlama yeni model çağırışı etmir. Manual mühit dəyişəni ilə bundan yan keçmək olmur.
+6. Firestore indekslərini və Mimo typed flow / document job imkanlarını yoxlayın. Hazır olmayan indekslərin adı və sahələri göstərilir. Targeted patch indeks yaratmır. Yalnız bütün şərtlər ödənib canlı buraxılışa icazə veriləndə seçilmiş planın `--apply` variantını icra edin. Firebase funksiyaları Hosting-dən əvvəl yerləşdirilir. Hosting markerini gözlənilən commit-lə müqayisə edin. Quizer və Mimo Pages ayrıca buraxılır.
+7. İlkin qəbulda Functions və Equations quizlərini müəllim və tələbə rolları ilə açın. 17-ci sualı, şəkilləri, cavabın saxlanmasını, səhifə yenilənməsini və submit-dən sonra PDF-i yoxlayın. Sonra adla oxunuş və davam sualını yoxlayın. Real AI sınaqlarında bir şəkil, məhdud PDF, redaktə, review, retry və cancel seçin. Xərc üzrə hədəf 1 USD, bütün qəbul üçün maksimum 5 USD-dir. Faktiki büdcəni əvvəl yoxlayın. Nəticəsi qeyri-müəyyən işi təkrar göndərməyin.
+8. Xəta olarsa yeni trafik və növbəti yayımı dayandırın. Əvvəlki uyğun Hosting / Pages versiyasını və funksiya commit-ini bərpa edin. Cloud Run trafiki dəyişibsə əvvəlki sağlam revision-a qaytarın. Əvvəlki workflow pinlərini saxlayın. İdarə olunan geri dönüşdə sualları, növbələri, rezervasiyaları və ledger-i silməyin.
+
+## 88 bəndin izlənməsi
+
+Aşağıda ilkin auditin nömrələri saxlanıb. İlkin statusdakı K kodun mövcudluğunu, Q qismən işi, A açıq işi, V əvvəlki yoxlamanı bildirir. Son sütun bu buraxılış üçün növbəti yoxlamanı göstərir.
+
+| № | İş | İlkin status | Qəbul və ya qalan iş |
+|---|---|---|---|
+| 1 | UI framework audit | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 2 | Vahid design system | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 3 | Ölçü/spacing/font/rəng | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 4 | Button/input/select/textarea | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 5 | Dropdown/dialog | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 6 | Spinner/thinking | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 7 | Jobs/Documents/Chat list | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 8 | Status və notification | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 9 | CSS cleanup | A | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 10 | Responsive | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 11 | Profile navigation | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 12 | Home icon və logo ayrı | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 13 | Logo və Quizzes bir yerdə | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 14 | Desktop arrow | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 15 | In-flow horizontal right expansion | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 16 | Mobile left hamburger | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 17 | Logo + Quizzes mobile | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 18 | Linklər single load | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 19 | Teacher/student eyni nav structure | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
+| 20 | SVG icons | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 21 | Action menu trigger yanında | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 22 | Scroll position | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 23 | Yalnız bir menu | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 24 | Outside click | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 25 | Refresh behavior | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 26 | Rename/Cancel/Archive/Delete icons | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 27 | Red Delete | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 28 | Mobile menus | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 29 | Deleting feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 30 | Archiving/restoring feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 31 | Cancelling feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 32 | Saving feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 33 | Retrying feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 34 | Generating PDF feedback | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 35 | Double-click lock | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 36 | Yalnız aid item blocked | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 37 | Soft transition | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 38 | Error recovery | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 39 | Partial refresh | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 40 | Toasts | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 41 | Functions quiz HTTP400 | A | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 42 | PDF-compatible LaTeX/diagram | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 43 | Xətalı problem nömrəsi | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 44 | Image/TikZ transport | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 45 | Bütün preview items | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 46 | Detailed errors | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 47 | Mimo PDF download | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 48 | Quiz speed | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
+| 49 | Prefetch next question | K | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
+| 50 | Image cache | K | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
+| 51 | API calls | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
+| 52 | Auth repetition | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
+| 53 | 18 AI workflows | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 54 | Chat find quiz və edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 55 | 60-question draft edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 56 | Floating Assistant / AI Studio parity | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 57 | Image/PDF attachments | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 58 | LaTeX QC prompts | K | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 59 | Duplicate AI request protection | K | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
+| 60 | AI costs/caps audit | Q | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 61 | Stuck jobs | Q | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 62 | Ordinary Quizer jobs Cancel/Archive/Delete | K | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 63 | Cancel model execution | Q | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 64 | Retry completed stages preserved | Q | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 65 | Handwritten answers | Q | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 66 | Accidental quiz exit | K | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 67 | Mimo typed workflow Studio compatibility | Q | Real istifadəçi, bərpa və ya worker ssenarisi ilə təsdiq lazımdır |
+| 68 | Runs/Documents cleanup | V | Əlavə silinmə aparılmayıb |
+| 69 | Task Manager / Workflow Manager | Q | Canlı növbə və işçi tutumu |
+| 70 | Waiting for review UX | K | Canlı təsdiq və davam |
+| 71 | Mimo login/logout | Q | Sessiya testləri keçib. Real login və logout qalır |
+| 72 | Mimo budget/cost display | Q | Beş qeyri-müəyyən rezervasiyanın uzlaşdırılması qalır |
+| 73 | Mimo shared UI principles | Q | Tam vizual baxış qalır |
+| 74 | Minimal code checks | Q | Lokal build və testlər keçib |
+| 75 | Changed Firebase functions deploy | A | Funksiyalar siyahısı yenilənib. Deploy edilməyib |
+| 76 | Firebase Hosting / release marker | A | Marker yoxlaması skriptdədir. Deploy edilməyib |
+| 77 | Quizer Pages | A | Pages pini dəyişməyib |
+| 78 | Mimo frontend Pages | A | Pages dəyişməyib |
+| 79 | Real teacher/student tests | A | İki rol ilə canlı qəbul qalır |
+| 80 | Minimum-cost AI acceptance / bugfix | A | Ödənişli qəbul başlanmayıb |
+| 81 | Chat quiz LaTeX renderer | K | Natamam LaTeX düzəldilib. Real riyazi məzmunla son baxış |
+| 82 | Chat Linked Work right panel | Q | Batch və import əlaqələri əlavə edilib. Tam tarixçənin səhifələnməsi qalır |
+| 83 | Image Chat issue | Q | Şəkil marşrutu və göstərilməsi yoxlanıb. İlkin provider xətası açıqdır |
+| 84 | Quiz retrieval + hybrid Auto | Q | Lokal kontekst, mənbə və yaddaş düzəldilib. Router v2 yayımı və canlı yoxlama qalır |
+| 85 | Document Input + Results + page selection | K | Seçilmiş səhifələr, sahiblik və heş testləri keçib. Canlı retry və original preview qalır |
+| 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |
+| 87 | Bütün logo/icon/button redesign | Q | Qismən vizual düzəlişlər edilib. Tam ikon və marka auditi qalır |
+| 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |

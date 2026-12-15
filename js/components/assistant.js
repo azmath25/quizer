@@ -1,3 +1,4 @@
+import {appendQuizFigures,readFigures} from "./quiz-read-figures.js";
 import {api} from "../services/api.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {collectProposal} from "../services/draft-plan.js";
@@ -32,7 +33,7 @@ const load = () => {
       m && ["user", "assistant"].includes(m.role) && typeof m.text === "string"
     ).map(m => ({
       role: m.role, text: m.text.slice(0, 14000),
-      confirmed: m.confirmed === true,
+      confirmed: m.confirmed === true, figures: readFigures(m.figures),
       error: m.error === true,
       runId: typeof m.runId === "string" ? m.runId.slice(0, 128) : null,
       requestId: typeof m.requestId === "string" ? m.requestId.slice(0, 100) : null,
@@ -308,15 +309,15 @@ async function send({ prompt, files = [] }) {
       const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:state.threadId||null,attachmentKind:file?(pdf?"pdf":"image"):null});
       if(!current())return;
       if(plan.action!=="workflow"){
-        const linked=state.threadId?(await teacherChatHistory("chat.get",{threadId:state.threadId})).linked:null;
+        const linked=plan.action!=="read"&&state.threadId?(await teacherChatHistory("chat.get",{threadId:state.threadId})).linked:null;
         if(!current())return;
         if(plan.action==="read"&&!file){
-          const target=await findDraft(api,plan.title,linked,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
+          const target=!plan.title.trim()?{}:await findDraft(api,plan.title,linked,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
           if(!target||!current())return;
-          const answer=await teacherChatHistory("draft.read",{quizId:target.id,threadId:state.threadId,number:plan.number,message,requestId});
+          const answer=await teacherChatHistory("draft.read",{...(target.id?{quizId:target.id}:{}),...(plan.source?{source:plan.source}:{}),threadId:state.threadId,number:plan.number,message,requestId});
           if(!current())return;
           row.confirmed=true;state.threadId=answer.threadId;
-          state.messages.push({role:"assistant",confirmed:true,text:answer.reply});
+          state.messages.push({role:"assistant",confirmed:true,text:answer.reply,figures:readFigures(answer.figures)});
           const link=root.querySelector("[data-ai=open-studio]");if(link)link.href="ai.html?thread="+encodeURIComponent(state.threadId);
           return;
         }
@@ -425,6 +426,7 @@ function render(thinking = false) {
   for (const node of log.querySelectorAll("[data-ai-rich]")) {
     const message = state.messages[Number(node.dataset.aiRich)];
     if (message) renderChatMarkdown(node, message.text);
+    if(message?.figures)appendQuizFigures(node,message.figures);
   }
   if (typeof typeset === "function") void typesetChatMarkdown(log,typeset);
   log.scrollTop = log.scrollHeight;

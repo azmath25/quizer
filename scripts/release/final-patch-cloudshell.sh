@@ -57,16 +57,20 @@ test ! -d dist/functions
 test ! -d dist/private
 printf '%s\n' "$QPIN" >dist/release.txt
 echo "FINAL_PATCH_PLAN_PASS $QPIN"
-[[ "$MODE" == --apply ]] || exit 0
-# Router v2 is an immutable Mimo workflow revision, not a Firebase deployment.
-# The release operator must first verify it is published and granted to Quizer.
-[[ "${QUIZER_ROUTER_V2_VERIFIED:-}" == true ]] || {
-  echo "STOP: publish and verify qnext_chat_route version 2 and Quizer project access before applying this patch." >&2
-  exit 1
-}
+if [[ "$MODE" == --plan ]]; then
+  echo "Router publication, live capabilities and indexes still require verification before rollout."
+  exit 0
+fi
+stage=router-check
+node scripts/release/check-router.mjs
+stage=indexes
+gcloud firestore indexes composite list --project "$PROJECT" --format=json | node scripts/release/check-indexes.mjs
+stage=mimo-capabilities
+curl -fsS --max-time 35 https://mimo-execution-993130348924.europe-west1.run.app/v1/capabilities |
+  python3 -c 'import sys,json; d=json.load(sys.stdin)["run_api"]; sys.exit(0 if d.get("typed_flows_enabled") and d.get("document_jobs_enabled") else 1)'
 stage=functions
 fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; }
-PATCH_FUNCTIONS=(api processJob scheduledMaintenance mimoTeacherChat mimoAiHub mimoAiMemorySweep mimoQuizPdf mimoBatchStart mimoBatchList mimoBatchStatus mimoBatchReconcile mimoBatchRetryPage mimoBatchRetryDocument mimoBatchResumeBudget mimoBatchSweep)
+PATCH_FUNCTIONS=(api processJob scheduledMaintenance mimoTeacherChat mimoAiHub mimoAiMemorySweep mimoQuizPdf mimoExtractStart mimoExtractStatus mimoExtractRetry mimoExtractImage mimoExtractList mimoBatchGetPage mimoBatchImage mimoBatchRetryFigure mimoBatchReviewPage mimoBatchPrepared mimoBatchStart mimoBatchList mimoBatchStatus mimoBatchReconcile mimoBatchRetryPage mimoBatchRetryDocument mimoBatchResumeBudget mimoBatchSweep)
 ONLY=$(printf "functions:mathquiz:%s," "${PATCH_FUNCTIONS[@]}")
 fb deploy --only "${ONLY%,}"
 for fn in "${PATCH_FUNCTIONS[@]}"; do

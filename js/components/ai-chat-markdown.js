@@ -195,7 +195,7 @@ export function renderChatMarkdown(target, source, {quizPreviewEnabled=true}={})
     const env=STANDALONE_ENV.exec(line);
     if(env){
       const chunks=[line],end="\\end{"+env[1]+"}";i++;
-      while(!chunks.join("\n").includes(end)&&i<lines.length)chunks.push(lines[i++]);
+      while(!chunks.at(-1).includes(end)&&i<lines.length&&lines[i].trim())chunks.push(lines[i++]);
       const joined=chunks.join("\n");
       if(joined.includes(end)&&!latexDiagnostics(joined).length)output.append(standaloneMath(joined,env[1]));
       else {const pre=document.createElement("pre");pre.className="qa-tex-uncompiled";pre.textContent="Uncompiled LaTeX:\n"+joined;output.append(pre);}
@@ -208,7 +208,7 @@ export function renderChatMarkdown(target, source, {quizPreviewEnabled=true}={})
       i++;
       let joined = chunks.join("\n");
       while (!joined.slice(opener.length).includes(closer) &&
-          i < lines.length) {
+          i < lines.length && lines[i].trim()) {
         chunks.push(lines[i++]);
         joined = chunks.join("\n");
       }

@@ -18,9 +18,21 @@ if(name==="api"&&x.action==="getQuizDraft"&&x.quizId==="q1")return {data:{
   draft:{title:"Algebra",version:4+(window.saves?.length||0),itemOrder:["item_1"],settings:{durationSeconds:1200}},
   items:[{itemId:"item_1",problemId:"problem_1",problemRevisionId:"rev_1",points:1}]}};
 if(name==="api"&&x.action==="getQuizDraft")return {data:{draft:{title:"Algebra",version:4,itemOrder:["item_1"]}}};
+if(name==="api"&&x.action==="getQuizDraftItems"&&x.itemIds.join()==="item_1")return {data:{items:[{itemId:"item_1",problemId:"problem_1",problemRevisionId:"rev_1",content:{statementLatex:"Solve $x=2$.",questionAssetBindings:{}}}]}};
+if(name==="api"&&x.action==="getAssetLinks"&&x.context.kind==="owned_upload"&&x.context.id==="figure17")
+  return {data:{links:[{assetId:"figure17",expiresAt:"2099-01-01T00:00:00Z",url:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}};
 if(name==="api")window.unexpectedApi=x.action;
 if(name==="mimoQuizPdf"){window.exportArgs=x;return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
 if(x.action==="draft.link")return {threadId};
+if(x.action==="chat.related")return {quizzes:[],documents:[],jobs:[],imports:[]};
+if(x.action==="chat.route"&&x.message==="Show published Q17 from Algebra quiz")
+  return {action:"read",title:"Algebra",number:17,source:"published"};
+if(x.action==="chat.route"&&x.message==="Show Q18")return {action:"read",title:"",number:18};
+if(x.action==="draft.read"){
+  (window.reads??=[]).push(x);
+  return {threadId,quiz:{id:"q1",title:"Algebra"},reply:"Saved question "+x.number,
+    figures:x.number===17?{source:"published",quizId:"q1",assetIds:["figure17"]}:null};
+}
 if(x.action==="chat.route"&&x.message==="Set Q1 to 3 points")return {action:"plan",title:"",numbers:[1]};
 if(x.action==="draft.plan")return {version:4,ops:[{op:"edit",number:1,points:3}]};
 if(x.action==="chat.route"&&x.message==="Find Algebra")return {action:"link",title:"Algebra"};
@@ -80,6 +92,16 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.evaluate('document.documentElement.scrollWidth')<=width
   page.locator('#ai-choose-mode').click()
   page.locator('[data-mode=auto]').click()
+  for n,text in [(17,"Show published Q17 from Algebra quiz"),(18,"Show Q18")]:
+   page.locator('#ai-prompt').fill(text)
+   page.locator('#ai-send').click()
+   page.get_by_text("Saved question "+str(n),exact=True).first.wait_for()
+   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+  page.wait_for_function("""document.querySelector('img[alt="Question diagram 1"]')?.naturalWidth===1""")
+  assert page.evaluate("reads[0].quizId==='q1' && reads[0].source==='published'")
+  assert page.evaluate("reads[1].threadId && !('quizId' in reads[1]) && !('source' in reads[1])")
+  assert page.evaluate("!window.saves && !window.lastPayload")
+  assert not page.locator('#draft-link').count()
   page.locator('#ai-prompt').fill('Find Algebra')
   page.locator('#ai-send').click()
   page.locator('#draft-link a').wait_for()
@@ -98,6 +120,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('#ai-send').click()
   page.wait_for_function("window.lastPayload?.capability==='math.hint'")
   assert page.evaluate("window.routeRequests")==route_count
+  page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
   page.evaluate("delete window.lastPayload")
   page.locator('#ai-choose-mode').click()
@@ -106,6 +129,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('#ai-send').click()
   page.wait_for_function("window.lastPayload !== undefined")
   assert page.evaluate("lastPayload.capability")=="math.hint"
+  page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
   assert page.locator('#ai-send').is_enabled()
   page.locator('#ai-choose-mode').click()
@@ -186,11 +210,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.get_by_role("button",name="Open page",exact=True).wait_for()
   with page.expect_download() as dl:
    page.evaluate('async()=>{ const mod=await import("./js/services/quiz-pdf.js"); await mod.openQuizPdf("quiz_saved"); }')
+   page.locator(".quizer-print-dialog").get_by_role("button",name="Download PDF",exact=True).click()
   assert dl.value.suggested_filename=="Algebra.pdf"
   assert page.evaluate('window.exportArgs')==dict(quizId="quiz_saved",draftVersion=4)
-  assert not page.evaluate("window.unexpectedApi")
+  assert not page.evaluate("window.unexpectedApi"),page.evaluate("window.unexpectedApi")
   page.locator(".quizer-print-dialog").get_by_text("Close",exact=True).click()
   page.locator('#ai-tab-chat').click()
+  page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
   page.locator('#ai-prompt').fill("What is 2 + 2?")
   page.locator('#ai-send').click()
