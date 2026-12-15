@@ -81,24 +81,29 @@ export async function routingMetadata({auth,uid,data,db,dispatch,store,linkDoc})
     const ids=[...new Set((Array.isArray(row?.relatedQuizzes)?row.relatedQuizzes:[]).filter(id=>id!==row?.id))].slice(0,6);
     related=(await Promise.all(ids.map(verified))).filter(Boolean);
   }
-  const relevant=!!linked||related.length>0||/\b(?:quiz\w*|draft\w*|problem\w*|question\w*|test\w*|find|locate|show|read|rename|edit|sual\w*|tap\w*|goster\w*|sinag\w*|imtahan\w*)\b/i.test(normalized(data.message))||/\b[1-9]\d?\b/.test(data.message);
+  const request=normalized(data.message);
+  const namedQuiz=/\b(?:quiz\w*|draft\w*|sinag\w*|imtahan\w*)\b/i.test(request);
+  const relevant=!!linked||related.length>0||namedQuiz||/\b(?:find|locate|show|read|rename|edit|tap\w*|goster\w*)\b/i.test(request)||/\b(?:problem|question|sual)\s*#?\s*\d+/i.test(request);
   if(!relevant||typeof dispatch!=="function")return {linked_quiz:linked,related_quizzes:related};
   const candidates=[];let cursor=null,partial=false;
   // Bound catalogue I/O even when a teacher has hundreds of quizzes.
   for(let i=0;i<3;i++){
-    const response=await dispatch(auth,{apiVersion:2,action:"listMyQuizzes",limit:20,lifecycle:"active",...(cursor?{cursor}:{})});
+    let response;
+    try{response=await dispatch(auth,{apiVersion:2,action:"listMyQuizzes",limit:20,lifecycle:"active",...(cursor?{cursor}:{})});}
+    catch{partial=true;break;}
     for(const row of response.data?.items||[]){
+      if(row?.ownerId!=null&&row.ownerId!==uid||row?.lifecycle!=null&&row.lifecycle!=="active")continue;
       const meta=metadataRow(row);
       if(meta)candidates.push({meta,score:relevance(data.message,meta.title)});
     }
     cursor=response.data?.nextCursor||null;
     if(!cursor)break;
   }
-  partial=!!cursor||candidates.length>12;
+  partial=partial||!!cursor||candidates.length>12;
   candidates.sort((a,b)=>b.score-a.score);
   // If there are named matches, don't disclose unrelated quiz titles.
   const named=candidates.filter(x=>x.score>0);
-  const chosen=(named.length?named:candidates).slice(0,12).map(x=>x.meta);
+  const chosen=(named.length?named:namedQuiz?candidates:[]).slice(0,12).map(x=>x.meta);
   return {linked_quiz:linked,related_quizzes:related,quiz_candidates:chosen,catalogue_partial:partial||chosen.length<candidates.length};
 }
 export function routeContext(data,metadata={}){
