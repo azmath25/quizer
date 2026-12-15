@@ -36,6 +36,9 @@ let busyChat=false,busyJob=false,imageContext="",pendingImageQuestion="",selecte
 // implies model streaming, or starts another provider call.
 let pendingReply=false,chatViewEpoch=0,pendingViewEpoch=-1;
 const originalSources=new Map();
+const originalSourceUrls=new Set();
+function clearOriginalSources(){originalSources.clear();for(const url of originalSourceUrls)URL.revokeObjectURL(url);originalSourceUrls.clear();}
+document.addEventListener("session-cleared",clearOriginalSources);
 const batchReviews=new Map();
 let transientUrls=[];
 let sourcePreview=null;
@@ -1606,7 +1609,7 @@ function renderSimpleQuizJob(id,job,stale){
   const head=node("div","","ai-document-detail-head");
   const symbol=node("span","","ai-upload-symbol");symbol.append(icon("doc"));
   const title=node("div","","ai-document-detail-title");title.append(node("h2",job.displayName||job.fileName||"Your quiz"),node("p",draftLabel(job),"ai-muted"));
-  head.append(symbol,title);card.append(head);
+  head.append(symbol,title);card.append(head,originalSourcePanel(id,"batch",job),node("h3","Results"));
   const ready=job.state==="ready_review",active=documentActive(job);
   const done=Math.max(0,Number(job.completed)||0),total=Math.max(0,Number(job.pageCount)||0);
   if(total){const progress=node("progress");progress.max=total;progress.value=Math.min(done,total);progress.setAttribute("aria-label","Document progress");
@@ -1809,7 +1812,7 @@ function renderBatch(id,job,{stale=false,manual=false}={}){
       ?"Needs action · "+confirmedFailures+" failed page"+(confirmedFailures===1?"":"s")
       :"Needs action · "+uncertain+" uncertain page"+(uncertain===1?"":"s"))
       :job.state;
-    card.append(node("h2",job.fileName+" · "+heading));
+    card.append(node("h2",job.fileName+" · "+heading),originalSourcePanel(id,"batch",job),node("h3","Results"));
     if(stale)card.append(node("p","Showing last loaded status · refreshing…","ai-muted"));
     const count=node("p",job.completed+" of "+job.pageCount+" pages completed","ai-progress-label");
     card.append(count);
@@ -1954,7 +1957,7 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
     result.jobId=id;
     const index=jobs.findIndex(item=>item.jobId===id);
     if(index>=0){jobs[index]={...jobs[index],state:result.state};drawJobs();}
-    target.replaceChildren(drawStages(result));
+    target.replaceChildren(originalSourcePanel(id,"single",{...summary,...result}),node("h3","Results"),drawStages(result));
     if(result.state==="completed"&&result.page){
       const verified=await verifySource(originalSources.get(id),result.page);
       if(!isCurrentDocument(id,epoch))return;
@@ -2011,6 +2014,55 @@ async function selectJob(id,summary=jobs.find(x=>x.jobId===id)){
     }
   }catch(e){detailFailure(id,epoch,extractionError(e),()=>void selectJob(id));}
 }
+function parseExtractionPages(text,file){
+  const value=String(text||"").trim().replace(/[–—]/g,"-");
+  if(!value||/^all(?: pages)?$/i.test(value))return null;
+  const numbers=new Set();
+  for(const part of value.split(",")){
+    const m=part.trim().match(/^([1-9]\d{0,2})(?:\s*-\s*([1-9]\d{0,2}))?$/);
+    if(!m)throw Error("Use page numbers or ranges, e.g. 1, 3, 7-10.");
+    const first=Number(m[1]),last=Number(m[2]||m[1]);
+    if(first>last||last>100)throw Error("Page numbers must be between 1 and 100.");
+    for(let n=first;n<=last;n++)numbers.add(n);
+  }
+  const selected=[...numbers].sort((a,b)=>a-b);
+  if(!/\.pdf$/i.test(file.name)&&(selected.length!==1||selected[0]!==1))throw Error("Images have only page 1.");
+  return selected;
+}
+function originalSourcePanel(id,kind,job={}){
+  const panel=node("section","","ai-original-source"),title=node("h3","Input · original source");
+  panel.append(title,node("p",job.fileName||job.displayName||"Original PDF or image","ai-muted"));
+  if(job.selectedPages?.length)panel.append(node("p","Selected pages: "+job.selectedPages.join(", "),"ai-muted"));
+  const actions=node("div","","ai-buttons");
+  const load=node("button","Load original","ai-secondary");load.type="button";
+  const preview=node("div","","ai-original-preview");
+  actions.append(load);panel.append(actions,preview);
+  const epoch=getSession().epoch;
+  load.onclick=async()=>{
+    load.disabled=true;load.textContent="Loading input…";
+    try{
+      let file=originalSources.get(id);
+      if(!file){
+        const raw=await teacherChatHistory("document.source",{jobId:id,kind});
+        if(!panel.isConnected||epoch!==getSession().epoch)return;
+        if(!["application/pdf","image/png","image/jpeg"].includes(raw.contentType)||typeof raw.base64!=="string"||raw.base64.length>11200000)throw Error("Invalid source file.");
+        const bytes=Uint8Array.from(atob(raw.base64),c=>c.charCodeAt(0));
+        file=new File([bytes],raw.fileName,{type:raw.contentType});
+        originalSources.set(id,file);
+      }
+      if(!panel.isConnected||epoch!==getSession().epoch)return;
+      const url=URL.createObjectURL(file);originalSourceUrls.add(url);
+      const open=node("a","Open original","ai-secondary");open.href=url;open.target="_blank";open.rel="noopener noreferrer";
+      const download=node("a","Download","ai-secondary");download.href=url;download.download=file.name;
+      actions.replaceChildren(open,download);
+      if(file.type.startsWith("image/")){const img=node("img");img.src=url;img.alt="Original uploaded image";preview.replaceChildren(img);}
+      else preview.replaceChildren(node("p","Open the original PDF in a separate tab to inspect all pages.","ai-muted"));
+      const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();URL.revokeObjectURL(url);originalSourceUrls.delete(url);}});
+      observer.observe(document.body,{childList:true,subtree:true});
+    }catch(e){if(panel.isConnected){preview.replaceChildren(node("p",safeError(e),"ai-error"));load.disabled=false;load.textContent="Load original";}}
+  };
+  return panel;
+}
 async function newJob(event){
   event.preventDefault();if(busyJob)return;
   const file=sourcePreview?.getFile()??null,page=1,lastPage=0;
@@ -2018,8 +2070,9 @@ async function newJob(event){
   if(!$("ai-upload-consent").checked){status("Authorize the private upload before continuing.",true);return;}
   const startButton=$("ai-start-job");busyJob=true;startButton.disabled=true;startButton.textContent="Uploading…";$("ai-job-file").disabled=true;
   try{
+    const pages=parseExtractionPages($("ai-extraction-pages").value,file);
     const job=await submitMimoBatch(file,{
-      target:$("ai-destination").value,pageStart:page,pageEnd:lastPage,
+      target:$("ai-destination").value,pageStart:page,pageEnd:lastPage,pages,
     });
     originalSources.set(job.jobId,file);
     if(!jobs.some(item=>item.jobId===job.jobId))jobs.unshift({...job,kind:"batch",target:job.target,localReceipt:true,fileName:file.name,createdAt:new Date().toISOString()});
