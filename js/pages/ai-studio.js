@@ -4,7 +4,7 @@ import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
-import {quizArtifact} from "../../shared/quiz-artifact.js";
+import {quizArtifact,recoverQuizArtifact} from "../../shared/quiz-artifact.js";
 import {startCapability} from "../services/mimo-chat.js";
 import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
 import {initFirebase,getSession,watchSession} from "../firebase-client.js";
@@ -712,13 +712,15 @@ function drawMessages({preserveScroll=false}={}){
       actions.append(button);
     }
     if(role==="assistant"&&["quiz.generate","problem.generate"].includes(m.capability)){
-      const artifact=quizArtifact(m.content);
+      const artifact=recoverQuizArtifact(m.content);
       if(artifact&&(m.capability!=="problem.generate"||artifact.count===1)){
         const box=node("section","","ai-artifact");
-        box.append(node("strong",artifact.title+" · "+artifact.count+(artifact.count===1?" problem":" problems")));
+        box.append(node("strong",artifact.title+" · "+artifact.count+(artifact.count===1?" problem":" problems")+(artifact.partial?" · Partial":"")));
+        if(artifact.partial)box.append(node("p","Only the recovered questions will be imported. The original response remains in this chat.","ai-muted"));
         for(const bank of [false,true]){
           const b=node("button",bank?"Add to bank":"Preview quiz","mini-btn");b.type="button";
           b.onclick=()=>{
+            if(artifact.partial&&!window.confirm("Import only "+artifact.count+" recovered questions? The incomplete ending will not be imported."))return;
             try{
               const key=crypto.randomUUID();
               sessionStorage.setItem("quizer.artifact."+key,JSON.stringify({uid:getSession().user.uid,source:artifact.source,at:Date.now(),threadId:bank?null:threadId}));
