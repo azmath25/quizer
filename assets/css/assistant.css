@@ -303,3 +303,9 @@
   .ai-footnote { margin-top:4px; }
   .ai-context { max-height:18dvh; overflow:auto; }
 }
+
+.ai-msg.user .ai-rich:not(.qa-rich-message) { white-space:pre-wrap; }
+.ai-msg.user .qa-message-source,.ai-msg.user .qa-tex-uncompiled { color:inherit; }
+.ai-msg.user .qa-message-source pre { background:transparent; }
+.ai-rich mjx-container[display="true"] { max-width:100%; overflow-x:auto; overflow-y:hidden; padding-block:3px; margin-block:.35em !important; }
+.ai-rich .qa-math:not(.qa-display-math) { display:inline-block; max-width:100%; overflow-x:auto; vertical-align:middle; }

@@ -31,14 +31,13 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__fi
     if(window.fail)throw Error("Request failed");
     if(window.hold)await new Promise(resolve=>window.finish=resolve);
     return {data:window.run?{status:"running",progress:{accepted:3,total:10}}:
-      {status:"completed",reply:"Hello",saved:true,threadId:"11111111-1111-4111-8111-111111111111"}};
+      {status:"completed",reply:window.answer||"Hello",saved:true,threadId:"11111111-1111-4111-8111-111111111111"}};
  }}}),initFirebase=async()=>{};'''
  def serve(r):
   url=r.request.url
   if not url.startswith(base):return r.abort()
   if "js/firebase-client.js" in url:return r.fulfill(body=mock,content_type="application/javascript")
   if "js/app.js" in url:return r.fulfill(body='import {mountShell} from "./components/shell.js";mountShell({showAssistant:true})',content_type="application/javascript")
-  if "mathjax.js" in url:return r.fulfill(body="",content_type="application/javascript")
   r.continue_()
  pg.route("**/*",serve)
  pg.goto(base+"index.html")
@@ -123,7 +122,42 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__fi
  assert pg.evaluate('window.fileSent==="one.pdf" && window.calls===4')
  assert field.input_value()=="Second attachment"
  assert pg.locator(".ai-files .ai-chip span").text_content()=="next.png"
+ # Real bundled MathJax, including the SVG renderer's noundefined behavior.
+ pg.locator(".ai-files [data-rm]").click()
+ pg.wait_for_function("!!window.MathJax?.typesetPromise")
+ def send_math(question,answer):
+  before=pg.locator(".ai-msg.user").count()
+  pg.evaluate("s=>window.answer=s",answer)
+  field.fill(question)
+  field.press("Enter")
+  pg.wait_for_function("""n=>document.querySelectorAll('.ai-msg.user').length>n &&
+    !document.querySelector('.ai-composer').hasAttribute('aria-busy')""",arg=before)
+  pg.locator(".ai-msg.assistant").last.locator(".qa-message-source").wait_for(state="attached")
+  assert pg.evaluate("[...MathJax.startup.document.math].every(m=>m.typesetRoot?.isConnected)")
+ pg.set_viewport_size({"width":390,"height":670})
+ send_math(r"Sual $x^2$ və \(\frac{1}{n}\)",r"""**Cavab** $\sqrt{2}$.
+\[\int_0^1 t^2\,dt=\frac{1}{3}\]
+$$\begin{array}{|c|c|}\hline x&y\\\hline 1&2\\\hline\end{array}$$""")
+ assert pg.locator(".ai-msg.user").last.locator("mjx-container svg").count()==2
+ answer=pg.locator(".ai-msg.assistant").last
+ assert answer.locator("mjx-container svg").count()==3
+ assert answer.locator('[data-mml-node="mtable"]').count()==1
+ assert pg.locator(".ai-log .qa-message-source[open]").count()==0
+ pg.evaluate("window.firstFormula=document.querySelector('.ai-msg.user mjx-container')")
+ send_math(r"\begin{align*}x&=2\\y&=4\end{align*}",r"\begin{array}{cc}1&2\\3&4\end{array}")
+ assert pg.locator(".ai-msg.user").last.locator("mjx-container svg").count()==1
+ assert answer.locator('[data-mml-node="mtable"]').count()==1
+ assert pg.evaluate("window.firstFormula.isConnected")
+ send_math(r"\[\frac{1}{2\]",r"\[\notarealcommand{x}\]")
+ assert pg.locator(".ai-msg.user").last.locator("details[open] code").text_content()==r"\[\frac{1}{2\]"
+ assert answer.locator("details[open] code").text_content()==r"\[\notarealcommand{x}\]"
+ send_math("Long formula",r"\["+"+".join(["x_{n}"]*32)+r"\]")
+ for width in [320,390,1280]:
+  pg.set_viewport_size({"width":width,"height":650})
+  assert pg.locator('.ai-log').evaluate("el=>el.scrollWidth<=el.clientWidth")
+  assert answer.locator('mjx-container').evaluate("el=>el.scrollWidth>el.clientWidth")
+ assert pg.evaluate("window.calls===8")
  assert not errors,errors
- print("PASS header, menu persistence, assistant layout, focus, draft, cancellation and no retry")
+ print("PASS header, menu persistence, assistant layout, focus, draft, cancellation, no retry and real MathJax")
  b.close()
  srv.shutdown()

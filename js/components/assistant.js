@@ -16,7 +16,7 @@ import { renderChatMarkdown, typesetChatMarkdown } from "./ai-chat-markdown.js";
 import { e, icon, dialog, confirmDialog, toast } from "./ui.js";
 import { snipPageContent } from "./page-snip.js";
 import { snip } from "./snip.js";
-import { typeset } from "./math-content.js";
+import { typeset, clearMath } from "./math-content.js";
 
 const KEY = "mathquiz.assistant.mimo.v1";
 let root, log, form, input, fileList, state, pendingFiles, busy;
@@ -69,6 +69,7 @@ export function mountAssistant(session) {
     generation++;
     disposeDock();
     disposeDock = () => {};
+    if(root)clearMath(root);
     root?.remove();
     root = null;
     openPanel = null;
@@ -82,6 +83,7 @@ export function mountAssistant(session) {
   if (root) {
     generation++;
     disposeDock();
+    clearMath(root);
     root.remove();
     root = null;
   }
@@ -499,20 +501,35 @@ async function send({ prompt, files = [] }) {
 
 function render() {
   const welcome = `<div class="ai-msg assistant"><p>Ask a question, check a solution or edit a quiz draft.</p><p class="ai-limitation">Use Auto for draft edits. Attach an image or one PDF page, or snip math from this page.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
-  log.innerHTML =
-    (state.messages.length ? "" : welcome) +
-    state.messages.map((m, i) => {
-      if (m.role === "user")
-        return `<div class="ai-msg user"><p>${e(m.text)}</p><button type="button" class="ai-copy-msg" data-ai="copy-msg" data-i="${i}" aria-label="Copy your message">Copy</button></div>`;
-      return `<div class="ai-msg assistant ${m.error ? "error" : ""}"><div class="ai-rich" data-ai-rich="${i}"></div><button type="button" class="ai-copy-msg" data-ai="copy-msg" data-i="${i}" aria-label="Copy assistant message">Copy</button></div>`;
-    }).join("");
-  for (const node of log.querySelectorAll("[data-ai-rich]")) {
-    const message = state.messages[Number(node.dataset.aiRich)];
-    if (message) renderChatMarkdown(node, message.text);
-    if(message?.figures)appendQuizFigures(node,message.figures);
+  // The transcript only grows until the conversation is replaced. Keep
+  // existing SVGs, expanded sources and resolved diagrams intact on replies.
+  const messages=state.messages;
+  if(log.conversation!==messages || !messages.length){
+    clearMath(log);
+    log.innerHTML=messages.length?"":welcome;
+    log.conversation=messages;
+    log.renderedCount=0;
   }
-  if (typeof typeset === "function") void typesetChatMarkdown(log,typeset);
-  log.scrollTop = log.scrollHeight;
+  if(!messages.length)return;
+  if(!log.renderedCount)log.replaceChildren();
+  for(let i=log.renderedCount;i<messages.length;i++){
+    const message=messages[i],user=message.role==="user";
+    const bubble=document.createElement("div");
+    bubble.className=user?"ai-msg user":"ai-msg assistant"+(message.error?" error":"");
+    bubble.innerHTML=`<div class="ai-rich" data-ai-rich="${i}"></div><button type="button" class="ai-copy-msg" data-ai="copy-msg" data-i="${i}" aria-label="${user?"Copy your message":"Copy assistant message"}">Copy</button>`;
+    const node=bubble.firstElementChild;
+    if(!user)renderChatMarkdown(node, message.text);
+    else if(/\$|\\(?:\(|\[|begin\{)/.test(message.text))
+      renderChatMarkdown(node,message.text,{quizPreviewEnabled:false});
+    else node.textContent=message.text;
+    log.append(bubble);
+    if(message.figures)appendQuizFigures(node,message.figures);
+    if(node.querySelector(".qa-math"))void typesetChatMarkdown(node,typeset).then(()=>{
+      if(node.isConnected&&log.lastElementChild===bubble)log.scrollTop=log.scrollHeight;
+    });
+  }
+  log.renderedCount=messages.length;
+  log.scrollTop=log.scrollHeight;
 }
 
 async function onLogClick(event) {

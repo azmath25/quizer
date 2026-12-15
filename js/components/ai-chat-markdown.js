@@ -161,7 +161,7 @@ function quizPreview(source){
   }
   return card;
 }
-const STANDALONE_ENV=/^\s*\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|aligned|alignedat|gathered|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|cases)\}/;
+const STANDALONE_ENV=/^\s*\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|aligned|alignedat|gathered|array|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|cases)\}/;
 function standaloneMath(raw,env){
   let normalized=raw.trim();
   if(/^equation/.test(env))normalized=normalized.slice(normalized.indexOf("}")+1,normalized.lastIndexOf("\\end{"));
@@ -283,7 +283,10 @@ export async function typesetChatMarkdown(root, typeset) {
     let owner=node;
     while(owner!==root&&!String(owner.className||"").split(" ").includes("qa-rich-message"))owner=owner.parentElement||owner.parent||root;
     if(!groups.has(owner))groups.set(owner,[]);
-    const invalid=failed||!!node.querySelector("mjx-merror,.mjx-merror,.MathJax_Error,[data-mjx-error]");
+    // The local SVG renderer marks unknown commands as red mtext. An
+    // unbalanced group can also leave only the original text, with no SVG.
+    const invalid=failed||!node.querySelector("mjx-container")||
+      !!node.querySelector('mjx-merror,.mjx-merror,.MathJax_Error,[data-mjx-error],[data-mml-node="merror"],[data-mml-node="mtext"][fill="red"][stroke="red"]');
     groups.get(owner).push({raw:node.qaOriginalTex,invalid});
     node.qaSourceAdded=true;
   }
