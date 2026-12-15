@@ -3,7 +3,16 @@
 set -Eeuo pipefail
 umask 077
 MODE=${1:---plan}
-[[ "$MODE" == --plan || "$MODE" == --apply ]] || exit 2
+retry=()
+case "$MODE" in
+  --plan|--apply) (( $# <= 1 )) || exit 2 ;;
+  --resume-functions)
+    (( $# >= 3 )) || { echo "Usage: --resume-functions ORIGINAL_SHA FUNCTION [FUNCTION ...]" >&2; exit 2; }
+    original=$2
+    retry=("${@:3}")
+    ;;
+  *) exit 2 ;;
+esac
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
 MIMO_BRANCH=revision/mimo-typed-flows-20261214
@@ -18,6 +27,19 @@ trap 'echo "STOP $stage line $LINENO" >&2' ERR
 [[ $(git remote get-url origin) == *azmath25/quizer.git ]] || fail "Unexpected Git remote"
 [[ -z $(git status --porcelain --untracked-files=no) ]] || fail "Tracked files changed"
 QPIN=$(git rev-parse HEAD)
+if [[ $MODE == --resume-functions ]]; then
+  [[ $original =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$original" HEAD ||
+    fail "Original release commit missing from checkout"
+  git diff --quiet "$original" HEAD -- . ':(exclude)scripts/release/next-cloudshell.sh' ||
+    fail "Release content changed since the failed deploy"
+  declare -A seen=()
+  for fn in "${retry[@]}"; do
+    [[ $fn =~ ^[a-zA-Z][a-zA-Z0-9_]*$ ]] && grep -Eq "^export const $fn ?=" functions/src/index.js ||
+      fail "Unknown function $fn"
+    [[ -z ${seen[$fn]:-} ]] || fail "Duplicate function $fn"
+    seen[$fn]=1
+  done
+fi
 export PATH="$HOME/.local/node-v22.23.4/bin:$PATH"
 if [[ $(node -p 'parseInt(process.versions.node)') -lt 22 ]]; then
   [[ -s "$HOME/.nvm/nvm.sh" ]] || fail "Node 22 required"
@@ -34,19 +56,21 @@ export CLOUDSDK_CORE_PROJECT=$PROJECT CLOUDSDK_BILLING_QUOTA_PROJECT=$PROJECT GO
 for secret in QUIZER_NEON_DATABASE_URL QUIZER_BANK_CURSOR_KEY QUIZER_MIMO_PROJECT_KEY; do
   gcloud secrets describe "$secret" --project "$PROJECT" --format='value(name)' >/dev/null
 done
-stage=private-repository
-if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
-  gh repo clone azmath25/mimo-backend "$work/private" -- --depth=1 --single-branch --branch "$MIMO_BRANCH"
-else
-  git clone --depth=1 --single-branch --branch "$MIMO_BRANCH" https://github.com/azmath25/mimo-backend.git "$work/private"
-fi
-[[ $(git -C private rev-parse HEAD) == "$MIMO_PIN" ]] || fail "Mimo revision changed"
 mimo_release(){
   (cd private; export CLOUDSDK_CORE_PROJECT=$MIMO_PROJECT CLOUDSDK_BILLING_QUOTA_PROJECT=$MIMO_PROJECT GOOGLE_CLOUD_QUOTA_PROJECT=$MIMO_PROJECT
    python3 deployment/quizer-simple-release-cloudshell.py "$1")
 }
-stage=mimo-plan
-mimo_release --plan
+if [[ $MODE != --resume-functions ]]; then
+  stage=private-repository
+  if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+    gh repo clone azmath25/mimo-backend "$work/private" -- --depth=1 --single-branch --branch "$MIMO_BRANCH"
+  else
+    git clone --depth=1 --single-branch --branch "$MIMO_BRANCH" https://github.com/azmath25/mimo-backend.git "$work/private"
+  fi
+  [[ $(git -C private rev-parse HEAD) == "$MIMO_PIN" ]] || fail "Mimo revision changed"
+  stage=mimo-plan
+  mimo_release --plan
+fi
 stage=quizer-configuration
 gcloud functions describe api --gen2 --region "$REGION" --project "$PROJECT" --format=json >api.json
 gcloud functions describe mimoAiHub --gen2 --region "$REGION" --project "$PROJECT" --format=json >hub.json
@@ -100,7 +124,7 @@ if [[ $MODE == --plan ]]; then echo "Router publication and live indexes are che
 stage=router-check
 node scripts/release/check-router.mjs
 stage=indexes
-fb deploy --only firestore:indexes
+if [[ $MODE != --resume-functions ]]; then fb deploy --only firestore:indexes; fi
 # Wait until all required job queries are usable. Existing unrelated indexes stay intact.
 for attempt in {1..40}; do
   if gcloud firestore indexes composite list --project "$PROJECT" --format=json | node scripts/release/check-indexes.mjs
@@ -109,14 +133,28 @@ for attempt in {1..40}; do
   sleep 15
 done
 stage=mimo-rollout
-mimo_release --apply
+if [[ $MODE != --resume-functions ]]; then mimo_release --apply; fi
 curl -fsS --max-time 35 https://mimo-execution-993130348924.europe-west1.run.app/v1/capabilities |
   python3 -c 'import sys,json; d=json.load(sys.stdin)["run_api"]; sys.exit(0 if d.get("typed_flows_enabled") and d.get("document_jobs_enabled") else 1)'
 stage=quizer-functions
 targets=$(sed -nE 's/^export const ([A-Za-z0-9_]+) ?=.*/functions:mathquiz:\1/p' functions/src/index.js |paste -sd, -)
 [[ "$targets" == *functions:mathquiz:api,* && "$targets" == *functions:mathquiz:mimoAiHub,* && "$targets" == *functions:mathquiz:mimoBatchSweep,* ]] || fail "Incomplete function set"
-fb deploy --only "$targets"
-for fn in api mimoAiHub mimoBatchStart mimoAiMemorySweep; do
+if [[ $MODE == --resume-functions ]]; then
+  for fn in "${retry[@]}"; do
+    stage="retry-$fn"
+    echo "RETRY $fn"
+    if ! fb deploy --only "functions:mathquiz:$fn"; then
+      echo "Latest UpdateFunction error for $fn (if available)" >&2
+      gcloud logging read "protoPayload.serviceName=\"cloudfunctions.googleapis.com\" AND protoPayload.methodName:\"UpdateFunction\" AND protoPayload.resourceName=\"projects/$PROJECT/locations/$REGION/functions/$fn\" AND protoPayload.status.code>0" \
+        --project "$PROJECT" --freshness=30m --limit=1 --format='value(timestamp,protoPayload.status.code,protoPayload.status.message)' >&2 || true
+      fail "$stage"
+    fi
+  done
+else
+  fb deploy --only "$targets"
+fi
+for fn in api mimoAiHub mimoBatchStart mimoAiMemorySweep "${retry[@]}"; do
+  stage="verify-$fn"
   gcloud functions describe "$fn" --gen2 --region "$REGION" --project "$PROJECT" --format=json |
     python3 -c 'import json,sys; d=json.load(sys.stdin); e=d["serviceConfig"]["environmentVariables"]; sys.exit(0 if d["state"]=="ACTIVE" and e.get("QUIZER_MIMO_NEXT")=="true" and e.get("QUIZER_PROD1_ENABLED")=="true" else 1)'
 done
