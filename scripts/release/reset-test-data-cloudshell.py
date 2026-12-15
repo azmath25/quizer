@@ -5,6 +5,7 @@ No credentials printed, no deployment, no Cloud Storage or Auth deletion.
 """
 import argparse
 import collections
+from datetime import datetime, timezone
 import json
 import subprocess
 import urllib.error
@@ -13,6 +14,7 @@ import urllib.request
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--apply", action="store_true")
+parser.add_argument("--cancel-stale-job", metavar="JOB_ID", help="Cancel only this abandoned test job before resetting history")
 args = parser.parse_args()
 PROJECT = "sat-quiz-fd317"
 ROOT = f"projects/{PROJECT}/databases/(default)/documents"
@@ -99,9 +101,47 @@ for q in keep:
 
 jobs = list_docs("jobs")
 active = [j for j in jobs if field(j, "status") in ("queued", "running")]
+def timestamp(value):
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
 if active:
-    raise SystemExit("STOP: ordinary Quizer jobs still queued/running: " +
-                     ", ".join(relative(j) for j in active))
+    for j in active:
+        lease = j.get("fields", {}).get("leaseExpiresAt", {}).get("timestampValue")
+        print("ACTIVE_JOB:", json.dumps({
+            "id": relative(j), "kind": field(j, "kind"),
+            "status": field(j, "status"), "targetId": field(j, "targetId"),
+            "lastUpdate": j.get("updateTime"), "leaseExpiresAt": lease
+        }), flush=True)
+    if not args.apply or not args.cancel_stale_job or len(active) != 1:
+        raise SystemExit("STOP: ordinary Quizer jobs still queued/running")
+    j = active[0]
+    if relative(j) != "jobs/" + args.cancel_stale_job:
+        raise SystemExit("STOP: selected job is not the only active job")
+    if field(j, "kind") not in ("grade_attempt", "import", "duplicate_quiz", "publish_quiz", "export_quiz", "export_results"):
+        raise SystemExit("STOP: job may manage shared assets or infrastructure; inspect first")
+    if field(j, "kind") == "publish_quiz" and field(j, "targetId") in keep_ids:
+        raise SystemExit("STOP: job belongs to a protected publication")
+    now = datetime.now(timezone.utc)
+    updated = timestamp(j.get("updateTime"))
+    lease = timestamp(j.get("fields", {}).get("leaseExpiresAt", {}).get("timestampValue"))
+    if updated is None or (now - updated).total_seconds() < 900 or (lease and (now - lease).total_seconds() < 600):
+        raise SystemExit("STOP: job is recent or its worker lease is not safely expired")
+    call(":commit", {"writes": [{
+        "update": {"name": j["name"], "fields": {
+            "status": {"stringValue": "cancelled"},
+            "leaseOwner": {"nullValue": None},
+            "leaseExpiresAt": {"nullValue": None},
+            "updatedAt": {"timestampValue": now.isoformat()}
+        }},
+        "updateMask": {"fieldPaths": ["status", "leaseOwner", "leaseExpiresAt", "updatedAt"]},
+        "currentDocument": {"updateTime": j["updateTime"]}
+    }]})
+    print("STALE_JOB_CANCELLED:", relative(j), flush=True)
+    jobs = list_docs("jobs")
+    if any(field(row, "status") in ("queued", "running") for row in jobs):
+        raise SystemExit("STOP: new active job detected")
 
 delete = {}
 def add_tree(doc):
