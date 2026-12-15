@@ -115,8 +115,8 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   if(mobileNav){mobileNav.hidden=true;mobileNav.replaceChildren();}
   const navIcon={quiz:"quiz",home:"home",activity:"activity",jobs:"clock",teach:"teach",ai:"sparkles",admin:"admin"};
   const navLink=([key,url,label])=>`<a href="${url}">${icon(navIcon[key])}<span>${e(label)}</span></a>`;
-  desktopNav.innerHTML=navLink(["home","index.html","Home"])+navLink(links[0])+
-    '<button class="q-nav-toggle" type="button" aria-label="More navigation" aria-expanded="false" aria-controls="q-nav-extra">'+icon("chevronRight")+'</button><div class="q-nav-extra" id="q-nav-extra" hidden></div>';
+  desktopNav.innerHTML='<div class="q-nav-primary">'+navLink(["home","index.html","Home"])+navLink(links[0])+
+    '<button class="q-nav-toggle" type="button" aria-label="More navigation" aria-expanded="false" aria-controls="q-nav-extra">'+icon("chevronRight")+'</button></div><div class="q-nav-extra" id="q-nav-extra" hidden></div>';
   const hamburger=document.createElement("button");
   hamburger.type="button";hamburger.className="q-mobile-toggle";hamburger.setAttribute("aria-label","More navigation");hamburger.setAttribute("aria-expanded","false");hamburger.setAttribute("aria-controls","q-nav-extra");hamburger.innerHTML=icon("menu");
   header.querySelector(".header-inner").prepend(hamburger);
