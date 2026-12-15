@@ -334,3 +334,22 @@ body[data-page="ai"] #types{max-height:62dvh;overflow-y:auto}
  .axiom-studio .ai-related-toggle{font-size:12px!important;padding-inline:6px}
  .axiom-studio.show-related:not(.documents-mode) .backdrop{display:block;position:absolute;inset:0;background:var(--overlay);z-index:11}
 }
+
+/* Q85/Q87 — input/result structure and common AI controls. */
+.axiom-studio .ai-page-selection{display:grid;gap:7px;font-size:.86rem;font-weight:650}
+.axiom-studio .ai-page-selection input{min-height:40px;border-radius:9px}
+.axiom-studio .ai-original-source{display:grid;gap:10px;border:1px solid var(--border);padding:14px;border-radius:10px;background:var(--surface-alt);min-width:0}
+.axiom-studio .ai-original-source h3{font-size:.9rem;font-weight:700}
+.axiom-studio .ai-original-source .ai-buttons{display:flex;gap:8px;flex-wrap:wrap}
+.axiom-studio .ai-original-preview img{display:block;max-height:350px;max-width:100%;object-fit:contain;margin:auto}
+#app.axiom-studio :is(.new,.ai-primary,.ai-secondary,.mini-btn,.icon-btn,.compose-btn,.studio-mode,.send){border-radius:9px;box-shadow:none;font-weight:650;transition:background .14s,border-color .14s,color .14s}
+#app.axiom-studio :is(.new,.ai-primary,.send){min-height:40px;background:var(--brand);border:1px solid var(--brand);color:var(--on-brand)}
+#app.axiom-studio :is(.new,.ai-primary,.send):hover{background:var(--brand-hover);border-color:var(--brand-hover)}
+#app.axiom-studio .ai-secondary{min-height:40px;background:var(--surface);border:1px solid var(--border-strong);color:var(--text)}
+#app.axiom-studio .ai-secondary:hover{background:var(--surface-alt);border-color:var(--brand)}
+#app.axiom-studio :is(.mini-btn,.compose-btn,.studio-mode){min-height:34px}
+#app.axiom-studio .icon-btn{width:36px;min-height:36px}
+#app.axiom-studio :is(.new,.ai-primary,.ai-secondary,.mini-btn,.icon-btn,.compose-btn,.studio-mode,.send):disabled{opacity:.48;cursor:not-allowed;transform:none}
+#app.axiom-studio :is(.studio-mode[aria-selected=true],.studio-mode[aria-expanded=true]){color:var(--brand);background:var(--brand-tint)}
+#app.axiom-studio :is(button,a):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){#app.axiom-studio button{transition:none}}
