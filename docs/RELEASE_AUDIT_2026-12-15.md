@@ -1,6 +1,8 @@
 # Quizer və Mimo buraxılış yoxlaması · 15 dekabr 2026
 
-**Qərar** — Lokal kod, build və müqavilə sınaqları keçib. Canlı buraxılış hələ bağlıdır. Bu mərhələdə istehsal məlumatlarına, workflow versiyalarına, Hosting və Pages saytlarına dəyişiklik edilməyib. Model çağırışı edilməyib.
+**Cari vəziyyət** — 105 bənd saxlanılır. #89–105 üzrə bu branch-in dəyişiklikləri yayımlanmayıb. Bu mərhələdə canlı bazaya, workflow versiyalarına, Hosting və Pages saytlarına müdaxilə edilməyib. Model çağırışı edilməyib. [İcra planı və ölçmələr](AI_TASK_CONTEXT_PLAN_2026-12-15.md) kodla işləyən hissələri ayrıca sınaqdan keçən hissələrdən ayırır.
+
+**Əvvəlki buraxılış** — Quizer Firebase və [Pages](https://github.com/azmath25/quizer/actions/runs/49555829718) üçün c8746bf, [Mimo Pages](https://github.com/azmath25/mimo/actions/runs/49548685219) üçün 7d1e92b təsdiqlənmişdi. Router v2 bir sintetik sorğunu canlı model ilə tamamlamışdı. Bu, yeni branch-in canlı qəbul testi sayılmır.
 
 Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [b1dc2f2](https://github.com/azmath25/mimo-backend/commit/b1dc2f2639d98f21c0b55c10438755f8ff1f48f4) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
 
@@ -14,7 +16,14 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 - [x] Linked Work sənədləri, batch işlərini və quiz importlarını saxlayır. Ayrı problem yaratma və ümumi söhbət siyahıya düşmür. Aktiv link dəyişəndə əvvəlki işlər saxlanır. Xülasə 100 chat işi, 50 tək sənəd, 20 batch, 20 import və 30 quiz ilə məhdudlaşır. Əvvəllər əlaqəsi yazılmamış işlər avtomatik bərpa edilmir. İlk 100-lük sorğu bütün tarixçənin ən son 100 işi olacağına təminat vermir.
 - [x] Planşet menyusu genişlənəndə ayrıca sətirdə açılır. Kiçik ekranlarda görünüş və hesab düymələri böyüdülüb. Natamam LaTeX sonrakı abzası udmur.
 
-## Lokal sübutlar
+## Son lokal yoxlamalar
+
+- AI Studio lokal serverlə 320, 390 və 1280 px-də keçdi. İş statusu, 1/30 nəticəsi və natamam importdan imtina yoxlanıb.
+- 756 tətbiq testi, 162 Functions testi və 19 route üzrə statik build keçdi.
+- Lokal PostgreSQL-də 9 oxu yaddaş növbəsi yaratmadı. 3 qısa AI növbəsindən sonra xülasə gözlədi, 6 növbədən sonra ilk 4-ü seçildi. Sonrakı uzun mesaj ikinci hissəni aktivləşdirdi.
+- 30 yerlik sınaqda 24 təsdiqlənmiş sualdan sonra yalnız 25–30 seçildi. Nəticə riyazi baxış gözləyir. Avtomatik davam canlı işlərə qoşulmayıb.
+
+## Əvvəlki buraxılışın lokal sübutları
 
 | Yoxlama | Nəticə |
 |---|---|
@@ -47,11 +56,11 @@ npm test
 7. İlkin qəbulda Functions və Equations quizlərini müəllim və tələbə rolları ilə açın. 17-ci sualı, şəkilləri, cavabın saxlanmasını, səhifə yenilənməsini və submit-dən sonra PDF-i yoxlayın. Sonra adla oxunuş və davam sualını yoxlayın. Real AI sınaqlarında bir şəkil, məhdud PDF, redaktə, review, retry və cancel seçin. Xərc üzrə hədəf 1 USD, bütün qəbul üçün maksimum 5 USD-dir. Faktiki büdcəni əvvəl yoxlayın. Nəticəsi qeyri-müəyyən işi təkrar göndərməyin.
 8. Xəta olarsa yeni trafik və növbəti yayımı dayandırın. Əvvəlki uyğun Hosting / Pages versiyasını və funksiya commit-ini bərpa edin. Cloud Run trafiki dəyişibsə əvvəlki sağlam revision-a qaytarın. Əvvəlki workflow pinlərini saxlayın. İdarə olunan geri dönüşdə sualları, növbələri, rezervasiyaları və ledger-i silməyin.
 
-## 89 bəndin izlənməsi
+## Master Checklist — 105 bənd
 
-Aşağıda ilkin auditin nömrələri saxlanıb. İlkin statusdakı K kodun mövcudluğunu, Q qismən işi, A açıq işi, V əvvəlki yoxlamanı bildirir. Son sütun bu buraxılış üçün növbəti yoxlamanı göstərir.
+Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğunu, Q qismən işi, A açıq işi, V əvvəlki yoxlamanı bildirir. Son sütun bu buraxılış üçün növbəti yoxlamanı göstərir.
 
-| № | İş | İlkin status | Qəbul və ya qalan iş |
+| № | İş | Status | Qəbul və ya qalan iş |
 |---|---|---|---|
 | 1 | UI framework audit | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 2 | Vahid design system | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
@@ -127,34 +136,34 @@ Aşağıda ilkin auditin nömrələri saxlanıb. İlkin statusdakı K kodun möv
 | 72 | Mimo budget/cost display | Q | Beş qeyri-müəyyən rezervasiyanın uzlaşdırılması qalır |
 | 73 | Mimo shared UI principles | Q | Tam vizual baxış qalır |
 | 74 | Minimal code checks | Q | Lokal build və testlər keçib |
-| 75 | Changed Firebase functions deploy | A | Funksiyalar siyahısı yenilənib. Deploy edilməyib |
-| 76 | Firebase Hosting / release marker | A | Marker yoxlaması skriptdədir. Deploy edilməyib |
-| 77 | Quizer Pages | A | Pages pini dəyişməyib |
-| 78 | Mimo frontend Pages | A | Pages dəyişməyib |
+| 75 | Changed Firebase functions deploy | V | c8746bf üçün 25 funksiya aktiv idi. Bu branch yayımlanmayıb. |
+| 76 | Firebase Hosting / release marker | V | Firebase Hosting c8746bf təsdiqlənmişdi. Yeni dəyişikliklər branch-dədir. |
+| 77 | Quizer Pages | V | Pages c8746bf təsdiqlənmişdi. Əl ilə buraxılış rejimi bərpa olunub. |
+| 78 | Mimo frontend Pages | V | Mimo Pages 7d1e92b təsdiqlənmişdi. |
 | 79 | Real teacher/student tests | A | İki rol ilə canlı qəbul qalır |
-| 80 | Minimum-cost AI acceptance / bugfix | A | Ödənişli qəbul başlanmayıb |
+| 80 | Minimum-cost AI acceptance / bugfix | Q | Əvvəlki Router v2 sınağı 1 çağırış, $0.000155. Şəkil, PDF və redaktə qəbulu açıqdır. |
 | 81 | Chat quiz LaTeX renderer | K | Natamam LaTeX düzəldilib. Real riyazi məzmunla son baxış |
 | 82 | Chat Linked Work right panel | Q | Batch və import əlaqələri əlavə edilib. Tam tarixçənin səhifələnməsi qalır |
 | 83 | Image Chat issue | Q | Şəkil marşrutu və göstərilməsi yoxlanıb. İlkin provider xətası açıqdır |
-| 84 | Quiz retrieval + hybrid Auto | Q | Lokal kontekst, mənbə və yaddaş düzəldilib. Router v2 yayımı və canlı yoxlama qalır |
+| 84 | Quiz retrieval + hybrid Auto | Q | Router v2 yayımlanmışdı. Yeni lokal marşrutların real hesablarla qəbulu qalır. |
 | 85 | Document Input + Results + page selection | K | Seçilmiş səhifələr, sahiblik və heş testləri keçib. Canlı retry və original preview qalır |
 | 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |
 | 87 | Bütün logo/icon/button redesign | Q | Qismən vizual düzəlişlər edilib. Tam ikon və marka auditi qalır |
 | 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |
 | 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
-| 90 | Request Understanding / Task Planner | A | Fast deterministic path; ambiguous intent through one bounded Mimo router; explicit objective and constraints. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 91 | Quiz Topic Distribution Planner | A | Exact topic/difficulty/type quotas; deterministic arithmetic, one planner only where necessary. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 92 | Batch-based Quiz Generation | A | Generate bounded missing slots; shared budget; save accepted checkpoints. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 93 | Duplicate Question Checker | A | Exact hashes and normalized mathematical fingerprints; candidate near-duplicate comparison, review ambiguity. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 94 | Question Count Checker / Missing Question Recovery | A | Count accepted unique slots against per-topic quota; retry only missing slots under finite budget. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 95 | Incremental Artifact Storage / Final Merge | A | Persist individual question revisions and ordered manifest; no full quiz in chat reply. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 96 | General Chat + Auto unification | A | One user-facing default; keep backend chat.general capability and explicit shortcuts. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 97 | Real Task Progress / Plan details | A | Actual stage events, counts, budget state and approval; no fabricated progress or hidden reasoning. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 98 | Final Request Fulfillment Checker | A | Compare explicit requirements to validated outputs; mark partial when unmet. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 99 | Context Manager / Efficient Transfer Routing | A | Server-owned context selection per capability, authorization and version checks; no full history by default. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 100 | Versioned Quiz Artifact / Stable Question References | A | Map display number to stable slot and expected revision; separate read/edit focus; manifest and revision-aware summaries. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 101 | Targeted Quiz Patches | A | Return scoped operations; validate touched fields, duplicate risk, mathematical correctness review and concurrency; diff before save. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 102 | Layered Memory and Context Compaction | A | Separate raw history, compact conversation state and deterministic task manifest; summarize on measured pressure, not every step. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 103 | Prompt Budget / Caching / Output Reservation | A | Per-mode token budgets, mandatory evidence never silently truncated, stable prefixes where supported, actual usage metrics. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 104 | Workflow Context Handoff | A | Pass artifact references, accepted slot IDs, quotas and compact result records; fetch necessary source just-in-time. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
-| 105 | Context Efficiency Acceptance | A | Compare tokens, cost, latency and task fulfillment for Q29 edits, 30-question recovery, follow-ups and ordinary chat; no paid tests by default. Design only; see [AI task/context plan](AI_TASK_CONTEXT_PLAN_2026-12-15.md). |
+| 90 | Request Understanding / Task Planner | Q | Salamlaşma, PDF müzakirəsi, sadə generasiya və konkret redaktələr lokal seçilir. Mürəkkəb niyyətlər Router-ə ötürülür. Ümumi planın təkrar istifadəsi qalır. |
+| 91 | Quiz Topic Distribution Planner | Q | Açıq kvotalar və qalıq bölgüsü lokal yoxlanıb. Sərbəst mətndən bütün kvotaları çıxarmaq qalır. |
+| 92 | Batch-based Quiz Generation | Q | Maksimum 6 yer, büdcə rezervasiyası və cəhd həddi lokal işləyir. Davamlı iş növbəsinə qoşulmayıb. |
+| 93 | Duplicate Question Checker | Q | Normallaşdırılmış sual mətnləri yoxlanır. Eyni mətnli fərqli variantlara müəllim baxır. Semantik yaxınlıq açıqdır. |
+| 94 | Question Count Checker / Missing Question Recovery | Q | Çat çatışmayan sayı göstərir. Yalnız boş yerlərin doldurulması lokal yoxlanıb. Avtomatik davam üçün #95 lazımdır. |
+| 95 | Incremental Artifact Storage / Final Merge | Q | Versiyalı manifest, ayrıca reviziya və sıralı birləşmə yoxlanıb. Saxlama yeri, miqrasiya və atomik yazma açıqdır. |
+| 96 | General Chat + Auto unification | K | Studio və üzən köməkçidə Auto əsas rejimdir. chat.general, qısa əmrlər və köhnə söhbətlər saxlanılır. |
+| 97 | Real Task Progress / Plan details | Q | İşin server statusu və nəticənin sayı görünür. Çoxhissəli işin canlı hadisələri, büdcəsi və təsdiq ekranı qalır. |
+| 98 | Final Request Fulfillment Checker | Q | Say, təkrar, sintaksis, cavab strukturu və tip üzrə yoxlamalar var. Mövzu və çətinliyin mənası, riyazi doğruluq insan baxışı tələb edir. |
+| 99 | Context Manager / Efficient Transfer Routing | Q | Məcburi mətn bütöv qalır. Rejimə görə tarixçə və xülasə azalır. Uzun dialoq üçün əlavə mənbə seçimi qalır. |
+| 100 | Versioned Quiz Artifact / Stable Question References | Q | Bağlı draft versiyası və sual reviziyası yoxlanır. Hazırlanan artefaktın daimi reviziya xəritəsi #95-dən asılıdır. |
+| 101 | Targeted Quiz Patches | Q | Q29 lokal seçilir, seçimlər ləqəblə gedir. Bal dəyişməsi modelsizdir. Təsdiqdən əvvəl dəyişiklik və seçilmiş suallarda təkrar xəbərdarlığı göstərilir. Bütün bank üzrə yoxlama yoxdur. |
+| 102 | Layered Memory and Context Compaction | Q | Xülasə üçün ölçü və istifadə həddi əlavə edilib. Lokal quiz oxunuşu AI xülasəsi yaratmır. Uzun dialoq üzrə keyfiyyət sınağı qalır. |
+| 103 | Prompt Budget / Caching / Output Reservation | Q | JSON həcmi, rejim və dəqiq mənbə yoxlanır. Provider tokenləri, keş və çıxış ehtiyatının model üzrə idarəsi açıqdır. |
+| 104 | Workflow Context Handoff | Q | Lokal ötürmədə boş yerlər, bir kvota və qısa təkrar nümunələri istifadə olunur. Mimo növbəsinə bağlanmayıb. |
+| 105 | Context Efficiency Acceptance | Q | Sintetik bayt müqayisəsi, Q29, 24/30 bərpa və xərclə bağlı dayanma sınaqları keçdi. Canlı token, gecikmə və xərc fərqi ölçülməyib. |

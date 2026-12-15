@@ -91,6 +91,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('#ai-choose-mode').wait_for()
   assert page.evaluate('document.documentElement.scrollWidth')<=width
   page.locator('#ai-choose-mode').click()
+  assert page.locator('[data-mode=chat]').is_hidden()
+  assert page.locator('[data-mode=auto]').is_visible()
   page.locator('[data-mode=auto]').click()
   for n,text in [(17,"Show published Q17 from Algebra quiz"),(18,"Show Q18")]:
    page.locator('#ai-prompt').fill(text)
@@ -123,8 +125,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
   page.evaluate("delete window.lastPayload")
-  page.locator('#ai-choose-mode').click()
-  page.locator('[data-mode=auto]').click()
+  # A fresh conversation should route without manually selecting Auto.
   page.locator('#ai-prompt').fill('Give me a hint')
   page.locator('#ai-send').click()
   page.wait_for_function("window.lastPayload !== undefined")
@@ -134,9 +135,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.locator('#ai-send').is_enabled()
   page.locator('#ai-choose-mode').click()
   page.locator('[data-mode=quiz]').click()
-  page.locator('#ai-prompt').fill('Generate algebra')
+  page.locator('#ai-prompt').fill('Generate 30 questions on algebra')
   page.locator('#ai-send').click()
+  page.locator("#ai-pending-reply .ai-reply-progress-label").filter(has_text="Running").wait_for()
   page.get_by_text("Preview quiz",exact=True).wait_for()
+  page.get_by_text("1 / 30 distinct questions · 29 missing",exact=True).wait_for()
+  page.once("dialog",lambda d:d.dismiss())
+  page.get_by_text("Preview quiz",exact=True).click()
+  assert "ai.html" in page.url
   assert page.evaluate('lastPayload.capability')=='quiz.generate'
   expected=r"\quiztitle{Algebra}"+"\n"+r"\begin{problem}Solve $x=2$.\answer{2}\end{problem}"
   page.evaluate("""Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{
@@ -154,7 +160,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert manual.evaluate("(e)=>e.selectionStart===0 && e.selectionEnd===e.value.length")
   assert page.evaluate("document.documentElement.scrollWidth")<=width
   page.get_by_text('Edit',exact=True).first.click()
-  assert page.locator('#ai-prompt').input_value()=='Generate algebra'
+  assert page.locator('#ai-prompt').input_value()=='Generate 30 questions on algebra'
   page.get_by_text('Cancel edit').click()
   assert page.locator('.ai-latex-report').count()==0
   page.locator('#ai-choose-mode').click()
@@ -226,6 +232,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.locator('#quiz-sources').inner_text().startswith('2 selected')
   page.locator('#ai-prompt').fill('Use both questions. Correct the wording.')
   page.locator('#ai-send').click()
+  page.locator("#ai-pending-reply .ai-reply-progress-label").filter(has_text="Running").wait_for()
   page.get_by_text("Preview quiz",exact=True).wait_for()
   assert page.evaluate("lastPayload.capability")=="quiz.generate"
   assert page.evaluate("lastPayload.inputs[1].refs.map(x=>x.role)")==["user","assistant"]

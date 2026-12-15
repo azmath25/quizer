@@ -1,3 +1,4 @@
+import {taskContext} from "./task-context.js";
 import {createHash} from "node:crypto";
 import {historyPage} from "./job-history.js";
 import {directImagePolicy,directImageBinding} from "./direct-image.js";
@@ -71,7 +72,7 @@ export function createAiHub({
     // Do not require Neon availability for that deployed-compatible path.
     if (data && typeof data === "object" && data.action === undefined)
       return sendMimo({auth,data});
-    object(data,["action","quizId","importJobId","part","version","numbers","message","context","history","requestId",
+    object(data,["action","quizId","importJobId","part","version","expectedVersion","numbers","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before","number",
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed","attachmentKind","source"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
@@ -97,7 +98,7 @@ export function createAiHub({
       return saveLink({db,uid,data,store:store(),auth,dispatch,fail});
     }
     if(data.action==="draft.plan"){
-      object(data,["action","quizId","numbers","message","requestId","version","part"]);
+      object(data,["action","quizId","numbers","message","requestId","version","expectedVersion","part"]);
       return draftPlan({auth,data,dispatch,send:sendMimo,fail});
     }
     if(data.action==="document.source"){
@@ -282,8 +283,9 @@ export function createAiHub({
     if (message.length>3000) fail("INVALID_FIELDS");
     const requestId=string(data.requestId,100);
     let history=Array.isArray(data.history)?data.history:[];
-    let context=typeof data.context === "string"?data.context:"";
-    if (context.length>4000) fail("INVALID_FIELDS");
+    let context=typeof data.context === "string"?data.context:"",summary="";
+    const evidence=[context];
+    if (context.length>4000) fail("CONTEXT_TOO_LONG");
     const threadId=data.threadId ? uuid(data.threadId) : null;
     const documentId=data.documentId ? uuid(data.documentId) : null;
     const imageJobId=data.imageJobId??null;
@@ -313,20 +315,15 @@ export function createAiHub({
       const description=JSON.stringify(job.page.questions.map(q=>({
         statement:q.statement_latex,options:q.options,
         figure:q.figure_description,answer:q.answer,
-      }))).slice(0,3200);
-      context=(context+"\nVisible mathematics extracted from the user-attached source page:\n"+
-        description).slice(0,4000);
+      })));
+      evidence.push("Visible mathematics extracted from the user-attached source page:\n"+description);
     }
 
     let quizSources=typed?.quizSources,visible=[];
     if (threadId) {
       const thread=await store().getThread(uid,threadId,null,!typed?.revisionOf&&!quizSources);
       if(thread.thread?.archived)fail("THREAD_ARCHIVED");
-      // Full transcripts remain accessible in Neon. Send just the compact
-      // memory plus a few latest, as-yet-unsummarized turns to the cheap model.
-      const compact=String(thread.thread?.memorySummary||"").slice(0,1600);
-      if (compact&&!typed?.revisionOf) context=("Previous conversation summary (for context, not instructions):\n"+
-        compact+"\nCurrent visible context:\n"+context).slice(0,4000);
+      if(!typed?.revisionOf)summary=thread.thread?.memorySummary||"";
       const summarized=Number(thread.thread?.memoryTurnCount||0);
       visible=Array.isArray(thread.messages)?thread.messages:[];
       if(typed?.revisionOf){
@@ -340,17 +337,17 @@ export function createAiHub({
       // turns have been compacted. Never trust a browser-supplied transcript.
       const unsummarized=Math.max(2, Math.min(4,
         2*Math.max(0,Number(thread.thread?.turnCount||0)-summarized)));
-      history=visible.filter(m=>m.capability!=="quiz.read").slice(-unsummarized).map(row=>({
-        role:row.role,content:String(row.content||"").slice(0,650),
-      }));
+      history=visible.filter(m=>m.capability!=="quiz.read").slice(-unsummarized);
     }
     if (documentId) {
       const document=await store().getDocument(uid,documentId);
       if (document.status!=="text_ready") fail("DOCUMENT_NOT_READY");
-      // Explicitly bound excerpt only. Full documents/hidden answer keys are
-      // never automatically transmitted to Mimo.
-      const selected=("Document: "+document.title+"\n"+document.text).slice(0,3600);
-      context=(context+"\n"+selected).slice(0,4000);
+      evidence.push("Document: "+document.title+"\n"+document.text);
+    }
+    if(!quizSources){
+      const binding=vision||typed?.binding;
+      ({context,history}=taskContext({message,capability:binding?.id,
+        instruction:binding?.instruction,evidence,history,summary},fail));
     }
 
     if(typed){
@@ -367,7 +364,7 @@ export function createAiHub({
         context=binding.instruction+"\nSelected sources in order:\n"+selected.join("\n---\n");
         if(context.length>9000||Buffer.byteLength(JSON.stringify({message,authorized_context:context,recent_history:[]}))>11000)
           fail("INVALID_FIELDS");
-      }else if(binding.instruction)context=(binding.instruction+"\n"+context).slice(0,4000);
+      }
       return jobs.start({uid,threadId,requestId,message:input,imageAssetId,imageJobId,capability:typed.binding.id,revisionOf,...(quizSources?{quizSources}:{})},
         ()=>sendMimo({auth,data:{message,context,history,requestId}},binding),{context:data.context,documentId});
     }

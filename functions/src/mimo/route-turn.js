@@ -1,3 +1,5 @@
+import {smallTalk} from "./task-context.js";
+import {localEdit,requestedCount} from "../../shared/quiz-intent.js";
 import {registry} from "./capabilities.js";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 
@@ -142,8 +144,19 @@ export async function routeTurn(auth,data,send,fail,getMetadata=async()=>({})){
   if(typeof data.message!=="string"||!data.message.trim()||data.message.length>3000||
     typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,90}$/.test(data.requestId)||
     (data.attachmentKind!=null&&!["image","pdf"].includes(data.attachmentKind)))fail("INVALID_FIELDS");
+  // The PDF route has exactly one legal capability. Image attachments
+  // remain ambiguous because they may target a linked draft.
+  if(data.attachmentKind==="pdf")return {action:"workflow",capability:"document.discuss"};
   const local=!data.attachmentKind&&localQuizRead(data.message);
   if(local)return local;
+  if(!data.attachmentKind){
+    const text=data.message.trim(),edit=localEdit(text);
+    if(edit)return {action:"plan",title:"",numbers:[edit.number]};
+    if(smallTalk(text))return {action:"workflow",capability:"chat.general"};
+    if(requestedCount(text)&&(/^(?:create|generate|write|make)\s+(?:me\s+)?(?:a\s+)?\d+[- ](?:questions?|problems?)(?:\s+quiz)?(?:\s+(?:on|about|for|in|covering)\s+[^.!?]+)?[.!]?$/i.test(text)||
+      /^\d+\s+suallıq\s+[^.!?]*?(?:quiz|testi?|sınaq|sınağı)\s+(?:hazırla|yarat|düzəlt)[.!]?$/iu.test(text)))
+      return {action:"workflow",capability:"quiz.generate"};
+  }
   const metadata=await getMetadata();
   let context;
   try{context=routeContext(data,metadata);}catch{return fail("INVALID_FIELDS");}

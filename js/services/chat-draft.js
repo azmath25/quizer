@@ -1,3 +1,4 @@
+import {localEdit} from "../../shared/quiz-intent.js";
 import {applyPlan,checkDiagramReferences} from "./draft-plan.js";
 import {privateDiagramCopy} from "../components/preview-images.js";
 
@@ -21,18 +22,21 @@ export async function findDraft(api,title,linked,choose){
   return choices.length===1?choices[0]:choose(choices);
 }
 
-export async function editFromChat(plan,linked,file,{api,upload,choose,approve,current,propose}){
+export async function editFromChat(plan,linked,file,{api,upload,choose,approve,current,propose,message=""}){
   const target=await findDraft(api,plan.title,linked,choose);
   if(!target||!current())return;
   const quizId=target.id;
   if(plan.action==="plan"){
+    const local=localEdit(message);
+    if(local?.points&&plan.numbers.length===1&&plan.numbers[0]===local.number&&target.version!=null)
+      return applyPlan(target,{version:target.version,ops:[{op:"edit",...local}]},{api,current,approve});
     const selection=plan.numbers.length?"questions "+plan.numbers.join(", "):"all questions";
     if(!approve("Send "+selection+" and their answers from "+target.title+" to Mimo for an edit proposal?"))return;
-    return applyPlan(target,await propose(quizId,plan.numbers),{api,current,approve});
+    return applyPlan(target,await propose(quizId,plan.numbers,target.version),{api,current,approve});
   }
   const {draft,items}=await api("getQuizDraft",{quizId});
-  if(plan.action==="image"&&target.version!=null&&target.version!==draft.version)
-    throw Error("Draft changed. Reopen the conversation and select the diagram again.");
+  if(target.version!=null&&target.version!==draft.version)
+    throw Error("Draft changed. Reopen the conversation and select the target again.");
   const title=draft.title||target.title;
   const save={quizId,expectedDraftVersion:draft.version};
   if(!current())return;

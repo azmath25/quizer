@@ -19,6 +19,7 @@ export function canUseMimoTeacherChat(session = getSession()) {
 export function mimoChatErrorMessage(error) {
   const reason = String(error?.details?.reason || error?.details?.code || "");
   const code = String(error?.code || "").replace(/^functions\//, "");
+  if(reason==="CONTEXT_TOO_LONG")return "The selected source exceeds the prompt budget. Choose a shorter excerpt or fewer questions. Nothing was sent to Mimo.";
   if(reason==="CHAT_BUSY")return "Another AI job is running. Inspect Jobs before sending again.";
   if (reason === "RATE_LIMITED") {
     return "Quizer limit reached (4 requests per minute or 250 per UTC day). Please try later.";
@@ -68,13 +69,14 @@ export async function sendTeacherChatMessage({
     .filter((item) => item && (item.role === "user" || item.role === "assistant"))
     .slice(-8)
     .map((item) => ({role: item.role, content: String(item.content || "").slice(0, 1200)}));
+  if(String(context||"").length>4000)throw Error("Select a shorter source. The context exceeds 4,000 characters.");
   const payload = {
     action: "chat.send",
     ...(threadId ? {threadId} : {}),
     ...(imageJobId ? {imageJobId} : {}),
     ...(imageAssetId ? {imageAssetId} : {}),
     message: text,
-    context: String(context || "").slice(0, 4000),
+    context: String(context || ""),
     history: boundedHistory,
     requestId,
   };
@@ -106,6 +108,8 @@ export async function sendTeacherChatMessage({
 export function mimoHistoryErrorMessage(error) {
   const code=String(error?.code||"").replace(/^functions\//,"");
   const reason=String(error?.details?.reason||"");
+  if(reason==="CONTEXT_TOO_LONG")return mimoChatErrorMessage(error);
+  if(reason==="DRAFT_CHANGED")return "The draft has changed. Reopen the draft and check the question number before asking again.";
   if(reason==="DRAFT_TOO_LONG")return "Please request fewer questions at once. Include the question numbers.";
   if(reason==="THREAD_NOT_FOUND")return "This conversation is no longer available to this account.";
   if(code==="not-found")return "Saved-chat service is not available. The Firebase mimoAiHub function may not be deployed.";

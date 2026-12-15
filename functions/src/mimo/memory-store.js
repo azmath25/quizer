@@ -122,6 +122,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
         `SELECT * FROM (
            SELECT id,role,body,request_id,mimo_run_id,image_asset_id,image_job_id,capability,revision_of,created_at
            FROM quizer_ai.messages WHERE owner_uid=$1 AND thread_id=$2
+             ${recentOnly?"AND capability IS DISTINCT FROM 'quiz.read'":""}
              AND ($3::uuid IS NULL OR (created_at,id) <
                (SELECT created_at,id FROM quizer_ai.messages
                  WHERE owner_uid=$1 AND thread_id=$2 AND id=$3::uuid))
@@ -200,6 +201,14 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
             WHERE owner_uid=$1 AND thread_id=$2 AND capability IS DISTINCT FROM 'quiz.read'
             ORDER BY created_at ASC,id ASC OFFSET $3 LIMIT 8`,
           [row.owner_uid,row.id,Number(row.memory_turn_count)*2]);
+        // Short conversations can wait for reuse. A new eligible turn
+        // re-arms idle threads. No watermark is advanced by deferral.
+        if(!memoryDue(Number(row.turn_count)-Number(row.memory_turn_count),turns.rows)){
+          await client.query("UPDATE quizer_ai.threads SET memory_status='idle' WHERE id=$1 AND owner_uid=$2",
+            [row.id,row.owner_uid]);
+          await client.query("COMMIT");
+          return null;
+        }
         await client.query(
           `UPDATE quizer_ai.threads SET memory_status='running',
             memory_claim_id=$3,memory_claimed_at=now()
@@ -290,4 +299,10 @@ export function sharedAiMemoryStore(connectionString) {
     if (previous) void previous.close().catch(() => {});
   }
   return activeStore;
+}
+
+// Evaluate at claim time under the thread lock, including turns that arrived
+// while the scheduler was waiting. Bound the measured window to four pairs.
+export function memoryDue(turns,rows){
+  return turns>=3&&(turns>=6||rows.reduce((n,row)=>n+Buffer.byteLength(row.body),0)>=2600);
 }

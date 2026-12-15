@@ -1,3 +1,4 @@
+import {questionKey} from "../../shared/quiz-fulfillment.js";
 import {validateProblem,validateSettings} from "../../shared/schema.js";
 import {privateDiagramCopy} from "../components/preview-images.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
@@ -99,7 +100,18 @@ export async function applyPlan(target,plan,{api,current,approve}){
   }
   check(order.length<=100&&writes.length+remove.length<=60);
   if(!diff.length)return;
-  if(!current()||!approve(draft.title+" · version "+draft.version+"\n\n"+diff.join("\n\n")+"\n\nSave to private draft only?"))return;
+  // Compare the inspected scope without fetching other private questions.
+  const prompts=new Map(),replacements=new Map(writes.filter(w=>w.copy).map(w=>[w.id,w.copy.content.statementLatex]));
+  const warnings=[];
+  for(const [i,id] of order.entries()){
+    const prompt=replacements.get(id)??originals.get(id)?.content?.statementLatex;
+    if(!prompt)continue;
+    const key=questionKey(prompt);
+    if(prompts.has(key))warnings.push("Q"+(i+1)+" repeats the prompt of Q"+prompts.get(key)+".");
+    else prompts.set(key,i+1);
+  }
+  if(replacements.size)warnings.push("Check the changed mathematics and answer keys before saving.");
+  if(!current()||!approve([draft.title+" · version "+draft.version,...warnings,...diff,"Save to private draft only?"].join("\n\n")))return;
   const upsertItems=[];
   for(const {id,adding,points,copy,slot} of writes){
     if(!current())return;

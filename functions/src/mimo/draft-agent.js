@@ -1,3 +1,4 @@
+import {localEdit} from "../../shared/quiz-intent.js";
 import {createHash} from "node:crypto";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 const hash=s=>createHash("sha256").update(s).digest("hex");
@@ -14,19 +15,34 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
      typeof message!=="string"||!message.trim()||message.length>3000||typeof requestId!=="string"||!/^[-\w]{16,90}$/.test(requestId))fail("INVALID_FIELDS");
   const read=async(action,args)=>(await dispatch(auth,{apiVersion:2,action,quizId,...args})).data;
   const {draft,quiz,questions,items}=await read("getQuizDraft",numbers.length?{}:{includeContent:true});
-  if(quiz?.ownerId!==auth.uid||draft.itemOrder.length>100)fail("ROLE_REQUIRED");
+  if(quiz?.ownerId!==auth.uid||quiz.lifecycle!=null&&quiz.lifecycle!=="active"||draft.itemOrder.length>100)fail("ROLE_REQUIRED");
   const selected=numbers.length?[...new Set(numbers)]:draft.itemOrder.map((_,i)=>i+1);
   if(selected.some(n=>!Number.isInteger(n)||n<1||n>draft.itemOrder.length))fail("INVALID_FIELDS");
   if(selected.length>60)fail("DRAFT_SELECTION_LIMIT");
-  if(data.version!==undefined&&draft.version!==data.version)fail("DRAFT_CHANGED");
+  if([data.version,data.expectedVersion].some(v=>v!==undefined&&draft.version!==v))fail("DRAFT_CHANGED");
+  const explicit=localEdit(message);
+  if(explicit&&(selected.length!==1||selected[0]!==explicit.number))fail("INVALID_FIELDS");
+  if(explicit?.points)return {version:draft.version,parts:1,ops:[{op:"edit",...explicit}]};
+  const aliases=new Map();
   const ids=selected.map(n=>draft.itemOrder[n-1]),rows=[...(questions||[])];
-  if(!questions)for(let i=0;i<ids.length;i+=20)rows.push(...(await read("getQuizDraftItems",{itemIds:ids.slice(i,i+20)})).items);
+  if(!questions)for(let i=0;i<ids.length;i+=20){
+    const page=await read("getQuizDraftItems",{itemIds:ids.slice(i,i+20)});
+    if(page.draftVersion!=null&&page.draftVersion!==draft.version)fail("DRAFT_CHANGED");
+    rows.push(...page.items);
+  }
   const source=ids.map((id,i)=>{
     const row=rows.find(q=>q.itemId===id);
     if(!row?.content||!row.grading)fail("INVALID_FIELDS");
-    if(items&&items.find(slot=>slot.itemId===id)?.problemRevisionId!==row.problemRevisionId)fail("DRAFT_CHANGED");
-    return {number:selected[i],statement:row.content.statementLatex,choices:row.content.options?.length?row.content.options:undefined,
-      answer:row.grading.correctOptionId??row.grading.acceptedAnswers,solution:row.grading.explanationLatex||undefined,points:row.points};
+    const slot=items?.find(s=>s.itemId===id);
+    if(items&&(!slot||slot.problemRevisionId!==row.problemRevisionId||slot.problemId!==row.problemId))
+      fail("DRAFT_CHANGED");
+    const choices=row.content.options||[];
+    const options=choices.map(({textLatex},index)=>({id:"C"+(index+1),textLatex}));
+    const key=choices.findIndex(c=>c.id===row.grading.correctOptionId);
+    if(choices.length&&key<0)fail("INVALID_FIELDS");
+    if(choices.length)aliases.set(selected[i],new Map(options.map((o,index)=>[o.id,choices[index].id])));
+    return {number:selected[i],statement:row.content.statementLatex,choices:choices.length?options:undefined,
+      answer:choices.length?options[key].id:row.grading.acceptedAnswers,solution:row.grading.explanationLatex||undefined,points:row.points};
   });
   // Partition by the actual escaped transport size as well as operation count.
   // A single callable makes at most one paid request, pinned to the inspected version.
@@ -52,7 +68,13 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
   const meta={version:draft.version,parts:parts.length};
   if(parts.length>1&&data.version===undefined)return meta;
   const batch=parts[part],allowed=new Set(batch.map(q=>q.number));
-  const scope=parts.length===1?"":`\nBatch ${part+1} of ${parts.length}. Apply the request only to the supplied original numbers. Never infer other questions. Omit unaffected questions. Use [] when no local changes apply. Only batch 1 may propose global settings. Do not add, move or remove across batches.`;
+  const scope=explicit?"\nOnly edit the supplied question. Keep its topic, choices and points. Supply the replacement statement and a worked solution. Return an answer if it changes. Use the supplied choice alias for a choice answer.":
+    parts.length===1?(numbers.length?"\nOnly edit, move or remove the specified questions. No settings or additions.":""):`\nBatch ${part+1} of ${parts.length}. Apply the request only to the supplied original numbers. Never infer other questions. Omit unaffected questions. Use [] when no local changes apply. Only batch 1 may propose global settings. Do not add, move or remove across batches.`;
+  if(numbers.length&&!questions){
+    const fresh=await read("getQuizDraft",{});
+    if(fresh.quiz?.ownerId!==auth.uid||fresh.draft?.version!==draft.version||
+       selected.some((n,i)=>fresh.draft.itemOrder[n-1]!==ids[i]))fail("DRAFT_CHANGED");
+  }
   const result=await send({auth,data:{requestId:"plan_"+hash(JSON.stringify([requestId,quizId,draft.version,part])),message:prompt+scope,context:contextFor(batch)}},
     {...MIMO_CHAT_CONFIG,id:"draft.plan",execution:"interactive"});
   let ops;
@@ -61,6 +83,24 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
       ops.some(o=>!o||!["edit","move","remove","settings","add"].includes(o.op)||
         (parts.length>1&&o.op!=="edit"&&!(part===0&&o.op==="settings"))||
         (["edit","move","remove"].includes(o.op)&&!allowed.has(o.number))))fail("MIMO_INVALID_RESPONSE");
+  const touched=new Set();
+  for(const op of ops){
+    if(numbers.length&&["settings","add"].includes(op.op))fail("MIMO_INVALID_RESPONSE");
+    if(explicit&&(op.op!=="edit"||Object.hasOwn(op,"points")))fail("MIMO_INVALID_RESPONSE");
+    if(op.op!=="edit")continue;
+    if(touched.has(op.number)||Object.keys(op).length<3||
+       Object.keys(op).some(k=>!["op","number","answer","statement","solution","points"].includes(k))||
+       ["statement","answer","solution"].some(k=>Object.hasOwn(op,k)&&(typeof op[k]!=="string"||!op[k].trim()))||
+       (Object.hasOwn(op,"points")&&(!Number.isFinite(op.points)||op.points<=0||op.points>1000)))
+      fail("MIMO_INVALID_RESPONSE");
+    touched.add(op.number);
+    if(explicit&&(!op.statement||!op.solution))fail("MIMO_INVALID_RESPONSE");
+    if(op.answer&&aliases.has(op.number)){
+      const original=aliases.get(op.number).get(op.answer);
+      if(!original)fail("MIMO_INVALID_RESPONSE");
+      op.answer=original;
+    }
+  }
   return {...meta,ops};
 }
 

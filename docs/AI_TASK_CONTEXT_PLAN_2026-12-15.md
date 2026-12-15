@@ -1,6 +1,6 @@
 # Quizer + Mimo: task execution and context engineering — proposed design
 
-Status: design only, no code, database, workflow publication or deployment change. Extend existing Router, draft.plan, memory-store, compact-memory, typed execution and job infrastructure instead of replacing them.
+Branch implementation is in progress. The December 15 checkpoint below records what runs today. The contract describes the intended end state. Extend existing Router, draft.plan, memory-store, compact-memory, typed execution and job infrastructure instead of replacing them.
 
 ## Contract
 
@@ -22,9 +22,9 @@ Priority: current user request and task rules; authoritative target revision and
 
 Router receives request + minimal authorized candidate titles/counts/focus and attachment type; general chat gets compact relevant dialogue only; generation receives batch quota and selected duplicate descriptors; edit gets exact selected question and constraints; checker gets only data necessary for that check. Do not include raw full documents or all solutions in each call. No provider access to arbitrary DB, private credentials or other users' records. Keep stable versioned system prompt prefix and narrow output schema; apply provider-specific prefix caching only when supported and measure hits. Reserve output space based on actual model limits; never silently cut mandatory input at a character cap. Use bounded escalation when context insufficient. Track actual input/output/cached tokens, total calls, per-stage cost/latency, duplicate rejects, accepted count and final fulfillment. Proposed token targets are tunable, not hard guarantees.
 
-## Existing code inspected
+## Baseline before this checkpoint
 
-functions/src/mimo/ai-hub.js currently assembles memory/history and slices some context to 4000 characters; memory-store.js and compact-memory.js already implement bounded periodic summaries; draft-agent.js already supports selected question positions and version-pinned chunks. Preserve these foundations and replace broad slicing with budgeted selection. Task 89 recovers a valid TeX prefix but does not generate missing questions. Mimo typed flow/worker manager provide execution primitives; use bounded parent orchestration rather than assume arbitrary graph cycles are supported.
+functions/src/mimo/ai-hub.js originally assembled memory/history and sliced some context to 4000 characters; memory-store.js and compact-memory.js already implement bounded periodic summaries; draft-agent.js already supports selected question positions and version-pinned chunks. Preserve these foundations and replace broad slicing with budgeted selection. Task 89 recovers a valid TeX prefix but does not generate missing questions. Mimo typed flow/worker manager provide execution primitives; use bounded parent orchestration rather than assume arbitrary graph cycles are supported.
 
 ## Acceptance
 
@@ -55,3 +55,48 @@ functions/src/mimo/ai-hub.js currently assembles memory/history and slices some 
 - 103. Prompt Budget / Caching / Output Reservation: Per-mode token budgets, mandatory evidence never silently truncated, stable prefixes where supported, actual usage metrics.
 - 104. Workflow Context Handoff: Pass artifact references, accepted slot IDs, quotas and compact result records; fetch necessary source just-in-time.
 - 105. Context Efficiency Acceptance: Compare tokens, cost, latency and task fulfillment for Q29 edits, 30-question recovery, follow-ups and ordinary chat; no paid tests by default.
+
+## December 15 implementation checkpoint
+
+The branch is based on 00a6149. The production code, database and Mimo workflows were left unchanged in this round.
+
+### Connected Quizer paths
+
+- **90, 96** — Auto is the common entry point. An explicit read, an unambiguous greeting, a PDF discussion, a supported quiz creation command or a supported Q29 edit can bypass paid classification. Auto still uses a bounded Router for ambiguous intent. A greeting may require a general chat response. A read or a simple point change needs no model.
+- **89, 93, 94, 97, 98** — The chat card and typed results check parsed prompts against an unambiguous requested count even if TeX ends cleanly. Repeated prompts are flagged for review without changing the original source. The teacher can decline the partial import. Pending labels use the job receipt. No completion percentage is inferred.
+- **99–101** — The draft version seen in chat travels separately from the multi-part edit cursor. The server resolves authorized slots and choice aliases, checks pinned revisions, and rejects out-of-scope operations. The existing private draft save verifies the expected version after diff approval. Duplicate warnings cover inspected statements only. Review the mathematics independently.
+- **102–103** — Preserve exact evidence or stop before inference. Use complete recent messages within soft history envelopes of 2600 UTF-8 bytes for general chat, 1400 for quiz generation and 1800 for other modes. Existing input limits still apply. Local reads are excluded before selecting recent history. For short conversations the summary claim can wait for six eligible turns. From three turns onward, 2600 bytes across the bounded segment also qualify. Deferral leaves the watermark unchanged. These thresholds are initial tuning choices.
+
+### Batch contract and storage proposal for 91–95, 97–98 and 104
+
+The pure transitions in functions/src/mimo/quiz-task.js are exercised offline. They do not enqueue paid work. The normal quiz.generate path still submits one request.
+
+1. Normalize a teacher-approved request into positive quotas by topic, difficulty and type. Split only an unspecified remainder, rejecting inconsistent totals. Each numbered slot has a stable position, group, attempt count and optional revision digest.
+2. Atomically reserve a call against the expected manifest version, job limit and shared micro-USD ceiling. Send only one group, at most six missing slots, and up to eight short prompts to avoid. Never raise the existing per-run cap. A reservation is a worst-case commitment independent of invoice totals.
+3. Accept a valid prefix, reject duplicate statements and invalid keys, and persist only newly accepted question revisions. Retry gaps only. Two consecutive empty rounds, three attempts at a slot, cancellation, a call limit or a budget stop end ordinary scheduling. Keep an unknown outcome in attention until reconciled. Reject stale completions.
+4. Verify revision digests and merge in slot order for private review. A partial merge requires explicit approval. A full structural count does not verify topic, difficulty or mathematical correctness.
+
+Proposed logical records, pending placement and migration review:
+
+| Record | Unique key | Required contents |
+|---|---|---|
+| Generation task | owner + task | Thread, original request, quotas, ordered slots, version, status, shared cap, reservations and counters |
+| Batch receipt | owner + task + call | Expected version, requested slots, idempotency key, external run reference, outcome and measured usage |
+| Immutable revision | owner + task + slot + digest | Parsed question, validated key, source receipt and fingerprint |
+
+Before enabling dispatch, implement an owner-scoped transactional adapter. Compare the manifest version and insert the reservation in the same transaction. Commit the receipt, accepted revisions and new manifest atomically. Resume by receipt identity after a crash. A duplicate delivery must yield the saved receipt. Rehearse the migration on disposable storage and check cancellation and conflicting workers. No production table, collection or migration was selected.
+
+### 105 — Offline evidence
+
+Use npm run prepare:backend before the Functions tests. The focused cases are in functions/test/task-context.test.mjs, functions/test/quiz-task.test.mjs and functions/test/mimo-ai-hub.test.mjs. The synthetic chat fixture has a 1600-character summary and four 650-character messages.
+
+| Scenario | Observed result |
+|---|---|
+| Greeting | Serialized JSON fell from 4478 to 63 UTF-8 bytes |
+| Follow-up | Serialized JSON fell from 4494 to 1441 UTF-8 bytes |
+| Q29 of 60 | One selected question, one mocked proposal, zero raw choice identifiers in the prompt |
+| Points only | Zero model calls, one version-checked draft save |
+| Resume 24 of 30 | Only slots 25–30 were requested. All first 24 revisions were preserved |
+| Short but well-formed result | One of 30 displayed with 29 missing. Declining review kept the user in chat |
+
+The byte comparison excludes provider wrappers and system prompts. Actual input, output and cached tokens, provider latency, billed cost and answer quality require separate measurements. No paid model or live sign-in was used.

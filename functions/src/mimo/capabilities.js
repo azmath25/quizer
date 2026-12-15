@@ -1,3 +1,4 @@
+import {quizProgress,progressText} from "../../shared/quiz-fulfillment.js";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 import {recoverQuizArtifact} from "../../shared/quiz-artifact.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
@@ -53,7 +54,7 @@ export function decodeRequest(data,fail){
       check(input,["name","type","value"]);
       if(typeof input.value!=="string"||!input.value.trim()||input.value.length>4000)fail("INVALID_FIELDS");
       if(name==="message")request.message=input.value;
-      else parts.push(name+"\n"+input.value);
+      else parts.push(name==="context"?input.value:name+"\n"+input.value);
     }else if(input.type==="document"&&name==="document"){
       check(input,["name","type","asset_id"]);
       if(!input.asset_id)fail("INVALID_FIELDS");
@@ -71,13 +72,18 @@ export function decodeRequest(data,fail){
   return {binding,request,quizSources,revisionOf:data.revision_of??null};
 }
 
-export function typedResult({runId,reply},capability){
+export function typedResult({runId,reply,message},capability){
   const outputs=[{name:"reply",type:"text",value:reply}];
   if(registry[capability]?.output==="quiz_draft"){
     const artifact=recoverQuizArtifact(reply);
     if(artifact&&(capability!=="problem.generate"||artifact.count===1)){
       outputs.push({name:"quiz",type:"quiz_draft",value:artifact});
-      if(artifact.partial)outputs.push({name:"diagnostics",type:"quality_report",value:[`Partial quiz: ${artifact.count} valid questions recovered. The invalid ending was excluded; review before import.`]});
+      const progress=quizProgress(artifact,message);
+      if(progress.review){
+        const issues=[progressText(progress)];
+        if(artifact.partial)issues.unshift("Partial quiz: "+artifact.count+" valid questions recovered. The invalid ending was excluded; review before import.");
+        outputs.push({name:"diagnostics",type:"quality_report",value:issues.filter(Boolean)});
+      }
     }
     else outputs.push({name:"diagnostics",type:"quality_report",value:["Invalid quiz format. Review the source before import."]});
   }else if(capability==="latex.check"){

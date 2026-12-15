@@ -53,7 +53,8 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     if(row.status==="completed"){
       const saved=await store().getThread(uid,row.threadId);
       const reply=saved.messages?.find(m=>m.role==="assistant"&&m.requestId===row.requestId)?.content;
-      return {...receipt(row),saved:true,...(reply?{reply,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
+      const message=saved.messages?.find(m=>m.role==="user"&&m.requestId===row.requestId)?.content;
+      return {...receipt(row),saved:true,...(reply?{reply,result:typedResult({runId:row.runId,reply,message},row.capability)}:{})};
     }
     if(!["running","waiting_for_review"].includes(row.status))return receipt(row);
     let run;
@@ -89,7 +90,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     }
     if(status==="completed")await store().saveTurn({...row,reply});
     await db.runTransaction(async tx=>{const live=(await tx.get(doc)).data();if(live?.runId===row.runId&&["running","waiting_for_review"].includes(live.status))tx.update(doc,{status,nextAt:null,message:null,imageJobId:null,imageAssetId:null});});
-    return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
+    return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply,message:row.message},row.capability)}:{})};
   }
   async function sweep(){
     const due=await db.collection("mimoChatJobs").where("nextAt",">",0).where("nextAt","<=",now()).limit(10).get();

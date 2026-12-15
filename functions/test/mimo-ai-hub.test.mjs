@@ -151,3 +151,16 @@ test("a missing thread prevents a model call and quota usage",async()=>{
     error=>error.code==="THREAD_NOT_FOUND");
   assert.equal(network.length,0);
 });
+
+test("a conflicting summary never clips exact selected evidence or starts an oversized call",async()=>{
+  const {handler,network,store}=setup();
+  store.getThread=async()=>({thread:{memorySummary:"old ".repeat(390)},messages:[
+    {role:"user",content:"A correction"},{role:"assistant",content:"Understood."}
+  ]});
+  const context="\\frac{x}{y}".repeat(350)+"\\boxed{42}";
+  await handler({auth,data:send({threadId:THREAD,context})});
+  assert.equal(network[0].data.context,context);
+  store.getDocument=async()=>({title:"Long source",status:"text_ready",text:"a".repeat(600)});
+  await assert.rejects(handler({auth,data:send({threadId:THREAD,documentId:DOC,context})}),{code:"CONTEXT_TOO_LONG"});
+  assert.equal(network.length,1);
+});

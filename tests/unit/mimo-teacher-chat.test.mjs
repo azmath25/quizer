@@ -48,8 +48,12 @@ test("each teacher submission uses exactly one existing Firebase callable", asyn
     role: n % 2 ? "assistant" : "user",
     content: "a".repeat(1300),
   }));
+  await assert.rejects(api.sendTeacherChatMessage({
+    message:"Explain",context:"C".repeat(6000),requestId:"oversize",
+  }), /shorter source/);
+  assert.equal(calls.length,0);
   const answer = await api.sendTeacherChatMessage({
-    message: " Explain ", context: "C".repeat(6000), history, requestId: "unique-1",
+    message: " Explain ", context: "C".repeat(4000), history, requestId: "unique-1",
   });
   assert.equal(answer.reply, "The answer is \\(x=2\\).");
   assert.equal(answer.runId, "run_1");
