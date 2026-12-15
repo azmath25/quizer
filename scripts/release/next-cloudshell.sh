@@ -7,7 +7,7 @@ MODE=${1:---plan}
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
 MIMO_BRANCH=revision/mimo-typed-flows-20261214
-MIMO_PIN=b1dc2f2639d98f21c0b55c10438755f8ff1f48f4
+MIMO_PIN=6151a305c880de27076e5c8ca541ffdc362dbd45
 BRANCH=revision/unified-quizer-20261214
 REGION=europe-west1
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."

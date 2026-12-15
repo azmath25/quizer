@@ -122,3 +122,33 @@ test('daily quota accepts exactly 250 unique calls then refuses 251 (without pai
   assert.equal(hits,250);
   assert.equal(db.docs.get('mimoTeacherChatLimits/'+UID).count,250);
 });
+
+test('#103 preserve a shared prompt prefix for changing Gemini follow-ups without adding tokens or fields',async()=>{
+  const inputs=[];
+  const {handler}=setup({fetchImpl:async(_url,opts)=>{inputs.push(JSON.parse(opts.body).input);return response();}});
+  const context='Same authorized source '+String.raw`\(x^2\) `.repeat(450);
+  const history=[{role:'user',content:'First'},{role:'assistant',content:'Second'}];
+  for(const [i,message] of ['A','B'].entries())await handler({auth,data:{...data(i,message),context,history}});
+  const original=JSON.stringify({message:'A',recent_history:history,authorized_context:context.trim()});
+  assert.deepEqual(JSON.parse(inputs[0]),JSON.parse(original));
+  assert.equal(Buffer.byteLength(inputs[0]),Buffer.byteLength(original));
+  assert.equal(inputs[0].slice(0,-3),inputs[1].slice(0,-3));
+  assert.ok(inputs[0].endsWith('"message":"A"}'));
+  assert.equal(inputs.length,2);
+  await handler({auth,data:{...data(3,'Server instruction'),context}}, {...MIMO_CHAT_CONFIG,id:'draft.plan'});
+  assert.ok(inputs[2].startsWith('{"message":"Server instruction"'));
+});
+
+test('#103 replays original bytes across prefix migration and rejects changed evidence',async()=>{
+  const {createHash}=await import('node:crypto');
+  const seen=[];
+  const {handler,db}=setup({fetchImpl:async(_url,opts)=>{seen.push(JSON.parse(opts.body).input);return response();}});
+  const payload=data(1);
+  const old=JSON.stringify({message:payload.message,recent_history:[],authorized_context:payload.context});
+  const quota={day:'2026-11-06',count:1,recent:[],requests:{[payload.requestId]:createHash('sha256').update(old).digest('hex')}};
+  db.docs.set('mimoTeacherChatLimits/'+UID,quota);
+  await handler({auth,data:payload});
+  await assert.rejects(handler({auth,data:{...payload,context:'Other'}}),{code:'REQUEST_ID_CONFLICT'});
+  assert.deepEqual(seen,[old]);
+  assert.equal(db.docs.get('mimoTeacherChatLimits/'+UID).count,1);
+});

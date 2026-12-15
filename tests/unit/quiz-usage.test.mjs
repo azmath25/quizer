@@ -25,3 +25,18 @@ test("#103 missing charges, cap overruns and conflicting duplicates remain visib
   assert.throws(()=>quizUsage(fixture([call,{...call,input_tokens:200}])));
   assert.throws(()=>quizUsage(fixture([{...call,cached_input_tokens:181}])));
 });
+
+test("#103 report measured hit share and savings once per request, preserve unknowns",()=>{
+  const hit={...call,cache_reported:true,estimated_cache_read_savings_usd:"0.000012345"};
+  const miss={...call,provider_request_id:"miss",cache_reported:true,cached_input_tokens:0};
+  const unknown={...call,provider_request_id:"unknown",cache_reported:false,cached_input_tokens:0};
+  const data=fixture([hit,miss,unknown]);
+  data.pages.push({calls:[hit]});
+  const {cache,totals}=quizUsage(data);
+  assert.deepEqual(cache,{reportedCalls:2,hits:1,reportedInput:360,readTokens:50,unpricedHits:0,
+    hitRate:0.5,readShare:50/360,estimatedReadSavingsUsd:"0.000012345"});
+  assert.equal(totals.recordedMicros,3154*3);
+  assert.equal(quizUsage(fixture([call])).cache.hitRate,null);
+  assert.equal(quizUsage(fixture([{...hit,estimated_cache_read_savings_usd:null}])).cache.estimatedReadSavingsUsd,null);
+  assert.throws(()=>quizUsage(fixture([hit,{...hit,estimated_cache_read_savings_usd:"0.100000000"}])));
+});

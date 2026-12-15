@@ -44,13 +44,17 @@ function validatePayload(data,binding) {
   });
   if (typeof data.requestId !== "string" || !REQUEST_ID.test(data.requestId))
     fail("INVALID_FIELDS");
-  const input = JSON.stringify({
-    message,
-    recent_history: previous,
-    authorized_context: context,
-  });
+  // Gemini implicitly reuses matching token prefixes. Put the authorized
+  // source and chronological history ahead of the changing user turn.
+  // Batch generation, plans, routing and released results already send a
+  // fixed server instruction first, followed by their variable payload.
+  const original = JSON.stringify({message,recent_history:previous,authorized_context:context});
+  const fixedInstruction = binding?.parent ||
+    ["draft.plan","chat.route","results.explain"].includes(binding?.id);
+  const input = fixedInstruction ? original :
+    JSON.stringify({authorized_context:context,recent_history:previous,message});
   if (Buffer.byteLength(input, "utf8") > 11000) fail("INVALID_FIELDS");
-  return { requestId: data.requestId, input };
+  return { requestId: data.requestId, input, original };
 }
 function authorize(auth, role, binding) {
   if (typeof auth?.uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(auth.uid))
@@ -91,11 +95,12 @@ export function createTeacherChat({
     const uid = authorize(auth, roleDoc.exists ? roleDoc.data() : null,binding);
 
     // Atomic daily and rolling-minute quota. No network I/O in the transaction.
-    const digest = createHash("sha256").update(body.input+(binding?.imageIdentity||"")).digest("hex");
+    const fingerprint = input => createHash("sha256").update(input+(binding?.imageIdentity||"")).digest("hex");
+    const digest = fingerprint(body.input);
     const quotaRef = db.doc(LIMITS_COLLECTION + "/" + uid);
     const current = now();
     const sync=binding?.execution!=="background",guard=db.doc("mimoChatGuards/"+uid),lease=randomUUID();
-    await db.runTransaction(async tx => {
+    const replayOriginal = await db.runTransaction(async tx => {
       const snap = await tx.get(quotaRef);
       const old = snap.exists ? snap.data() : {};
       if(binding?.parent){
@@ -113,9 +118,12 @@ export function createTeacherChat({
       const value = old.day === day ? old : {day, count:0, requests:{}, recent:[]};
       const previous = value.requests ?? {};
       if (Object.hasOwn(previous, body.requestId)) {
-        if (previous[body.requestId] !== digest) fail("REQUEST_ID_CONFLICT");
+        // Reuse the exact pre-upgrade payload for an existing reservation.
+        // Never retry a changed request under the same idempotency key.
+        const legacy = previous[body.requestId] !== digest;
+        if (legacy && previous[body.requestId] !== fingerprint(body.original)) fail("REQUEST_ID_CONFLICT");
         if(sync)tx.set(guard,{syncLease:lease,syncUntil:current+150000});
-        return;
+        return legacy;
       }
       const recent = (Array.isArray(value.recent) ? value.recent : [])
         .filter(ms => typeof ms === "number" && ms <= current && current - ms < 60000);
@@ -131,7 +139,7 @@ export function createTeacherChat({
     try {
       const imageArtifactId=binding?.uploadImage?await binding.uploadImage():null;
       const result = await client.start({imageArtifactId,
-        uid, requestId: body.requestId, input: body.input, background: binding?.execution==="background",
+        uid, requestId: body.requestId, input: replayOriginal ? body.original : body.input, background: binding?.execution==="background",
       });
       if(binding?.execution==="background")return {runId:result.runId,policy,...(result.transport?{transport:result.transport}:{})};
       return {reply: requireReply(result), runId: result.runId};

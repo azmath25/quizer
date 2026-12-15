@@ -4,7 +4,7 @@
 
 **Əvvəlki buraxılış** — Quizer Firebase və [Pages](https://github.com/azmath25/quizer/actions/runs/49555829718) üçün c8746bf, [Mimo Pages](https://github.com/azmath25/mimo/actions/runs/49548685219) üçün 7d1e92b təsdiqlənmişdi. Router v2 bir sintetik sorğunu canlı model ilə tamamlamışdı. Bu, yeni branch-in canlı qəbul testi sayılmır.
 
-Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [b1dc2f2](https://github.com/azmath25/mimo-backend/commit/b1dc2f2639d98f21c0b55c10438755f8ff1f48f4) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
+Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [6151a30](https://github.com/azmath25/mimo-backend/commit/6151a305c880de27076e5c8ca541ffdc362dbd45) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
 
 ## P0 və P1 üzrə nəticələr
 
@@ -15,6 +15,12 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 - [x] 60 suallıq sintetik redaktə üç 20-lik hissədə yoxlanıb. Mətn uzandıqda hissələrin sayı arta bilər. 61 sual və köhnə versiya model çağırışından əvvəl dayandırılır. Bir neçə hissəyə bölünmüş redaktə toplu yerdəyişmə, əlavə və silməni dəstəkləmir.
 - [x] Linked Work sənədləri, batch işlərini və quiz importlarını saxlayır. Ayrı problem yaratma və ümumi söhbət siyahıya düşmür. Aktiv link dəyişəndə əvvəlki işlər saxlanır. Xülasə 100 chat işi, 50 tək sənəd, 20 batch, 20 import və 30 quiz ilə məhdudlaşır. Əvvəllər əlaqəsi yazılmamış işlər avtomatik bərpa edilmir. İlk 100-lük sorğu bütün tarixçənin ən son 100 işi olacağına təminat vermir.
 - [x] Planşet menyusu genişlənəndə ayrıca sətirdə açılır. Kiçik ekranlarda görünüş və hesab düymələri böyüdülüb. Natamam LaTeX sonrakı abzası udmur.
+
+## 16 dekabr 2026 · Gemini keşinin yoxlanması
+
+- #103, #105. Adi suallarda səlahiyyətli kontekst və seçilmiş dialoq yeni sualdan əvvəl ötürülür. Hissəli quiz generasiyasında sabit tapşırıq əvvəlki yerində qalır. Yeni saxlanma xidməti, əlavə model çağırışı və ya pullu keş yaradılmır.
+- 169 Functions, 44 Mimo və 3 xərc hesabatı sınağı keçdi. Eyni materialla iki fərqli sualda ortaq başlanğıc 1 144 baytdan 4 752 bayta yüksəldi. Google üzrə faktiki keş istifadəsi və endirim hələ ölçülməyib.
+- Quizer sorğu sırasını dəyişir. Workflow və model üzrə keş hesabatını əldə etmək üçün Mimo backend-in bu sənəddə göstərilən versiyası da lazımdır. Təkcə Quizer üçün buraxılış skripti Mimo backend-i yeniləmir. Yeni sxem və workflow nəşri tələb olunmur.
 
 ## 16 dekabr 2026 · PDF, menyu və üzən köməkçi
 
@@ -67,7 +73,7 @@ node tests/qa/compiled-quiz.mjs
 ```
 
 3. Cloud Shell-də mövcud tam buraxılış aktivdirsə `bash scripts/release/final-patch-cloudshell.sh --plan` işlədin. Bu addım planı yoxlayır. Hər iki backend-in tam buraxılışı ayrıca tələb edilərsə `bash scripts/release/next-cloudshell.sh --plan` istifadə olunur. Eyni buraxılış üçün hər iki apply yolunu işə salmayın. Bu sessiyada canlı plan icra olunmayıb.
-4. Canlı dəyişikliklər təsdiqlənəndən sonra yalnız yoxlanmış [chat.route.v2.json](https://github.com/azmath25/mimo-backend/blob/b1dc2f2639d98f21c0b55c10438755f8ff1f48f4/design/quizer_next/revisions/chat.route.v2.json) üçün mövcud versiyaları tutuşdurun. V2 yoxdursa onu ayrıca nəşr edin, v1-i saxlayın. V2 artıq varsa və heş fərqlidirsə dayanın. Quizer layihəsinə versiya üzrə run icazəsi verin. Xərc həddi təsdiqlənəndən sonra Mimo üzərindən həmin layihə ilə bir adlandırılmış read sınağı aparın. Lokal parserdən keçən sadə əmr Router v2 sınağı sayılmır.
+4. Canlı dəyişikliklər təsdiqlənəndən sonra yalnız yoxlanmış [chat.route.v2.json](https://github.com/azmath25/mimo-backend/blob/6151a305c880de27076e5c8ca541ffdc362dbd45/design/quizer_next/revisions/chat.route.v2.json) üçün mövcud versiyaları tutuşdurun. V2 yoxdursa onu ayrıca nəşr edin, v1-i saxlayın. V2 artıq varsa və heş fərqlidirsə dayanın. Quizer layihəsinə versiya üzrə run icazəsi verin. Xərc həddi təsdiqlənəndən sonra Mimo üzərindən həmin layihə ilə bir adlandırılmış read sınağı aparın. Lokal parserdən keçən sadə əmr Router v2 sınağı sayılmır.
 5. `node scripts/release/check-router.mjs` icra edin. Skript Cloud Run xidmətindəki DB secret istinadını və Quizer layihə açarını proses daxilində oxuyur. Giriş üçün həmin resurslara oxu icazəsi lazımdır. PostgreSQL sorğuları yalnız oxuyur. Layihənin aktiv açarı, sahiblik, sabit v2 heşi, açıq icazə və son 30 tamamlanmış işdə ən az bir düzgün adlandırılmış read cavabı təsdiqlənməlidir. Bu yoxlama yeni model çağırışı etmir. Manual mühit dəyişəni ilə bundan yan keçmək olmur.
 6. Firestore indekslərini və Mimo typed flow / document job imkanlarını yoxlayın. Hazır olmayan indekslərin adı və sahələri göstərilir. Targeted patch indeks yaratmır. Yalnız bütün şərtlər ödənib canlı buraxılışa icazə veriləndə seçilmiş planın `--apply` variantını icra edin. Firebase funksiyaları Hosting-dən əvvəl yerləşdirilir. Hosting markerini gözlənilən commit-lə müqayisə edin. Quizer və Mimo Pages ayrıca buraxılır.
 7. İlkin qəbulda Functions və Equations quizlərini müəllim və tələbə rolları ilə açın. 17-ci sualı, şəkilləri, cavabın saxlanmasını, səhifə yenilənməsini və submit-dən sonra PDF-i yoxlayın. Sonra adla oxunuş və davam sualını yoxlayın. Real AI sınaqlarında bir şəkil, məhdud PDF, redaktə, review, retry və cancel seçin. Xərc üzrə hədəf 1 USD, bütün qəbul üçün maksimum 5 USD-dir. Faktiki büdcəni əvvəl yoxlayın. Nəticəsi qeyri-müəyyən işi təkrar göndərməyin.
@@ -181,6 +187,6 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 100 | Versioned Quiz Artifact / Stable Question References | Q | Hissələrdə sıra və reviziya heşi saxlanır. Draft versiyası yoxlanır. İdxaldan sonra ilkin reviziya ilə daimi əlaqə qalır. |
 | 101 | Targeted Quiz Patches | Q | Q29 lokal seçilir, seçimlər ləqəblə gedir. Bal dəyişməsi modelsizdir. Təsdiqdən əvvəl dəyişiklik və seçilmiş suallarda təkrar xəbərdarlığı göstərilir. Bütün bank üzrə yoxlama yoxdur. |
 | 102 | Layered Memory and Context Compaction | Q | Xülasə üçün ölçü və istifadə həddi əlavə edilib. Lokal quiz oxunuşu AI xülasəsi yaratmır. Uzun dialoq üzrə keyfiyyət sınağı qalır. |
-| 103 | Prompt Budget / Caching / Output Reservation | Q | Sorğu həcmi və xərc həddi yoxlanır. Lokal alət keş, giriş və çıxış tokenlərini Mimo ixracından ayırır. Model üzrə çıxış ehtiyatı qalır. |
+| 103 | Prompt Budget / Caching / Output Reservation | Q | Sabit kontekst əvvəldədir. Keş istifadəsi və təxmini qənaət ayrıca hesablanır. Model üzrə çıxış ehtiyatı qalır. |
 | 104 | Workflow Context Handoff | Q | Status 15, 30 və 60 saniyəlik fasilələrlə yenidən yoxlanır. İcra identifikatoru uyğun gəlməzsə iş dayanır. Ödənişin uzlaşdırılması qalır. |
 | 105 | Context Efficiency Acceptance | Q | Q29, 24/30 bərpa və xərc qeydlərinin tutuşdurulması sintetik sınaqdan keçdi. Canlı token, vaxt və xərc fərqi ölçülməyib. |

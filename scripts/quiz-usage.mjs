@@ -15,6 +15,10 @@ export function quizUsage({projectId,receipts,pages}){
   if(typeof projectId!=="string"||!projectId||!Array.isArray(receipts)||!receipts.length||
      receipts.length>100||!Array.isArray(pages))bad();
   const byRun=new Map(),byRequest=new Map();
+  // Sum attributed reads only, after overlap removal. Never deduct savings
+  // from the recorded cost, which already uses the cached rate.
+  const cache={reportedCalls:0,hits:0,reportedInput:0,readTokens:0,unpricedHits:0};
+  let savingsNanoUsd=0n;
   const batches=receipts.map((r,i)=>{
     if(r.call!==i+1||!integer(r.maxMicros)||r.maxMicros>50000||!r.maxMicros)bad();
     if(r.result?.accepted!=null&&!integer(r.result.accepted))bad();
@@ -36,7 +40,7 @@ export function quizUsage({projectId,receipts,pages}){
       const id=c.provider_request_id;
       if(typeof id!=="string"||!id){b.unknown++;continue;}
       const signature=JSON.stringify([c.run_id,c.node_id,c.model_id,c.input_tokens,c.cached_input_tokens,
-        c.output_tokens,c.cost_usd,c.cost_basis]);
+        c.output_tokens,c.cost_usd,c.cost_basis,c.cache_reported,c.estimated_cache_read_savings_usd]);
       if(byRequest.has(id)){
         if(byRequest.get(id)!==signature)bad();
         continue;
@@ -49,6 +53,18 @@ export function quizUsage({projectId,receipts,pages}){
       b.cachedInput+=c.cached_input_tokens;
       b.output+=c.output_tokens;
       b.recordedMicros+=costMicros(c.cost_usd);
+      if(c.cache_reported!=null&&typeof c.cache_reported!=="boolean")bad();
+      // Older exports cannot distinguish an absent counter from zero.
+      if(c.cache_reported!==true||!c.input_tokens)continue;
+      cache.reportedCalls++;
+      cache.reportedInput+=c.input_tokens;
+      cache.readTokens+=c.cached_input_tokens;
+      if(!c.cached_input_tokens)continue;
+      cache.hits++;
+      const saving=c.estimated_cache_read_savings_usd;
+      if(saving==null){cache.unpricedHits++;continue;}
+      if(typeof saving!=="string"||!/^\d{1,8}\.\d{9}$/.test(saving))bad();
+      savingsNanoUsd+=BigInt(saving.replace(".",""));
     }
   }
   const totals={};
@@ -56,7 +72,12 @@ export function quizUsage({projectId,receipts,pages}){
     totals[key]=batches.reduce((n,b)=>n+b[key],0);
     if(!integer(totals[key]))bad();
   }
-  return {batches,totals,missing:batches.filter(b=>!b.modelCalls).map(b=>b.call),
+  cache.hitRate=cache.reportedCalls?cache.hits/cache.reportedCalls:null;
+  cache.readShare=cache.reportedInput?cache.readTokens/cache.reportedInput:null;
+  const digits=savingsNanoUsd.toString().padStart(10,"0");
+  cache.estimatedReadSavingsUsd=cache.reportedCalls&&!cache.unpricedHits?
+    digits.slice(0,-9)+"."+digits.slice(-9):null;
+  return {batches,totals,cache,missing:batches.filter(b=>!b.modelCalls).map(b=>b.call),
     aboveCap:batches.filter(b=>b.recordedMicros>b.reservedMicros).map(b=>b.call)};
 }
 

@@ -132,3 +132,15 @@ Use npm run prepare:backend before the Functions tests. The focused cases are in
 | Short but well-formed result | One of 30 displayed with 29 missing. Declining review kept the user in chat |
 
 The byte comparison excludes provider wrappers and system prompts. Actual input, output and cached tokens, provider latency, billed cost and answer quality require separate measurements. No paid model or live sign-in was used.
+
+### 103 and 105 — Gemini implicit prompt caching, 16 December 2026
+
+Quizer serializes authorized evidence, bounded chronological history and the current user message in that order. The prompt template stays in front of this envelope. For batch generation, routing, result explanations and draft plans the server already supplies an instruction first. A batch reuses the same instruction and task description before its changing slots and previous-question hints. Existing quota reservations keep their original serialized bytes on replay. New requests retain the same field set, access checks, image binding, limits, idempotency keys and budget reservations.
+
+[Gemini implicit caching](https://ai.google.dev/gemini-api/docs/caching?generate-content=true) depends on the selected model, its token threshold and a matching prefix. Never pad short prompts, replay paid work, include additional private history or reduce the maximum cost reservation to force or anticipate a hit. No shared response cache, cache creation API, session routing override or extra model call is introduced.
+
+Mimo backend [6151a30](https://github.com/azmath25/mimo-backend/commit/6151a305c880de27076e5c8ca541ffdc362dbd45) exposes `page_cache_by_workflow` in the existing authenticated `GET /v1/usage` response. Each group covers one model and workflow on the selected page only. Divide hits by reported calls for hit rate and cached input by reported input for token share. An omitted or invalid counter is unknown. The estimate uses the difference between the full and cached input rates in the saved price snapshot multiplied by cached tokens per million. A hit without a reliable USD rate has null savings. The figure excludes output and any separate fees. Recorded cost already includes the configured read rate.
+
+For a task spanning pages use the offline reconciliation command above. The `cache` object deduplicates provider requests and reports coverage, hit rate, token share and estimated read savings in USD. Check unknown calls, missing runs and unpriced hits before interpreting totals. Older exports still support raw token counts. Verify against normal traffic after an authorized release. No paid probe is needed.
+
+An offline `math.solve` example used the same 130 copies of a recurrence and two short history rows with two different questions. The shared prefix grew from 1,144 to 4,752 UTF-8 bytes after rendering the Mimo template. The complete prompts stayed at 4,772 and 4,776 bytes. These are byte counts. A provider token count or cache hit cannot be inferred from them.
