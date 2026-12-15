@@ -1006,9 +1006,9 @@ define(
       "Job unavailable.",
     );
     assert(
-      job.status === "failed" || (job.kind==="import" && job.status==="staging" && job.input?.background===true && !job.manifest),
+      job.status === "failed" || (job.status==="queued"&&job.kind.startsWith("export")) || (job.kind==="import" && job.status==="staging" && job.input?.background===true && !job.manifest),
       "FAILED_PRECONDITION",
-      "Only failed jobs or unsealed import intake can be cancelled.",
+      "Only failed jobs, queued exports or unsealed import intake can be cancelled.",
     );
     if (["publish_quiz", "duplicate_quiz"].includes(job.kind)) {
       const quiz = await c.get(`quizzes/${job.targetId}`);
@@ -1032,6 +1032,17 @@ define(
   },
   { mutation: true },
 );
+
+// List management never deletes source files, quiz content, or processing records.
+define("updateMyJobVisibility","teacher",["jobId","archived","removed"],async(c,r)=>{
+  const jobId=id(r.jobId),p="jobs/"+jobId,job=await c.get(p);
+  assert(job.requestedBy===c.actor.uid,"RESOURCE_UNAVAILABLE","Job unavailable.");
+  assert((r.archived===undefined||typeof r.archived==="boolean")&&(r.removed===undefined||typeof r.removed==="boolean")&&(r.archived!==undefined||r.removed!==undefined),"INVALID_FIELDS","Invalid job visibility.");
+  if(r.removed===true)assert(["succeeded","failed","cancelled"].includes(job.status),"FAILED_PRECONDITION","Only settled jobs can be removed from the list.");
+  c.set(p,{...job,...(r.archived!==undefined?{archived:r.archived}:{}),...(r.removed!==undefined?{removed:r.removed}:{}),updatedAt:c.now});
+  c.audit("job.visibility","job",jobId);
+  return {jobId,archived:r.archived??job.archived??false,removed:r.removed??job.removed??false};
+},{mutation:true});
 
 define("stageImportBatch","teacher",["jobId","batchIndex","records"],async(c,r)=>{
   const jobId=id(r.jobId),job=await c.get("jobs/"+jobId);
