@@ -85,6 +85,7 @@
           <button id="ai-tab-chat" class="studio-mode active" role="tab" type="button" aria-selected="true"><svg class="ico sm" aria-hidden="true"><use href="#ic-chat"/></svg> Chat</button>
           <button id="ai-tab-jobs" class="studio-mode" role="tab" type="button" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Documents <span id="ai-active-job-badge" hidden></span></button>
           <button id="ai-tab-history" class="studio-mode" type="button" role="tab" aria-selected="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-clock"/></svg> Jobs</button>
+          <button id="ai-related-toggle" class="studio-mode ai-related-toggle" type="button" aria-controls="ai-related-panel" aria-expanded="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-doc"/></svg> Linked work</button>
           <span id="ai-route-name" hidden>New chat</span>
         </div>
         <div class="tools axiom-toolbar" hidden>
@@ -162,6 +163,11 @@
         <div id="ai-status" class="ai-muted" role="status" aria-live="polite"></div>
       </main>
     </div>
+    <aside id="ai-related-panel" class="ai-related-panel" aria-label="Conversation linked work" hidden>
+      <header class="ai-related-head"><div><strong>Linked work</strong><small>This conversation only</small></div><button id="ai-related-close" class="icon-btn" type="button" aria-label="Close linked work"><svg class="ico sm" aria-hidden="true"><use href="#ic-x"/></svg></button></header>
+      <div id="ai-related-content" class="ai-related-content" aria-live="polite"></div>
+      <button id="ai-related-refresh" class="mini-btn" type="button">Refresh linked work</button>
+    </aside>
     <aside class="inspector axiom-workbench" aria-label="Saved jobs and progress" hidden inert>
       <div class="inspector-head axiom-workbench-head">
         <span><small class="axiom-overlabel">SAVED WORK</small><strong>Document jobs</strong><small>Live Mimo stages · private review</small></span>
