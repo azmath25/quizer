@@ -1,3 +1,4 @@
+import {rowActionMenu,actionMenuOpen} from "../components/action-menu.js";
 import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat} from "../services/chat-draft.js";
@@ -111,16 +112,13 @@ async function manageThread(entry,action,patch={}){
   finally{threadMutations.delete(entry.id);}
 }
 function conversationMenu(entry){
-  const more=node("details","","chat-options thread-menu");
-  const summary=node("summary","");summary.setAttribute("aria-label","Actions for "+displayTitle(entry));summary.textContent="⋯";more.append(summary);
-  const actions=node("div","","chat-actions");
-  const add=(label,fn,danger=false)=>{const b=node("button",label,danger?"danger-text":"");b.type="button";b.onclick=()=>{more.open=false;fn();};actions.append(b);};
-  add("Rename",()=>{renameId=entry.id;$("rename-input").value=displayTitle(entry);$("rename-dialog").showModal();});
-  add(isPinned(entry)?"Unpin":"Pin",()=>void manageThread(entry,"chat.update",{pinned:!isPinned(entry)}));
-  add(entry.archived?"Restore":"Archive",()=>void manageThread(entry,"chat.update",{archived:!entry.archived}));
-  add("Export conversation",()=>void exportConversation(entry));
-  add("Delete",()=>void manageThread(entry,"chat.delete"),true);
-  more.append(actions);more.addEventListener("toggle",()=>{if(!more.open)return;for(const other of document.querySelectorAll(".thread-menu[open]"))if(other!==more)other.open=false;const r=summary.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-185))+"px";});return more;
+  return rowActionMenu({key:"thread:"+entry.id,label:"Actions for "+displayTitle(entry),onError:e=>status(mimoHistoryErrorMessage(e),true),actions:[
+    {label:"Rename",run:()=>{renameId=entry.id;$("rename-input").value=displayTitle(entry);$("rename-dialog").showModal();}},
+    {label:isPinned(entry)?"Unpin":"Pin",run:()=>manageThread(entry,"chat.update",{pinned:!isPinned(entry)})},
+    {label:entry.archived?"Restore":"Archive",run:()=>manageThread(entry,"chat.update",{archived:!entry.archived})},
+    {label:"Export conversation",run:()=>exportConversation(entry)},
+    {label:"Delete",danger:true,run:()=>manageThread(entry,"chat.delete")}
+  ]});
 }
 async function exportConversation(entry){
   const epoch=getSession().epoch,rows=[],seen=new Set();
@@ -356,6 +354,7 @@ const jobPhase=job=>job.requestId?
   documentActive(job)?"active":job.state==="cancelled"?"cancelled":
   (["attention","failed","budget_exhausted"].includes(job.state)||["blocked","import_failed","review"].includes(job.draftStatus))?"attention":"ready";
 async function showHistory(quiet=false){
+  if(quiet&&actionMenuOpen()){clearTimeout(historyTimer);historyTimer=setTimeout(()=>void showHistory(true),2000);return;}
   if(!quiet){
     activeTab("jobs");setDocumentView("history");
     $("ai-tab-jobs").classList.remove("active");$("ai-tab-jobs").setAttribute("aria-selected","false");
@@ -413,16 +412,11 @@ async function showHistory(quiet=false){
       row.append(b);
       if(chatManagement&&!job.requestId)row.append(documentMenu(job,()=>showHistory(true)));
       if(job.requestId&&chatManagement){
-        const menu=node("details","","chat-options thread-menu");
-        const trigger=node("summary","⋯");trigger.setAttribute("aria-label","Job actions");
-        const actions=node("div","","chat-actions");
-        const add=(label,fn)=>{const button=node("button",label);button.type="button";button.onclick=async()=>{menu.open=false;button.disabled=true;try{await fn();await showHistory(true);}catch(e){status(safeError(e),true);}finally{button.disabled=false;}};actions.append(button);};
-        if(["running","waiting_for_review"].includes(job.status))add("Cancel",async()=>{if(!confirm("Cancel this AI job? Already incurred model costs cannot be refunded."))return;const receipt=await teacherChatHistory("chat.cancel",{requestId:job.requestId});status("Job · "+receipt.status);});
-        add(job.archived?"Restore":"Archive",()=>teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,archived:!job.archived}));
-        if(!["starting","queued","running","waiting_for_review"].includes(job.status))add("Delete from list",async()=>{if(confirm("Remove this job from your list? The conversation and processing record will be retained."))await teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,removed:true});});
-        menu.append(trigger,actions);
-        menu.addEventListener("toggle",()=>{if(menu.open){const r=trigger.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-180))+"px";}});
-        row.append(menu);
+        const actions=[];
+        if(["running","waiting_for_review"].includes(job.status))actions.push({label:"Cancel",confirm:"Cancel this AI job? Already incurred model costs cannot be refunded.",run:async()=>{const receipt=await teacherChatHistory("chat.cancel",{requestId:job.requestId});status("Job · "+receipt.status);await showHistory(true);}});
+        actions.push({label:job.archived?"Restore":"Archive",run:async()=>{await teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,archived:!job.archived});await showHistory(true);}});
+        if(!["starting","queued","running","waiting_for_review"].includes(job.status))actions.push({label:"Delete from list",danger:true,confirm:"Remove this job from your list? The conversation and processing record will be retained.",run:async()=>{await teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,removed:true});await showHistory(true);}});
+        row.append(rowActionMenu({key:"chat-job:"+job.requestId,label:"Job actions",actions,onError:e=>status(safeError(e),true)}));
       }
       results.append(row);
     }
@@ -1089,22 +1083,16 @@ async function manageDocument(entry,patch,refresh){
   catch(e){status(safeError(e),true);}
 }
 function documentMenu(entry,refresh){
-  const menu=node("details","","chat-options thread-menu");
-  const summary=node("summary","⋯");summary.setAttribute("aria-label","Document actions");menu.append(summary);
-  const actions=node("div","","chat-actions");
-  const add=(label,fn)=>{const b=node("button",label);b.type="button";b.onclick=()=>{menu.open=false;fn();};actions.append(b);};
-  add("Rename",()=>{const title=prompt("Document name",entry.displayName||entry.fileName||"");if(title?.trim())void manageDocument(entry,{title:title.trim().slice(0,160)},refresh);});
-  if(entry.canCancel===true||(entry.kind==="single"&&entry.runId&&["running","submitted","attention","processing"].includes(entry.state)))add("Cancel",async()=>{
-    if(!confirm("Cancel this document? Completed results will be retained; incurred AI costs cannot be refunded."))return;
-    try{await teacherChatHistory("job.cancel",{kind:entry.kind,jobId:entry.jobId});await loadJobs();if(refresh)await refresh();status("Document cancelled.");}
-    catch(e){status(safeError(e),true);}
-  });
-  add(entry.archived?"Restore":"Archive",()=>void manageDocument(entry,{archived:!entry.archived},refresh));
-  if(!documentActive(entry))add("Delete from list",()=>{if(confirm("Delete this document from your lists? The source, processing history and created quiz will be retained."))void manageDocument(entry,{removed:true},refresh);});
-  menu.append(actions);menu.addEventListener("toggle",()=>{if(!menu.open)return;const r=summary.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-150))+"px";});
-  return menu;
+  const actions=[{label:"Rename",run:async()=>{const title=prompt("Document name",entry.displayName||entry.fileName||"");if(title?.trim())await manageDocument(entry,{title:title.trim().slice(0,160)},refresh);}}];
+  if(entry.canCancel===true||(entry.kind==="single"&&entry.runId&&["running","submitted","attention","processing"].includes(entry.state)))actions.push({label:"Cancel",confirm:"Cancel this document? Completed results will be retained; incurred AI costs cannot be refunded.",run:async()=>{
+    await teacherChatHistory("job.cancel",{kind:entry.kind,jobId:entry.jobId});await loadJobs();if(refresh)await refresh();status("Document cancelled.");
+  }});
+  actions.push({label:entry.archived?"Restore":"Archive",run:()=>manageDocument(entry,{archived:!entry.archived},refresh)});
+  if(!documentActive(entry))actions.push({label:"Delete from list",danger:true,confirm:"Delete this document from your lists? The source, processing history and created quiz will be retained.",run:()=>manageDocument(entry,{removed:true},refresh)});
+  return rowActionMenu({key:"document:"+entry.kind+":"+entry.jobId,label:"Document actions",actions,onError:e=>status(safeError(e),true)});
 }
 function drawJobs(){
+  if(actionMenuOpen())return;
   const activeCount=jobs.filter(j=>!j.removed&&documentActive(j)).length;
   $("job-count").textContent=String(activeCount);
   const badge=$("ai-active-job-badge");badge.hidden=!activeCount;badge.textContent=String(activeCount);
@@ -1140,7 +1128,7 @@ function drawJobs(){
 }
 function scheduleLibraryRefresh(){
   clearTimeout(libraryTimer);
-  if(documentView==="library"&&app.classList.contains("documents-mode")&&!document.hidden&&jobs.some(documentActive))libraryTimer=setTimeout(()=>{void loadJobs().catch(()=>{});},12000);
+  if(documentView==="library"&&app.classList.contains("documents-mode")&&!document.hidden&&jobs.some(documentActive))libraryTimer=setTimeout(()=>{if(actionMenuOpen())scheduleLibraryRefresh();else void loadJobs().catch(()=>{});},12000);
 }
 async function loadJobs(){
   if(jobsLoading)return jobsLoading;
