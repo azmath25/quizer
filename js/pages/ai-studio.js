@@ -29,6 +29,7 @@ import {inspectLocalDocument,makeTeacherContext} from "../services/local-documen
 const $=id=>document.getElementById(id);
 const app=$("app"),gate=$("ai-access-gate");
 let threads=[],threadId=null,messages=[],jobs=[],selectedJob=null,review=null,hasOlder=false;
+let submissionInFlight=false;
 let busyChat=false,busyJob=false,imageContext="",pendingImageQuestion="",selectedImage=null;
 // Pending feedback is local presentation state. It never writes chat history,
 // implies model streaming, or starts another provider call.
@@ -685,6 +686,7 @@ function drawMessages({preserveScroll=false}={}){
   }
   // One temporary, accessible reply indicator; not part of persisted messages.
   updateQuizSelection();
+  const submitProgress=$("ai-submit-progress");if(submitProgress)submitProgress.hidden=!!(pendingReply&&pendingViewEpoch===chatViewEpoch);
   if(pendingReply&&pendingViewEpoch===chatViewEpoch){
     const pending=node("article","","message assistant ai-reply-pending");
     pending.id="ai-pending-reply";
@@ -696,7 +698,7 @@ function drawMessages({preserveScroll=false}={}){
     const dots=node("span","","ai-reply-dots");
     dots.setAttribute("aria-hidden","true");
     for(let i=0;i<3;i++)dots.append(node("i"));
-    loading.append(dots,node("span","Generating reply…","ai-reply-progress-label"));
+    loading.append(dots,node("span","Thinking…","ai-reply-progress-label"));
     if(pendingRequest){
       const stop=node("button","Stop","mini-btn");stop.type="button";
       const requestId=pendingRequest;
@@ -762,6 +764,7 @@ function detachChat(){
   $("ai-send").disabled=false;
 }
 async function openThread(id){
+  if(submissionInFlight&&pendingReply&&id!==threadId){status("A reply is in progress. Stop it or let it finish before changing chats.",true);return;}
   const view=++threadNavigation;
   const data=await teacherChatHistory("chat.get",{threadId:id});
   if(view!==threadNavigation)return;
@@ -791,6 +794,7 @@ async function loadOlder(){
   finally{$("ai-load-older").disabled=false;}
 }
 function newThread(){
+  if(submissionInFlight){status("A reply is in progress. Stop it or let it finish before starting a new chat.",true);return;}
   revisionOf=null;
   threadNavigation++;detachChat();
   threadId=null;currentThreadMeta=null;messages=[];hasOlder=false;imageContext="";selectedImage=null;
@@ -853,7 +857,7 @@ async function sendText(message,context="",chosenMode=studioMode){
           "Check Jobs for this request before sending again.",true);return false;
       }
       if(!answer.reply){
-        if(sentView===chatViewEpoch)await openThread(answer.threadId);
+        if(sentView===chatViewEpoch){pendingReply=false;await openThread(answer.threadId);}
         await loadThreads();return true;
       }
     }else answer=await sendTeacherChatMessage({
@@ -994,14 +998,31 @@ async function autoTurn(message,file){
 }
 async function chatSubmit(event){
   event.preventDefault();
-  if(busyChat)return;
+  if(busyChat||submissionInFlight)return;
+  submissionInFlight=true;
+  const form=$("ai-chat-form"),send=$("ai-send"),original=send.innerHTML;
+  form.setAttribute("aria-busy","true");
+  send.disabled=true;
+  const progress=node("div","","ai-reply-progress");
+  progress.id="ai-submit-progress";progress.setAttribute("role","status");
+  const dots=node("span","","ai-reply-dots");dots.setAttribute("aria-hidden","true");
+  for(let i=0;i<3;i++)dots.append(node("i"));
+  progress.append(dots,node("span","Thinking…","ai-reply-progress-label"));
+  form.prepend(progress);
+  try{return await submitChatTurn();}finally{
+    submissionInFlight=false;form.removeAttribute("aria-busy");progress.remove();
+    send.innerHTML=original;
+    send.disabled=busyChat||!!(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived;
+  }
+}
+async function submitChatTurn(){
   const prompt=$("ai-prompt").value.trim(),file=$("ai-chat-photo").files?.[0];
   if(studioMode==="auto"&&!revisionOf&&!quizSelection.size){
     if(!autoAvailable||currentThreadMeta?.archived)return;
-    return autoTurn(prompt,file);
+    return await autoTurn(prompt,file);
   }
   if(file&&quizSelection.size){status("Clear selected messages before uploading a file.",true);return;}
-  if(file)return sendAttachment(file,prompt,studioMode);
+  if(file)return await sendAttachment(file,prompt,studioMode);
   const confirmed=await sendText(prompt||(quizSelection.size?"Create a quiz from the selected messages.":""),imageContext);
   if(confirmed)imageContext="";
 }
@@ -2165,7 +2186,7 @@ async function boot(){
         event.preventDefault();openCommands();return;
       }
       if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing){
-        event.preventDefault();if(!busyChat)$("ai-chat-form").requestSubmit();
+        event.preventDefault();if(!busyChat&&!submissionInFlight)$("ai-chat-form").requestSubmit();
       }
     });
     // Authentication (not a second role-verification screen) is needed for
