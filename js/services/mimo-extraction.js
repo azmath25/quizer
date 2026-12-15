@@ -63,7 +63,7 @@ export async function submitMimoExtraction(file, pageNumber=1, {target="quiz",im
 
 /** Whole-document extraction uses one uploaded source and durable page tasks. */
 export async function submitMimoBatch(file,{
-  target="quiz",pageStart=1,pageEnd=0,
+  target="quiz",pageStart=1,pageEnd=0,pages=null,
 }={}){
   if(!(file instanceof File)||!file.size||file.size>MAX_MIMO_FILE_BYTES)
     throw Error("Choose a nonempty PDF, PNG or JPEG up to 8 MiB.");
@@ -75,7 +75,7 @@ export async function submitMimoBatch(file,{
   const bytes=new Uint8Array(await file.arrayBuffer());
   const base64=encode(bytes);
   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
-  const key=new TextEncoder().encode(JSON.stringify([Array.from(digest),target,pageStart,pageEnd]));
+  const key=new TextEncoder().encode(JSON.stringify([Array.from(digest),target,pageStart,pageEnd,...(pages?[pages]:[])]));
   const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",key));
   hash[6]=(hash[6]&15)|64;hash[8]=(hash[8]&63)|128;
   const hex=Array.from(hash.slice(0,16),v=>v.toString(16).padStart(2,"0")).join("");
@@ -84,7 +84,7 @@ export async function submitMimoBatch(file,{
   try{
     return {...await invoke("mimoBatchStart",{
       requestId,fileName:file.name.slice(0,120),contentType:type,base64,
-      target,pageStart,pageEnd,
+      target,pageStart,pageEnd,...(pages?{pages}:{}),
     }),requestId};
   }catch(error){error.requestId=requestId;throw error;}
 }
