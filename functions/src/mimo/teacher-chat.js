@@ -133,7 +133,7 @@ export function createTeacherChat({
       const codes = new Set([
         "MIMO_NOT_CONFIGURED","MIMO_PROJECT_NOT_AUTHORIZED",
         "MIMO_OUTCOME_UNKNOWN","MIMO_RATE_LIMITED",
-        "MIMO_WORKFLOW_OR_RUN_NOT_FOUND",
+        "MIMO_WORKFLOW_OR_RUN_NOT_FOUND","MIMO_INVALID_RESPONSE","MIMO_NOT_COMPLETED",
       ]);
       fail(codes.has(error?.code) ? error.code : "MIMO_UNAVAILABLE");
     } finally {
