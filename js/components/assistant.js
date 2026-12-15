@@ -1,3 +1,6 @@
+import {api} from "../services/api.js";
+import {editFromChat} from "../services/chat-draft.js";
+import {collectProposal} from "../services/draft-plan.js";
 import {uploadAsset} from "../services/assets.js";
 import {submitMimoExtraction,readMimoExtraction,MAX_MIMO_FILE_BYTES} from "../services/mimo-extraction.js";
 import { getSession } from "../firebase-client.js";
@@ -301,10 +304,27 @@ async function send({ prompt, files = [] }) {
     // No automatic retry: an uncertain response may already be billable.
     const current=()=>generation===myGeneration&&mountedUid===myOwner&&!!root&&canUseMimoTeacherChat(getSession());
     let capability=selectedMode,image=null;
-    if(capability==="auto"&&!file){
+    if(capability==="auto"){
       const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
       if(!current())return;
-      if(plan.action!=="workflow"){throw Error("Draft changes require review in AI Studio. Open Studio using the arrow in this chat header.");}
+      if(plan.action!=="workflow"){
+        const linked=state.threadId?(await teacherChatHistory("chat.get",{threadId:state.threadId})).linked:null;
+        if(!current())return;
+        if(file&&plan.action!=="image")throw Error("Specify the question that should receive this image.");
+        const result=await editFromChat(plan,linked,file,{api,current,upload:uploadAsset,
+          propose:(quizId,numbers)=>collectProposal({quizId,numbers,message,requestId:crypto.randomUUID()},{current,request:args=>teacherChatHistory("draft.plan",args),approve:text=>window.confirm(text),progress:text=>toast(text,{tone:"info"})}),
+          choose:rows=>rows[Number(window.prompt("Choose the draft number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1],
+          approve:text=>window.confirm(text)});
+        if(!current())return;
+        if(!result)throw Error("No draft changes saved.");
+        const saved=await teacherChatHistory("draft.link",{threadId:state.threadId,quizId:result.id,requestId:crypto.randomUUID()});
+        if(!current())return;
+        state.threadId=saved.threadId||state.threadId;
+        const link=root.querySelector("[data-ai=open-studio]");if(link&&state.threadId)link.href="ai.html?thread="+encodeURIComponent(state.threadId);
+        row.confirmed=true;state.messages.push({role:"assistant",confirmed:true,text:result.notice+". Open the private draft to review before publishing."});
+        if(file){pendingFiles=[];drawFiles();}
+        return;
+      }
       capability=plan.capability;
     }
     if(file){
@@ -376,7 +396,7 @@ async function send({ prompt, files = [] }) {
 }
 
 function render(thinking = false) {
-  const welcome = `<div class="ai-msg assistant"><p>Ask me to explain mathematics, check reasoning, or work through a problem. This chat uses the same real Mimo service as Ask AI in Quizer.</p><p class="ai-limitation">Choose a workflow or attach an image or PDF page. Use AI Studio for full documents and draft editing.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
+  const welcome = `<div class="ai-msg assistant"><p>Ask me to explain mathematics, check reasoning, or work through a problem. This chat uses the same real Mimo service as Ask AI in Quizer.</p><p class="ai-limitation">Choose a workflow or attach an image or PDF page. Use Auto for private draft editing and AI Studio for full documents.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
   log.innerHTML =
     (state.messages.length ? "" : welcome) +
     state.messages.map((m, i) => {
