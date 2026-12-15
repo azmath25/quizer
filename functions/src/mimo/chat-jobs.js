@@ -22,6 +22,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
         return snap.data();
       }
       const previous=(await tx.get(guard)).data();
+      if(previous?.syncUntil>now())fail("CHAT_BUSY");
       if(typeof previous?.requestId==="string"&&previous.requestId!==turn.requestId){
         const other=(await tx.get(ref(turn.uid,previous.requestId))).data();
         if(other?.uid===turn.uid&&["starting","running"].includes(other.status))fail("CHAT_BUSY");
@@ -49,6 +50,11 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       });
       return receipt((await doc.get()).data());
     }
+    if(row.status==="completed"){
+      const saved=await store().getThread(uid,row.threadId);
+      const reply=saved.messages?.find(m=>m.role==="assistant"&&m.requestId===row.requestId)?.content;
+      return {...receipt(row),saved:true,...(reply?{reply,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
+    }
     if(!["running","waiting_for_review"].includes(row.status))return receipt(row);
     let run;
     try{
@@ -74,7 +80,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       });
     }
     if(status==="completed")await store().saveTurn({...row,reply});
-    await doc.update({status,nextAt:null,message:null,imageJobId:null,imageAssetId:null});
+    await db.runTransaction(async tx=>{const live=(await tx.get(doc)).data();if(live?.runId===row.runId&&["running","waiting_for_review"].includes(live.status))tx.update(doc,{status,nextAt:null,message:null,imageJobId:null,imageAssetId:null});});
     return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply},row.capability)}:{})};
   }
   async function sweep(){
