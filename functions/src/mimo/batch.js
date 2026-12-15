@@ -212,7 +212,7 @@ export function createBatchService({
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
       totalUsd:job.totalUsd??null,reservedUsd:job.reservedUsd??0,perPageUsd:job.nativePageLimit??job.perPageUsd??null,
       omittedPages:job.omittedPages||[],qualityIssues:job.qualityIssues||[],missingFigures:job.missingFigures||[],autoDraft:job.autoDraft===true,draftStatus:job.draftStatus||null,quizId:job.quizId||null,importJobId:job.importJobId||null,
-      budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",
+      budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",canCancel:job.orchestrator==="mimo"&&!!job.mimoDocumentId&&["running","attention","budget_exhausted"].includes(job.state)&&!job.draftStatus,
       pages:(job.pages||[]).map(p=>({
         number:p.number,state:p.state,runId:p.runId||null,attempt:p.attempt||1,
         priorRunIds:p.priorRunIds||[],
@@ -624,6 +624,7 @@ export function createBatchService({
     // replace a newer page revision or a teacher-reviewed checkpoint.
     await db.runTransaction(async tx=>{
       const row=(await tx.get(ref)).data();
+      if(row?.state==="cancelled")return;
       if(!row||row.orchestrator!=="mimo"||row.artifactId!==job.artifactId||
         (row.mimoDocumentId&&row.mimoDocumentId!==remote.id))fail("JOB_NOT_READY");
       const old=new Map((row.pages||[]).map(p=>[p.number,p]));
@@ -659,6 +660,7 @@ export function createBatchService({
     // Retrieve only newly completed page output. Existing review rows are
     // never replaced; fetches are bounded per sweep.
     const current=(await ref.get()).data();
+    if(current.state==="cancelled")return;
     const todo=remotePages.filter(r=>r.status==="completed"&&current.pages.some(p=>p.number===r.page_number&&p.state==="submitted"&&p.runId===r.run_id));
     const pending=todo.slice(0,5);
     let packed;
@@ -675,7 +677,7 @@ export function createBatchService({
       await db.runTransaction(async tx=>{
         const snap=await tx.get(ref),record=recordRef(job.jobId,r.page_number),existing=await tx.get(record),row=snap.data();
         const pages=row?.pages||[],at=pages.findIndex(p=>p.number===r.page_number),old=pages[at];
-        if(!old||old.runId!==r.run_id||old.attempt!==r.revision||old.state!=="submitted")return;
+        if(row?.state==="cancelled"||!old||old.runId!==r.run_id||old.attempt!==r.revision||old.state!=="submitted")return;
         const next=pages.slice();
         if(!validated){
           next[at]={...old,state:"attention",retryBlocked:!job.nativePageLimit||old.attempt>=3,error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed",recoveryAdapter:2};
