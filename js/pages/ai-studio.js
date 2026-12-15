@@ -380,10 +380,10 @@ async function showHistory(quiet=false){
   const name=j=>j.requestId?MODES[modeFor(j.capability)].name:j.displayName||j.fileName||"Document";
   function paint(){
     const matches=rows.filter(j=>name(j).toLowerCase().includes(historyQuery.trim().toLowerCase()));
-    const shown=matches.filter(j=>historyFilter==="all"||jobPhase(j)===historyFilter);
+    const shown=matches.filter(j=>historyFilter==="archived"?j.archived===true:!j.archived&&(historyFilter==="all"||jobPhase(j)===historyFilter));
     for(const b of filters.children){
       b.setAttribute("aria-pressed",String(historyFilter===b.dataset.phase));
-      const count=matches.filter(j=>b.dataset.phase==="all"||jobPhase(j)===b.dataset.phase).length;
+      const count=matches.filter(j=>b.dataset.phase==="archived"?j.archived===true:!j.archived&&(b.dataset.phase==="all"||jobPhase(j)===b.dataset.phase)).length;
       b.textContent=b.dataset.label+" · "+count;
     }
     results.replaceChildren();
@@ -408,10 +408,23 @@ async function showHistory(quiet=false){
         }catch(e){if(epoch===documentEpoch)status(safeError(e),true);}
         finally{b.disabled=false;}
       };
-      results.append(b);
+      const row=node("div","","document-list-row");
+      row.append(b);
+      if(chatManagement&&!job.requestId)row.append(documentMenu(job,()=>showHistory(true)));
+      if(job.requestId&&["running","waiting_for_review"].includes(job.status)){
+        const menu=node("details","","chat-options thread-menu");
+        const trigger=node("summary","⋯");trigger.setAttribute("aria-label","Job actions");
+        const actions=node("div","","chat-actions"),cancel=node("button","Cancel");cancel.type="button";
+        cancel.onclick=async()=>{menu.open=false;if(!confirm("Cancel this AI job? Already incurred model costs cannot be refunded."))return;
+          cancel.disabled=true;try{const receipt=await teacherChatHistory("chat.cancel",{requestId:job.requestId});status("Job · "+receipt.status);await showHistory(true);}catch(e){status(safeError(e),true);}finally{cancel.disabled=false;}};
+        actions.append(cancel);menu.append(trigger,actions);
+        menu.addEventListener("toggle",()=>{if(menu.open){const r=trigger.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-100))+"px";}});
+        row.append(menu);
+      }
+      results.append(row);
     }
   }
-  for(const [phase,label] of [["all","All"],["active","Processing"],["attention","Needs review"],["ready","Ready"]]){
+  for(const [phase,label] of [["all","All"],["active","Processing"],["attention","Needs review"],["ready","Ready"],["archived","Archived"]]){
     const b=node("button",label,"mini-btn");b.type="button";b.dataset.phase=phase;b.dataset.label=label;
     b.onclick=()=>{historyFilter=phase;paint();};filters.append(b);
   }
@@ -1044,21 +1057,22 @@ async function sendAttachment(file,prompt,mode){
     return;
   }
 
-async function manageDocument(entry,patch){
+async function manageDocument(entry,patch,refresh){
   try{await teacherChatHistory("job.update",{kind:entry.kind,jobId:entry.jobId,...patch});
     const previous=jobPages.get(entry.kind)?.jobs.find(item=>item.jobId===entry.jobId);
     if(previous)Object.assign(previous,patch,patch.title?{displayName:patch.title}:{});
-    await loadJobs();status("Document library updated.");}
+    Object.assign(entry,patch,patch.title?{displayName:patch.title}:{});
+    await loadJobs();if(refresh)await refresh();status("Document library updated.");}
   catch(e){status(safeError(e),true);}
 }
-function documentMenu(entry){
+function documentMenu(entry,refresh){
   const menu=node("details","","chat-options thread-menu");
   const summary=node("summary","⋯");summary.setAttribute("aria-label","Document actions");menu.append(summary);
   const actions=node("div","","chat-actions");
   const add=(label,fn)=>{const b=node("button",label);b.type="button";b.onclick=()=>{menu.open=false;fn();};actions.append(b);};
-  add("Rename",()=>{const title=prompt("Document name",entry.displayName||entry.fileName||"");if(title?.trim())void manageDocument(entry,{title:title.trim().slice(0,160)});});
-  add(entry.archived?"Restore":"Archive",()=>void manageDocument(entry,{archived:!entry.archived}));
-  if(!documentActive(entry))add("Remove from library",()=>{if(confirm("Remove this document from your library? Its source, processing record and any created quiz will be retained."))void manageDocument(entry,{removed:true});});
+  add("Rename",()=>{const title=prompt("Document name",entry.displayName||entry.fileName||"");if(title?.trim())void manageDocument(entry,{title:title.trim().slice(0,160)},refresh);});
+  add(entry.archived?"Restore":"Archive",()=>void manageDocument(entry,{archived:!entry.archived},refresh));
+  if(!documentActive(entry))add("Delete from list",()=>{if(confirm("Delete this document from your lists? The source, processing history and created quiz will be retained."))void manageDocument(entry,{removed:true},refresh);});
   menu.append(actions);menu.addEventListener("toggle",()=>{if(!menu.open)return;const r=summary.getBoundingClientRect();actions.style.left=Math.max(8,Math.min(r.right-170,innerWidth-180))+"px";actions.style.top=Math.max(8,Math.min(r.bottom,innerHeight-150))+"px";});
   return menu;
 }
