@@ -1038,8 +1038,8 @@ async function autoTurn(message,file){
       busyChat=false;$("ai-send").disabled=false;
       return file?await sendAttachment(file,direct[2],mode):await sendText(direct[2],"",mode);
     }
-    const plan=imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:file&&!/\b(?:quiz|draft)\b/i.test(message)?{action:"workflow",capability:/\.pdf$/i.test(file.name)?"document.discuss":"image.understand"}:
-      await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
+    const plan=imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:
+      await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:threadId||null,attachmentKind:file?(/\.pdf$/i.test(file.name)?"pdf":"image"):null});
     if(!current())return;
     if(plan.action==="workflow"){
       if(file){
