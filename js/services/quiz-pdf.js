@@ -39,6 +39,7 @@ export async function openQuizPdf(quizId){
     preview.onclick=async()=>{
       if(!current()||preview.disabled)return;
       preview.disabled=true;print.disabled=true;
+      const previousLabel=preview.textContent;preview.textContent="Preparing preview…";
       try{
         const rows=[];
         for(let i=0;i<ids.length;i+=40){
@@ -61,10 +62,10 @@ export async function openQuizPdf(quizId){
         await Promise.all([typeset(content,{strict:true}),...images.map(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error("Diagram loading timed out.")),20000))]))]);
         if(!current())return;
         if(questions.querySelector(".missing-image"))throw Error("A diagram is not available. Repair the draft before exporting.");
-        state.textContent="Ready to print";fallback.hidden=false;preview.hidden=true;
+        state.textContent=`${ids.length} questions · ready to download`;fallback.hidden=false;preview.hidden=true;
       }catch(error){
-        if(current()){state.textContent=error.message||"Preview unavailable.";preview.disabled=false;content.replaceChildren(heading);}
-      }finally{if(current())print.disabled=false;}
+        if(current()){state.textContent=error.message||"Preview unavailable.";preview.disabled=false;const detail=document.createElement("p");detail.textContent="Preview could not be prepared. Retry Preview to load the saved questions.";if(!content.querySelector(".preview-question"))content.replaceChildren(heading,detail);}
+      }finally{if(current()){print.disabled=false;preview.textContent=previousLabel;}}
     };
     preview.disabled=false;
     state.textContent="Ready";print.disabled=false;
@@ -72,9 +73,9 @@ export async function openQuizPdf(quizId){
     print.onclick=async()=>{
       if(!current()||downloading)return;
       if(pdfUrl){const link=document.createElement("a");link.href=pdfUrl;link.download=(draft.title||"Quiz").replace(/[\\/:*?"<>|]/g,"_").slice(0,120)+".pdf";document.body.append(link);link.click();link.remove();return;}
-      downloading=true;print.disabled=true;preview.disabled=true;
+      downloading=true;print.disabled=true;preview.disabled=true;print.textContent="Generating PDF…";print.setAttribute("aria-busy","true");
       try{
-        state.textContent="Preparing PDF…";
+        state.textContent="Generating PDF with Mimo…";
         const services=await getFirebaseServices();
         if(!current())return;
         const call=services.functionsSDK.httpsCallable(services.functions,"mimoQuizPdf",{timeout:115000});
@@ -88,12 +89,12 @@ export async function openQuizPdf(quizId){
         pdfUrl=url;
         document.body.append(link);link.click();link.remove();
         const frame=document.createElement("iframe");frame.src=url;frame.title="Compiled quiz PDF";frame.style.cssText="display:block;width:100%;height:75vh;border:1px solid #ddd;background:#fff";
-        clearMath(content);content.replaceChildren(frame);
+        clearMath(content);content.replaceChildren(frame);fallback.hidden=true;preview.hidden=false;
         state.textContent=`PDF downloaded · ${ids.length} saved questions.`;
       }catch(error){
-        if(current()){state.textContent="PDF download failed: "+(error?.message||"Compiler unavailable")+". Select Preview for browser printing.";const detail=document.createElement("p");detail.textContent="The compiler did not return a downloadable PDF. Use Preview to load the saved questions.";if(!preview.hidden)content.replaceChildren(heading,detail);}
-      }finally{downloading=false;if(current()){print.disabled=false;preview.disabled=false;}}
+        if(current()){state.textContent="PDF download failed: "+(error?.message||"Compiler unavailable");}
+      }finally{downloading=false;if(current()){print.disabled=false;preview.disabled=false;print.textContent="Download PDF";print.removeAttribute("aria-busy");}}
     };
-    await print.onclick();
+    await preview.onclick();
   }catch(error){if(current())state.textContent=error.message||"Could not prepare the PDF.";}
 }
