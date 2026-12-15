@@ -125,7 +125,13 @@ export function createAiHub({
         const row=(await db.doc("mimoExtractionJobs/"+id).get()).data();
         return row?.uid===uid&&!row.removed?{jobId:id,kind:"single",title:row.displayName||row.fileName||"Attached source",state:row.state,archived:row.archived===true}:null;
       }));
-      return {jobs:owned.filter(r=>!r.removed).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:docs.filter(Boolean),limited:snap.size===100||sources.size>50};
+      const linked=(await linkDoc(db,uid,thread).get()).data();
+      const quizIds=[...new Set([linked?.id,...(Array.isArray(linked?.relatedQuizzes)?linked.relatedQuizzes:[])].filter(id=>typeof id==="string"&&/^[-\w]{1,128}$/.test(id)))].slice(0,30);
+      const quizzes=await Promise.all(quizIds.map(async id=>{
+        const quiz=(await db.doc("quizzes/"+id).get()).data();
+        return quiz?.ownerId===uid&&quiz.lifecycle==="active"?{id,title:quiz.title||"Private quiz",active:linked?.id===id}:null;
+      }));
+      return {quizzes:quizzes.filter(Boolean),jobs:owned.filter(r=>!r.removed).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:docs.filter(Boolean),limited:snap.size===100||sources.size>50};
     }
     if(["chat.status","chat.cancel"].includes(data.action)){
       object(data,["action","requestId"]);
