@@ -17,9 +17,9 @@
 <link rel="stylesheet" href="assets/css/polish.css?v=13">
 <script src="js/math-config.js" defer></script><script src="assets/mathjax.js" defer></script>
 
-<script type="module" src="js/pages/ai-studio.js?v=20261214-studio45"></script>
+<script type="module" src="js/pages/ai-studio.js?v=20261215-studio46"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
-<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261214-studio45">
+<link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261215-studio46">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
@@ -152,6 +152,7 @@
                 
                 <section id="ai-local-source-preview" class="axiom-local-preview" aria-label="Local source inspection" hidden></section>
                 
+                <label class="ai-page-selection">Pages to extract <input id="ai-extraction-pages" type="text" autocomplete="off" maxlength="300" placeholder="All pages · e.g. 1, 3, 7–10"><small class="ai-muted">Leave empty for the entire document. Original page numbers are preserved.</small></label>
                 <p class="ai-default-cost-note"><label>Destination <select id="ai-destination"><option value="quiz">Private quiz draft</option><option value="bank">Problem bank review</option></select></label></p>
                 <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> Send this source to Mimo for processing. New quizzes stay private until published.</label>
                 <div class="ai-upload-actions"><button id="ai-cancel-upload" class="ai-secondary" type="button">Cancel</button><button id="ai-start-job" class="ai-primary" type="submit">Create quiz</button></div>
