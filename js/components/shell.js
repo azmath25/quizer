@@ -1,7 +1,6 @@
 import { watchSession, getSession } from "../firebase-client.js";
 import { icon, e } from "./ui.js";
-// Brand is the Home link. Each other destination appears only once in
-// the active global navigation (or its compact More menu).
+// Single responsive navigation, separate Home and brand, role-aware destinations.
 const links = [
   ["quiz", "quizzes.html", "Quizzes"],
   ["activity", "activity.html", "My activity"],
@@ -109,14 +108,26 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   if (existingHeader) existingHeader.dataset.shellMounted = "true";
   if (showBackdrop) mountBackdrop();
   const header = document.querySelector("#site-header");
-  header.innerHTML = `<div class="header-inner"><a class="brand" href="index.html"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M43 17H21l11 15-11 15h22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-orbit" cx="46" cy="46" r="5" fill="var(--accent)"/></svg></span><span class="logo-flip-container" role="img" aria-label="Math Quiz"><span class="flip-card logo-flip-card"><span class="flip-face flip-face--front logo-face--small logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span><span class="flip-face flip-face--back logo-face--big logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span></span></span></a><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details></div></div>`;
-  // Mount the same two navigation controls immediately for every account.
-  const desktopNav = document.querySelector("#desktop-nav");
-  const mobileNav = document.querySelector("#mobile-nav");
-  const ellipsis = '<span aria-hidden="true" style="font-size:1.4em;line-height:1">⋯</span>';
-  desktopNav.innerHTML = '<a href="quizzes.html">Quizzes</a><details class="global-more"><summary aria-label="More destinations" title="More destinations">'+ellipsis+'</summary><div class="global-more-options"></div></details>';
-  mobileNav.style.setProperty("--mobile-items","2");
-  mobileNav.innerHTML = '<a href="quizzes.html">'+icon("quiz")+'<span>Quizzes</span></a><details class="mobile-more"><summary aria-label="More destinations">'+ellipsis+'<span>More</span></summary><div class="mobile-more-options"></div></details>';
+  header.innerHTML = `<div class="header-inner"><span class="brand"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M43 17H21l11 15-11 15h22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-orbit" cx="46" cy="46" r="5" fill="var(--accent)"/></svg></span><span class="logo-flip-container" role="img" aria-label="Math Quiz"><span class="flip-card logo-flip-card"><span class="flip-face flip-face--front logo-face--small logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span><span class="flip-face flip-face--back logo-face--big logo-face"><span class="logo-mark" aria-hidden="true">√</span><span class="logo-az">Math</span><span class="logo-math">Quiz</span></span></span></span></span><nav aria-label="Main navigation" id="desktop-nav"></nav><div class="header-controls"><details class="theme-menu" id="theme-menu"><summary id="theme-trigger" class="theme-trigger" aria-label="Appearance: Light" title="Choose appearance">${icon("sun")}</summary><div class="theme-options" role="group" aria-label="Appearance"><button type="button" data-theme-choice="light" aria-pressed="false">${icon("sun")}<span>Light</span></button><button type="button" data-theme-choice="dark" aria-pressed="false">${icon("moon")}<span>Dark</span></button><button type="button" data-theme-choice="system" aria-pressed="false">${icon("monitor")}<span>System</span></button></div></details><a class="profile-link" id="account-link" href="profile.html" aria-label="Profile">${icon("profile")}<span>Profile</span></a></div></div>`;
+  header.classList.add("q-shell");
+  const desktopNav=document.querySelector("#desktop-nav");
+  const mobileNav=document.querySelector("#mobile-nav");
+  if(mobileNav){mobileNav.hidden=true;mobileNav.replaceChildren();}
+  const navIcon={quiz:"quiz",home:"home",activity:"activity",jobs:"clock",teach:"teach",ai:"sparkles",admin:"admin"};
+  const navLink=([key,url,label])=>`<a href="${url}">${icon(navIcon[key])}<span>${e(label)}</span></a>`;
+  desktopNav.innerHTML=navLink(["home","index.html","Home"])+navLink(links[0])+
+    '<button class="q-nav-toggle" type="button" aria-label="More navigation" aria-expanded="false" aria-controls="q-nav-extra">'+icon("chevronRight")+'</button><div class="q-nav-extra" id="q-nav-extra" hidden></div>';
+  const hamburger=document.createElement("button");
+  hamburger.type="button";hamburger.className="q-mobile-toggle";hamburger.setAttribute("aria-label","More navigation");hamburger.setAttribute("aria-expanded","false");hamburger.setAttribute("aria-controls","q-nav-extra");hamburger.innerHTML=icon("menu");
+  header.querySelector(".header-inner").prepend(hamburger);
+  const extraPanel=desktopNav.querySelector(".q-nav-extra"),toggle=desktopNav.querySelector(".q-nav-toggle");
+  const expand=value=>{
+    extraPanel.hidden=!value;header.classList.toggle("q-expanded",value);
+    for(const b of [toggle,hamburger])b.setAttribute("aria-expanded",String(value));
+    toggle.innerHTML=icon(value?"chevronLeft":"chevronRight");
+  };
+  toggle.onclick=hamburger.onclick=()=>expand(extraPanel.hidden);
+  extraPanel.addEventListener("click",event=>{if(event.target.closest("a"))expand(false);});
   let menuSignature=null;
   let assistantModule=null;
   const draw = (s) => {
@@ -158,31 +169,23 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       }
       return url === sectionByPage[page];
     };
-    const settled = s.authResolved && (!s.user || s.roleResolved);
-    const extra = settled ? [
-      ["home","index.html","Home"],
-      ...nav.filter(([key])=>key!=="quiz"),
-      ["profile",s.user?"profile.html":"login.html",s.user?"Profile":"Sign in"],
-    ] : [];
-    const signature = JSON.stringify([settled,extra]);
+    const settled=s.authResolved&&(!s.user||s.roleResolved);
+    const extra=settled?nav.filter(([key])=>key!=="quiz"):[];
+    const signature=JSON.stringify([settled,extra]);
     if(menuSignature!==signature){
       menuSignature=signature;
-      const markup=settled ? extra.map(([,url,label])=>`<a href="${url}">${e(label)}</a>`).join("")
-        : '<span role="status" style="padding:10px 12px;white-space:nowrap">Checking account…</span>';
-      desktopNav.querySelector(".global-more-options").innerHTML=markup;
-      mobileNav.querySelector(".mobile-more-options").innerHTML=markup;
+      extraPanel.innerHTML=settled?extra.map(navLink).join(""):'<span role="status">Checking account…</span>';
     }
-    for(const root of [desktopNav,mobileNav]){
-      for(const a of root.querySelectorAll("a[href]")){
-        if(active(a.getAttribute("href")))a.setAttribute("aria-current","page");
-        else a.removeAttribute("aria-current");
-      }
-      const more=root.querySelector("details");
-      more.classList.toggle("has-current",!!more.querySelector("a[aria-current]"));
+    const account=header.querySelector("#account-link");
+    const loggedIn=!!s.user;
+    account.href=settled?(loggedIn?"profile.html":"login.html"):"profile.html";
+    account.querySelector("span").textContent=settled&&!loggedIn?"Sign in":"Profile";
+    account.setAttribute("aria-label",settled&&!loggedIn?"Sign in":"Profile");
+    for(const a of header.querySelectorAll("#desktop-nav a[href],#account-link")){
+      if(active(a.getAttribute("href")))a.setAttribute("aria-current","page");
+      else a.removeAttribute("aria-current");
     }
-    const brand=document.querySelector(".brand");
-    if(page==="home")brand?.setAttribute("aria-current","page");
-    else brand?.removeAttribute("aria-current");
+    toggle.classList.toggle("has-current",!!extraPanel.querySelector("a[aria-current]"));
     const footer = document.querySelector("#site-footer");
     footer.innerHTML = `<span>Math Quiz</span><span>${s.capabilities.teach ? '<a href="guide.html">LaTeX guide</a> · ' : ""}<a href="profile.html#appearance">Text size</a></span>`;
     applyAppearance(s.profile?.preferences || localAppearance());
@@ -211,16 +214,9 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       const menu = document.querySelector("#theme-menu");
       if (menu) menu.open = false;
     }
-    for (const menu of document.querySelectorAll(".global-more[open], .mobile-more[open]")) {
-      if (!menu.contains(event.target) || event.target.closest("a[href]")) menu.open = false;
-    }
   });
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    for (const menu of document.querySelectorAll(".global-more[open], .mobile-more[open]")) {
-      menu.open = false;
-      menu.querySelector("summary")?.focus();
-    }
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&!extraPanel.hidden){expand(false);(hamburger.offsetWidth?hamburger:toggle).focus();}
   });
   watchSession(draw);
   document.addEventListener("route-changed", () => {
