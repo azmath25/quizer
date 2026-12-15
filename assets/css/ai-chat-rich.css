@@ -11,3 +11,21 @@
 .qa-message-source pre { max-width:100%; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
 .qa-rich-message .qa-display-math { max-width:100%; overflow-x:auto; }
 .qa-rich-message hr { border:0; border-top:1px solid var(--border,var(--line,#dce3eb)); margin:1em 0; }
+
+/* Read-only quiz preview inside both AI surfaces. Use existing theme tokens. */
+.qa-quiz-preview{display:grid;gap:12px;min-width:0;max-width:100%;white-space:normal}
+.qa-quiz-preview .qa-quiz-title{font-size:1.06em;line-height:1.45;margin:0}
+.qa-quiz-preview .qa-quiz-meta{font-size:.8em;color:var(--muted);margin:-8px 0 0}
+.qa-quiz-question{display:grid;gap:8px;min-width:0;border:1px solid var(--border);border-radius:var(--radius-sm,8px);background:var(--surface);padding:12px}
+.qa-quiz-question .qa-quiz-number{font-size:.78em;letter-spacing:.02em;color:var(--muted);margin:0;font-weight:700}
+.qa-quiz-question p{margin:.4em 0;line-height:1.6}
+.qa-quiz-choices{display:grid;gap:4px;margin:0;padding-left:1.7em;min-width:0}
+.qa-quiz-choices li{padding-left:3px;min-width:0}
+.qa-quiz-choices li p{margin:0}
+.qa-quiz-solution{border-top:1px solid var(--border);padding-top:8px;min-width:0}
+.qa-quiz-solution summary,.qa-quiz-source summary{font-size:.82em;color:var(--muted);cursor:pointer}
+.qa-quiz-answer{margin:8px 0;font-size:.93em}
+.qa-quiz-explanation{min-width:0}
+.qa-quiz-source pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;max-height:50vh;overflow:auto}
+.qa-quiz-warning{color:var(--danger);font-size:.85em}
+@media(max-width:600px){.qa-quiz-question{padding:10px}.qa-quiz-preview{gap:8px}}
