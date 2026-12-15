@@ -1,7 +1,7 @@
 import {rowActionMenu,actionMenuOpen} from "../components/action-menu.js";
 import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
-import {editFromChat} from "../services/chat-draft.js";
+import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact} from "../../shared/quiz-artifact.js";
 import {startCapability} from "../services/mimo-chat.js";
@@ -239,8 +239,8 @@ function renderRelated(){
     const link=item("a",q.title||"Private quiz draft",q.id===linkedDraft?.id?"Active private draft":"Previously linked quiz","quiz");
     link.href="upload.html?id="+encodeURIComponent(q.id);return link;
   });
-  group("Quizzes",quizzes,"No quiz linked.");
-  const jobItems=relatedJobs.map(j=>{
+  if(quizzes.length)group("Quizzes",quizzes,"");
+  const jobItems=relatedJobs.filter(j=>["quiz.generate","quiz.audit","problem.generate","document.discuss"].includes(j.capability)).map(j=>{
     const b=item("button",(MODES[modeFor(j.capability)]||MODES.chat).name,String(j.status||"starting").replaceAll("_"," ")+(j.archived?" · archived":""),"clock");
     b.onclick=async()=>{
       b.disabled=true;
@@ -252,10 +252,10 @@ function renderRelated(){
       }catch(e){status(safeError(e),true);}finally{b.disabled=false;}
     };return b;
   });
-  group("Tasks & AI jobs",jobItems,relatedBusy?"Loading…":"No linked AI jobs.");
+  if(jobItems.length)group("Quiz & document jobs",jobItems,"");
   const docs=new Map(relatedDocs.map(j=>[j.jobId,j]));
   for(const m of messages)if(m.imageJobId&&!docs.has(m.imageJobId))docs.set(m.imageJobId,{jobId:m.imageJobId,title:"Attached page or image",state:"saved",kind:"single"});
-  group("Documents",[...docs.values()].map(j=>{
+  if(docs.size)group("Documents",[...docs.values()].map(j=>{
     const b=item("button",j.title||j.displayName||j.fileName||"Attached source",String(j.state||"submitted").replaceAll("_"," "),"doc");
     b.onclick=()=>void selectJob(j.jobId,j).catch(e=>status(safeError(e),true));return b;
   }),"No attached documents.");
@@ -265,6 +265,7 @@ function renderRelated(){
 function recordRelatedJob(job){
   if(!job?.requestId)return;
   relatedPendingThread=job.threadId||relatedPendingThread;
+  if(!["quiz.generate","quiz.audit","problem.generate","document.discuss"].includes(job.capability))return;
   relatedJobs=[{...relatedJobs.find(j=>j.requestId===job.requestId),...job},...relatedJobs.filter(j=>j.requestId!==job.requestId)];
   renderRelated();
 }
@@ -876,7 +877,7 @@ async function sendText(message,context="",chosenMode=studioMode){
   if(busyChat||!message.trim()||(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived)return;
   const capability=capabilities[chosenMode];
   if(chosenMode!=="chat"&&!available.has(capability)){status("That workflow is unavailable.",true);return;}
-  if(["source","image"].includes(studioMode)&&!selectedImage){status("Attach an image or a PDF page first.",true);return;}
+  if(["source","image"].includes(chosenMode)&&!selectedImage){status("Attach an image or a PDF page first.",true);return;}
   const selected=[...quizSelection.values()];
   if(selected.length){
     const bytes=new TextEncoder().encode(JSON.stringify([message,...selected.map(m=>m.content)])).length;
@@ -1034,7 +1035,7 @@ async function autoTurn(message,file){
       busyChat=false;$("ai-send").disabled=false;
       return file?await sendAttachment(file,direct[2],mode):await sendText(direct[2],"",mode);
     }
-    const plan=imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:
+    const plan=imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:file&&!/\b(?:quiz|draft)\b/i.test(message)?{action:"workflow",capability:/\.pdf$/i.test(file.name)?"document.discuss":"image.understand"}:
       await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
     if(!current())return;
     if(plan.action==="workflow"){
@@ -1046,6 +1047,18 @@ async function autoTurn(message,file){
       if(!available.has(plan.capability))throw Error("Workflow unavailable.");
       busyChat=false;$("ai-send").disabled=false;
       return await sendText(message,"",modeFor(plan.capability));
+    }
+    if(plan.action==="read"&&!file){
+      const quiz=await findDraft(api,plan.title,linkedDraft,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
+      if(!quiz||!current())return;
+      const requestId=crypto.randomUUID();
+      const answer=await teacherChatHistory("draft.read",{quizId:quiz.id,threadId,number:plan.number,message,requestId});
+      if(!current())return;
+      messages.push({role:"user",content:message,requestId,capability:"quiz.read"},{role:"assistant",content:answer.reply,requestId,capability:"quiz.read"});
+      threadId=answer.threadId;relatedQuizzes=[answer.quiz,...relatedQuizzes.filter(q=>q.id!==answer.quiz.id)];
+      history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
+      if($("ai-prompt").value.trim()===message)$("ai-prompt").value="";
+      drawMessages();renderRelated();void loadThreads();void refreshRelated();status("");return;
     }
     if(file&&plan.action!=="image")throw Error("Describe which question should receive the attached image.");
     const result=await editFromChat(plan,linkedDraft,file,{api,current,upload:uploadAsset,
