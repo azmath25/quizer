@@ -19,7 +19,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "draft.partial","draft.link","draft.plan","chat.route","chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get",
+  "draft.partial","draft.link","draft.plan","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -110,6 +110,22 @@ export function createAiHub({
         const {requestId,threadId,status,createdAt,capability,policy,archived,removed}=snapshot.data();
         return {requestId,threadId,status,createdAt,capability,archived:archived===true,removed:removed===true,...(policy?{maxUsd:policy.costLimitUsd}:{})};
       })};
+    }
+    if(data.action==="chat.related"){
+      object(data,["action","threadId"]);
+      const thread=uuid(data.threadId);
+      // Single-field thread index, then verify the authenticated owner on EVERY
+      // record. No global job list, provider calls, or write on this read path.
+      const snap=await db.collection("mimoChatJobs").where("threadId","==",thread).limit(100).get();
+      const owned=snap.docs.map(d=>d.data()).filter(row=>row.uid===uid);
+      const sources=new Set(owned.map(r=>r.imageJobId).filter(Boolean));
+      if(typeof store().listThreadSourceJobs==="function")
+        for(const id of await store().listThreadSourceJobs(uid,thread))sources.add(id);
+      const docs=await Promise.all([...sources].filter(id=>typeof id==="string"&&/^[a-f0-9]{64}$/.test(id)).slice(0,50).map(async id=>{
+        const row=(await db.doc("mimoExtractionJobs/"+id).get()).data();
+        return row?.uid===uid&&!row.removed?{jobId:id,kind:"single",title:row.displayName||row.fileName||"Attached source",state:row.state,archived:row.archived===true}:null;
+      }));
+      return {jobs:owned.filter(r=>!r.removed).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:docs.filter(Boolean),limited:snap.size===100||sources.size>50};
     }
     if(["chat.status","chat.cancel"].includes(data.action)){
       object(data,["action","requestId"]);
