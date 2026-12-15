@@ -309,3 +309,28 @@ body[data-page="ai"] #types{max-height:62dvh;overflow-y:auto}
  #app #ai-job-history .ai-document-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
  #app #ai-job-history .ai-document-filters button{padding-inline:4px}
 }
+
+/* Conversation-specific workbench: a separate column, never a duplicate Jobs view. */
+.axiom-studio:not(.documents-mode).show-related .shell{grid-template-columns:248px minmax(0,1fr) minmax(210px,268px)}
+.axiom-studio .ai-related-panel{min-width:0;min-height:0;display:flex;flex-direction:column;gap:12px;padding:14px 12px;border-left:1px solid var(--border);background:var(--surface-alt)}
+.axiom-studio .ai-related-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.axiom-studio .ai-related-head strong,.axiom-studio .ai-related-head small{display:block}
+.axiom-studio .ai-related-head small,.axiom-studio .ai-related-meta{color:var(--muted);font-size:12px}
+.axiom-studio .ai-related-content{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:15px;flex:1}
+.axiom-studio .ai-related-group{display:grid;gap:6px;min-width:0}
+.axiom-studio .ai-related-group h3{font-size:12px;color:var(--muted);margin:0;font-weight:650}
+.axiom-studio .ai-related-item{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--border);border-radius:8px;padding:9px;background:var(--surface);min-width:0;text-align:left;color:var(--text);text-decoration:none}
+.axiom-studio .ai-related-item > span{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere;flex:1}
+.axiom-studio .ai-related-item strong{font-size:13px}
+.axiom-studio .ai-related-item:hover{background:var(--surface-alt)}
+.axiom-studio .ai-related-toggle[aria-expanded=true]{background:var(--brand-tint);color:var(--brand)}
+.axiom-studio .ai-related-empty{font-size:12px;color:var(--muted);margin:0}
+@media(max-width:1100px){
+ .axiom-studio:not(.documents-mode).show-related .shell{grid-template-columns:248px minmax(0,1fr)}
+ .axiom-studio .ai-related-panel{position:absolute;inset:0 0 0 auto;z-index:13;width:min(280px,90vw);box-shadow:var(--shadow-lift)}
+}
+@media(max-width:760px){
+ .axiom-studio:not(.documents-mode).show-related .shell{grid-template-columns:minmax(0,1fr)}
+ .axiom-studio .ai-related-toggle{font-size:12px!important;padding-inline:6px}
+ .axiom-studio.show-related:not(.documents-mode) .backdrop{display:block;position:absolute;inset:0;background:var(--overlay);z-index:11}
+}
