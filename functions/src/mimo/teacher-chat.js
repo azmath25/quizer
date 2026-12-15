@@ -5,7 +5,7 @@ import {workflowPolicy} from "./workflow-policy.js";
  * Only this server module can access the Mimo project API key.
  * No quiz/attempt records, confidential grading keys, or files are read.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createMimoClient } from "./client.js";
 
 export const MIMO_CHAT_CONFIG = Object.freeze({
@@ -94,9 +94,16 @@ export function createTeacherChat({
     const digest = createHash("sha256").update(body.input+(binding?.imageIdentity||"")).digest("hex");
     const quotaRef = db.doc(LIMITS_COLLECTION + "/" + uid);
     const current = now();
+    const sync=binding?.execution!=="background",guard=db.doc("mimoChatGuards/"+uid),lease=randomUUID();
     await db.runTransaction(async tx => {
       const snap = await tx.get(quotaRef);
       const old = snap.exists ? snap.data() : {};
+      if(sync){
+        const active=(await tx.get(guard)).data();
+        if(active?.syncUntil>current)fail("CHAT_BUSY");
+        if(active?.requestId){const other=(await tx.get(db.doc("mimoChatJobs/"+createHash("sha256").update(uid+":"+active.requestId).digest("hex")))).data();if(other?.uid===uid&&["starting","running"].includes(other.status))fail("CHAT_BUSY");}
+        tx.set(guard,{syncLease:lease,syncUntil:current+150000});
+      }
       const day = new Date(current).toISOString().slice(0, 10);
       const value = old.day === day ? old : {day, count:0, requests:{}, recent:[]};
       const previous = value.requests ?? {};
@@ -129,6 +136,8 @@ export function createTeacherChat({
         "MIMO_WORKFLOW_OR_RUN_NOT_FOUND",
       ]);
       fail(codes.has(error?.code) ? error.code : "MIMO_UNAVAILABLE");
+    } finally {
+      if(sync)await db.runTransaction(async tx=>{const row=(await tx.get(guard)).data();if(row?.syncLease===lease)tx.set(guard,{syncUntil:0});}).catch(()=>{});
     }
   };
 }
