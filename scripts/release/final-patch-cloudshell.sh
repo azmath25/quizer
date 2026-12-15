@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Targeted patch after successful full release: no Mimo rebuild, migration, model call or index changes.
+# Targeted patch after successful full release: no Mimo rebuild, migration or index changes.
+# --apply-with-router-test permits one capped router test if evidence is missing.
 set -Eeuo pipefail
 umask 077
 MODE=${1:---plan}
-[[ "$MODE" == --plan || "$MODE" == --apply ]] || exit 2
+[[ "$MODE" == --plan || "$MODE" == --apply || "$MODE" == --apply-with-router-test ]] || exit 2
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 stage=preflight
 trap 'echo "STOP $stage line $LINENO" >&2' ERR
@@ -61,13 +62,15 @@ if [[ "$MODE" == --plan ]]; then
   echo "Router publication, live capabilities and indexes still require verification before rollout."
   exit 0
 fi
-stage=router-check
-node scripts/release/check-router.mjs
 stage=indexes
 gcloud firestore indexes composite list --project "$PROJECT" --format=json | node scripts/release/check-indexes.mjs
 stage=mimo-capabilities
 curl -fsS --max-time 35 https://mimo-execution-993130348924.europe-west1.run.app/v1/capabilities |
   python3 -c 'import sys,json; d=json.load(sys.stdin)["run_api"]; sys.exit(0 if d.get("typed_flows_enabled") and d.get("document_jobs_enabled") else 1)'
+stage=router-check
+router_flags=()
+if [[ "$MODE" == --apply-with-router-test ]]; then router_flags+=(--smoke); fi
+node scripts/release/check-router.mjs "${router_flags[@]}"
 stage=functions
 fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; }
 PATCH_FUNCTIONS=(api processJob scheduledMaintenance mimoTeacherChat mimoAiHub mimoAiMemorySweep mimoQuizPdf mimoExtractStart mimoExtractStatus mimoExtractRetry mimoExtractImage mimoExtractList mimoBatchGetPage mimoBatchImage mimoBatchRetryFigure mimoBatchReviewPage mimoBatchPrepared mimoBatchStart mimoBatchList mimoBatchStatus mimoBatchReconcile mimoBatchRetryPage mimoBatchRetryDocument mimoBatchResumeBudget mimoBatchSweep)

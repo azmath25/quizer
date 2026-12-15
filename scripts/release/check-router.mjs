@@ -2,7 +2,8 @@ import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {pathToFileURL} from "node:url";
-import {parseRoute} from "../../functions/src/mimo/route-turn.js";
+import {createMimoClient} from "../../functions/src/mimo/client.js";
+import {parseRoute,routeTurn} from "../../functions/src/mimo/route-turn.js";
 
 const sha=value=>createHash("sha256").update(value).digest("hex");
 const canonical=value=>Array.isArray(value)?value.map(canonical):
@@ -11,6 +12,9 @@ export const digest=graph=>sha(JSON.stringify(canonical(graph)));
 // Mimo WorkflowDefinition.model_dump(mode="json") for chat.route.v2.json.
 const expected="43ef072f7d791a458e878708491c908d1a773a800ccd9346c96d880c3268365b";
 const workflow="qnext_chat_route";
+const requestId="release_router_"+expected.slice(0,32);
+const probeKey="quizer-"+sha(JSON.stringify(["release_test",requestId]));
+const isProbeReply=route=>route.action==="read"&&route.number===17&&route.title==="Algebra Practice"&&!route.source;
 
 export async function checkRouter(client,keyHash){
   const params=[keyHash,workflow,2];
@@ -26,13 +30,13 @@ export async function checkRouter(client,keyHash){
   if(digest(versions.rows[0].graph_json)!==expected)return "unexpected published workflow";
   // Only inspect a bounded set of router replies for this project. Never log content.
   const runs=await client.query(`
-    SELECT r.output_json->'exports'->>'reply' AS reply FROM runs r JOIN projects p ON p.id=r.project_id
+    SELECT r.idempotency_key,r.output_json->'exports'->>'reply' AS reply FROM runs r JOIN projects p ON p.id=r.project_id
     WHERE p.api_key_hash=$1 AND NOT p.revoked AND r.workflow_id=$2 AND r.version=$3
       AND r.status='completed' ORDER BY r.created_at DESC LIMIT 30`,params);
-  for(const {reply} of runs.rows){
+  for(const {reply,idempotency_key} of runs.rows){
     try{
       const route=parseRoute(reply,()=>{throw Error()});
-      if(route.action==="read"&&route.title.trim())return null;
+      if(idempotency_key===probeKey ? isProbeReply(route) : route.action==="read"&&route.title.trim())return null;
     }catch{ /* Other routes are not evidence of a successful named read. */ }
   }
   return "missing successful named read in latest 30 completed Router v2 runs";
@@ -44,6 +48,26 @@ function gcloud(project,...args){
       CLOUDSDK_BILLING_QUOTA_PROJECT:project,GOOGLE_CLOUD_QUOTA_PROJECT:project}}).trim();
 }
 
+// The opt-in smoke uses a synthetic catalogue, a stable idempotency key and
+// the same allowlist as the live callable. It does not read any user quiz.
+export async function smokeRouter(projectKey,fetchImpl=globalThis.fetch){
+  const client=createMimoClient({origin:"https://mimo-execution-993130348924.europe-west1.run.app",
+    projectKey,workflowId:workflow,version:2,costLimitUsd:0.003,timeoutMs:95000,fetchImpl});
+  const title="Algebra Practice";
+  let called=false;
+  const route=await routeTurn(null,{message:"In Algebra Practice, what does the seventeenth question say? Please show its wording only.",requestId},
+    async({data})=>{
+      called=true;
+      const result=await client.start({uid:"release_test",requestId,background:false,
+        input:JSON.stringify({message:data.message,recent_history:[],authorized_context:data.context})});
+      if(result.version!==2||result.status!=="completed")throw Error("Incomplete router test");
+      return {reply:result.output?.exports?.reply};
+    },()=>{throw Error("Invalid router output")},async()=>({
+      linked_quiz:null,related_quizzes:[],quiz_candidates:[{title,question_count:20}],catalogue_partial:false}));
+  if(!called||!isProbeReply(route))
+    throw Error("Wrong router response");
+}
+
 async function verify(){
   const project="mimo-backend-513412";
   const service=JSON.parse(gcloud(project,"run","services","describe","mimo-execution","--region","europe-west1","--format=json"));
@@ -52,13 +76,24 @@ async function verify(){
   const secret=(project,name,version)=>gcloud(project,"secrets","versions","access",version,"--secret",name);
   const url=new URL(secret(project,ref.name,ref.key).replace(/^postgresql\+psycopg:/,"postgresql:"));
   if(url.protocol!=="postgresql:"||!url.hostname.endsWith(".neon.tech")||!url.password)return "unexpected database endpoint";
-  const keyHash=sha(secret("sat-quiz-fd317","QUIZER_MIMO_PROJECT_KEY","latest"));
+  const key=secret("sat-quiz-fd317","QUIZER_MIMO_PROJECT_KEY","latest");
+  const keyHash=sha(key);
   const {Client}=createRequire(new URL("../../functions/package.json",import.meta.url))("pg");
   const client=new Client({host:url.hostname,port:Number(url.port||5432),user:decodeURIComponent(url.username),
     password:decodeURIComponent(url.password),database:decodeURIComponent(url.pathname.slice(1)),ssl:{rejectUnauthorized:true},
     connectionTimeoutMillis:15000,statement_timeout:10000,query_timeout:12000});
   try{
     await client.connect();
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const issue=await checkRouter(client,keyHash);
+    if(!issue?.startsWith("missing successful named read")||process.argv[2]!=="--smoke")return issue;
+    await client.query("ROLLBACK");
+    console.log("Testing Router v2 once with synthetic input, hard cap USD 0.003");
+    try{await smokeRouter(key);}
+    catch(error){
+      const label=/^MIMO_[A-Z_]+$/.test(error?.code||"")?error.code:"invalid or incomplete reply";
+      return "Router test failed ("+label+"). Inspect the existing run before retrying.";
+    }
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     return await checkRouter(client,keyHash);
   }finally{await client.end();}
