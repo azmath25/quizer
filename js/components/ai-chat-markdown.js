@@ -1,5 +1,6 @@
 import {parseLatex} from "../../shared/latex-parser.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
+import {recoverQuizArtifact} from "../../shared/quiz-artifact.js";
 /**
  * Deliberately small Markdown + MathJax renderer for untrusted AI replies.
  * It never parses model text as HTML. Math is added as plain-text TeX nodes
@@ -104,15 +105,18 @@ function quizPreview(source){
   const element=(tag,cls,text)=>{
     const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;
   };
+  const recovered=recoverQuizArtifact(raw);
+  const previewSource=recovered?.partial?recovered.source:raw;
   const sourceDetails=element("details","qa-quiz-source");
-  const code=element("pre","",raw);
+  const code=element("pre","",previewSource);
   sourceDetails.append(element("summary","","Quiz LaTeX source"),code);
   try{
-    if(latexDiagnostics(raw).length)throw Error("Unbalanced LaTeX delimiters or environments.");
-    const {quiz,warnings}=parseLatex(raw,{filename:"Quiz"});
+    if(latexDiagnostics(previewSource).length)throw Error("Unbalanced LaTeX delimiters or environments.");
+    const {quiz,warnings}=parseLatex(previewSource,{filename:"Quiz"});
     if(quiz.questions.length>100)throw Error("Quiz preview supports at most 100 questions.");
     const title=element("h3","qa-quiz-title");inline(title,quiz.title);
     card.append(title,element("p","qa-quiz-meta",quiz.questions.length+" questions"));
+    if(recovered?.partial)card.append(element("p","qa-quiz-warning",`Partial quiz — ${recovered.count} valid questions recovered. The unfinished or invalid ending was excluded. Review before using.`));
     const render=(target,value)=>{
       renderChatMarkdown(target,value,{quizPreviewEnabled:false});
       target.classList.remove("qa-rich-message");
@@ -149,7 +153,13 @@ function quizPreview(source){
     card.replaceChildren(element("p","qa-quiz-warning","Quiz preview unavailable: "+error.message));
     sourceDetails.open=true;
   }
-  card.append(sourceDetails);return card;
+  card.append(sourceDetails);
+  if(recovered?.partial){
+    const original=element("details","qa-quiz-original");
+    original.append(element("summary","","Original response (including excluded ending)"),element("pre","",raw));
+    card.append(original);
+  }
+  return card;
 }
 const STANDALONE_ENV=/^\s*\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|aligned|alignedat|gathered|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|cases)\}/;
 function standaloneMath(raw,env){
