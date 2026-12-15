@@ -47,7 +47,7 @@ const pageId=(jobId,n)=>hash(jobId+":"+n);
 function validateBatch(data){
   if(!isObj(data)||Object.keys(data).some(k=>![
     "requestId","fileName","contentType","base64","target","pageStart",
-    "pageEnd","perPageUsd","totalUsd"
+    "pageEnd","pages","perPageUsd","totalUsd"
   ].includes(k)))fail("INVALID_FIELDS");
   const target=data.target??"quiz";
   if(!["quiz","bank"].includes(target))fail("INVALID_FIELDS");
@@ -58,13 +58,15 @@ function validateBatch(data){
   if(!Number.isInteger(start)||start<1||start>100||
     !Number.isInteger(end)||end<0||end>100||(end!==0&&end<start))
     fail("INVALID_FIELDS");
+  const selected=data.pages??null;
+  if(selected!==null&&(!Array.isArray(selected)||!selected.length||selected.length>100||selected.some(n=>!Number.isInteger(n)||n<1||n>100)||new Set(selected).size!==selected.length||start!==1||end!==0))fail("INVALID_PAGE_NUMBER");
   const file=validateExtractionUpload({
     requestId:data.requestId,fileName:data.fileName,
     contentType:data.contentType,base64:data.base64,pageNumber:1,
   });
-  if(file.contentType!=="application/pdf"&&(start!==1||![0,1].includes(end)))
+  if(file.contentType!=="application/pdf"&&(start!==1||![0,1].includes(end)||(selected!==null&&(selected.length!==1||selected[0]!==1))))
     fail("INVALID_FIELDS");
-  return {...file,target,start,end,totalUsd,perPageUsd};
+  return {...file,target,start,end,selected:selected===null?null:[...selected].sort((a,b)=>a-b),totalUsd,perPageUsd};
 }
 
 // A v2 manifest links each independently compiled PNG to a single question
@@ -125,7 +127,7 @@ export function createBatchService({
            existing.target!==file.target||
            (existing.totalUsd!=null&&existing.totalUsd!==file.totalUsd)||
            (existing.perPageUsd!=null&&existing.perPageUsd!==file.perPageUsd)||
-           existing.pageStart!==file.start||existing.pageEndRequested!==file.end)
+           existing.pageStart!==file.start||existing.pageEndRequested!==file.end||JSON.stringify(existing.selectedPages??null)!==JSON.stringify(file.selected))
           fail("REQUEST_ID_CONFLICT");
         return;
       }
@@ -139,7 +141,7 @@ export function createBatchService({
         jobId,uid,requestId:file.requestId,digest:file.digest,
         fileName:file.fileName,contentType:file.contentType,
         ...(legacyPages?{workflowVersion:1}:pagePin(3)),totalUsd:file.totalUsd,perPageUsd:file.perPageUsd,reservedUsd:0,
-        autoDraft:autoDraft&&file.target==="quiz",target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
+        autoDraft:autoDraft&&file.target==="quiz",target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,selectedPages:file.selected,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
         needsAttentionPolling:false,
@@ -157,8 +159,8 @@ export function createBatchService({
         // Persist the complete deterministic intent before sending. Recovery
         // uses the same parent idempotency key, never the legacy page loop.
         const total=(await mimo.ingest(artifact.id)).page_count;
-        const count=(file.end||total)-file.start+1;
-        if(!Number.isInteger(total)||total<1||total>100||count<1||file.end>total)fail("INVALID_PAGE_NUMBER");
+        const count=file.selected?.length??((file.end||total)-file.start+1);
+        if(!Number.isInteger(total)||total<1||total>100||count<1||file.end>total||(file.selected?.some(n=>n>total)))fail("INVALID_PAGE_NUMBER");
         // Mimo caps each run and allows at most five revisions per page.
         // Round down in microdollars so even a retry of every page stays in budget.
         const nativePageLimit=Math.min(file.perPageUsd,Math.floor(file.totalUsd*1e6/(5*count))/1e6);
@@ -173,9 +175,9 @@ export function createBatchService({
       const total=ingest?.page_count;
       if(!Number.isInteger(total)||total<1||total>100)fail("INVALID_PAGE_NUMBER");
       const upper=file.end===0?total:file.end;
-      if(upper>total||file.start>upper)fail("INVALID_PAGE_NUMBER");
-      const pages=Array.from({length:upper-file.start+1},(_,i)=>({
-        number:file.start+i,state:"queued",runId:null,claimId:null,
+      if(upper>total||file.start>upper||file.selected?.some(n=>n>total))fail("INVALID_PAGE_NUMBER");
+      const pages=(file.selected??Array.from({length:upper-file.start+1},(_,i)=>file.start+i)).map(number=>({
+        number,state:"queued",runId:null,claimId:null,
         claimedAt:null,stage:"queued",stageStatus:"queued",questionCount:0,figureCount:0,hasReconstruction:false,
         error:null,
       }));
@@ -207,7 +209,7 @@ export function createBatchService({
       jobId:job.jobId,state:job.state,error:job.error||null,
       fileName:job.fileName,target:job.target,displayName:job.displayName||null,archived:job.archived===true,removed:job.removed===true,
       createdAt:job.createdAt,updatedAt:job.updatedAt,
-      documentPages:job.documentPages||0,pageCount:job.pages?.length||0,
+      contentType:job.contentType,selectedPages:job.selectedPages??null,pageStart:job.pageStart??1,pageEnd:job.pageEndRequested??0,documentPages:job.documentPages||0,pageCount:job.pages?.length||0,
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
       totalUsd:job.totalUsd??null,reservedUsd:job.reservedUsd??0,perPageUsd:job.nativePageLimit??job.perPageUsd??null,
@@ -589,9 +591,10 @@ export function createBatchService({
       remote.artifact_id!==job.artifactId)fail("MIMO_INVALID_RESPONSE");
     const remotePages=remote.pages;
     const end=job.pageEndRequested||remote.document_pages;
+    const expectedPages=job.selectedPages??Array.from({length:Math.max(0,end-job.pageStart+1)},(_,i)=>job.pageStart+i);
     if((job.documentPages&&remote.document_pages!==job.documentPages)||
        (job.mimoDocumentId&&job.mimoDocumentId!==remote.id)||
-       remotePages.length!==end-job.pageStart+1||
+       remotePages.length!==expectedPages.length||
        remote.page_count!==remotePages.length||
        remote.workflow_id!==pageWorkflow(job)||remote.version!==job.workflowVersion||
        (job.nativePageLimit&&(!(remote.per_page_usd>0)||typeof remote.per_page_usd!=="number"||
@@ -600,7 +603,7 @@ export function createBatchService({
     if(new Set(runIds).size!==runIds.length||remotePages.some(p=>!isObj(p)||
         (p.status==="completed"&&!p.run_id)))fail("MIMO_INVALID_RESPONSE");
     if(new Set(remotePages.map(p=>p.page_number)).size!==remotePages.length||
-      remotePages.some(p=>!Number.isInteger(p.page_number)||p.page_number<job.pageStart||p.page_number>remote.document_pages||
+      remotePages.some(p=>!Number.isInteger(p.page_number)||!expectedPages.includes(p.page_number)||p.page_number>remote.document_pages||
       (job.pageEndRequested&&p.page_number>job.pageEndRequested)||!Number.isInteger(p.revision)||p.revision<1))fail("MIMO_INVALID_RESPONSE");
     remotePages.sort((a,b)=>a.page_number-b.page_number);
     // Keep provider payloads out of Firestore. Read at most five new failure
