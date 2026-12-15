@@ -305,7 +305,7 @@ async function send({ prompt, files = [] }) {
     const current=()=>generation===myGeneration&&mountedUid===myOwner&&!!root&&canUseMimoTeacherChat(getSession());
     let capability=selectedMode,image=null;
     if(capability==="auto"){
-      const plan=file&&!/\b(?:quiz|draft)\b/i.test(message)?{action:"workflow",capability:pdf?"document.discuss":"image.understand"}:await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
+      const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:state.threadId||null,attachmentKind:file?(pdf?"pdf":"image"):null});
       if(!current())return;
       if(plan.action!=="workflow"){
         const linked=state.threadId?(await teacherChatHistory("chat.get",{threadId:state.threadId})).linked:null;
