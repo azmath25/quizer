@@ -114,7 +114,7 @@ async function boundedResponse(response, limit, binary = false) {
   if (binary) {
     const mediaType=(response.headers?.get("content-type")||"")
       .split(";")[0].trim().toLowerCase();
-    if(mediaType!=="image/png") fail("MIMO_INVALID_RESPONSE");
+    if(mediaType!==(typeof binary==="string"?binary:"image/png")) fail("MIMO_INVALID_RESPONSE");
     return data;
   }
   if (!(response.headers?.get("content-type") || "").toLowerCase().includes("application/json"))
@@ -128,7 +128,7 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     let response;
     try {
       response=await fetchImpl(EXTRACTION_WORKFLOW.origin + path, {
-        method,headers:{Authorization:"Bearer "+projectKey,Accept:binary?"image/png":"application/json",...header},
+        method,headers:{Authorization:"Bearer "+projectKey,Accept:typeof binary==="string"?binary:binary?"image/png":"application/json",...header},
         ...(body===undefined?{}:{body}),redirect:"error",signal:AbortSignal.timeout(timeout??(method==="POST"?30000:20000)),
       });
     } catch { fail("MIMO_OUTCOME_UNKNOWN"); }
@@ -149,13 +149,19 @@ export function createExtractionTransport(projectKey, fetchImpl) {
         fail("MIMO_INVALID_RESPONSE");
       return artifact;
     },
+    async original(id,contentType,digest){
+      if(!UUID.test(id)||!Object.hasOwn(MIME,contentType)||!SHA.test(digest))fail("INVALID_FIELDS");
+      const bytes=await call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/content",{binary:contentType,limit:EXTRACTION_WORKFLOW.maxFileBytes});
+      if(sha(bytes)!==digest||!bytes.subarray(0,MIME[contentType].head.length).equals(MIME[contentType].head))fail("MIMO_INVALID_RESPONSE");
+      return bytes;
+    },
     async supportsDocuments() {
       const cap=await call("/v1/capabilities");
       return cap?.run_api?.document_jobs_enabled===true;
     },
     async startDocument(job) {
       const body={artifact_id:job.artifactId,workflow_id:pageWorkflow(job),
-        version:job.workflowVersion??1,page_start:job.pageStart,page_end:job.pageEndRequested||null,
+        version:job.workflowVersion??1,...(job.selectedPages?{pages:job.selectedPages}:{page_start:job.pageStart,page_end:job.pageEndRequested||null}),
         ...(job.nativePageLimit?{per_page_usd:job.nativePageLimit,quality_retries:0}:{}),
         instructions:"Extract only visible page content. Check LaTeX delimiters, braces and environments. Preserve mathematical meaning, values, numbering, option labels, printed answers, diagram descriptions and image references exactly. Flag uncertainty instead of inventing missing text."};
       const result=await call("/v1/document-jobs",{method:"POST",body:JSON.stringify(body),
