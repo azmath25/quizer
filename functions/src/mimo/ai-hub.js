@@ -3,6 +3,7 @@ import {historyPage} from "./job-history.js";
 import {directImagePolicy,directImageBinding} from "./direct-image.js";
 import {draftPlan,linkDoc,saveLink,draftLinkSnapshot} from "./draft-agent.js";
 import {routeTurn} from "./route-turn.js";
+import {readQuizTurn} from "./quiz-read.js";
 import {available,decodeRequest} from "./capabilities.js";
 import {chatJobs} from "./chat-jobs.js";
 /**
@@ -19,7 +20,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "draft.partial","draft.link","draft.plan","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get",
+  "draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -71,7 +72,7 @@ export function createAiHub({
     if (data && typeof data === "object" && data.action === undefined)
       return sendMimo({auth,data});
     object(data,["action","quizId","importJobId","part","version","numbers","message","context","history","requestId",
-      "threadId","documentId","mode","limit","title","text","before",
+      "threadId","documentId","mode","limit","title","text","before","number",
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
@@ -98,6 +99,10 @@ export function createAiHub({
     if(data.action==="draft.plan"){
       object(data,["action","quizId","numbers","message","requestId","version","part"]);
       return draftPlan({auth,data,dispatch,send:sendMimo,fail});
+    }
+    if(data.action==="draft.read"){
+      object(data,["action","quizId","threadId","number","message","requestId"]);
+      return readQuizTurn({auth,uid,data,dispatch,store:store(),db,fail});
     }
     if(data.action==="chat.route"){
       object(data,["action","message","requestId"]);
@@ -131,7 +136,7 @@ export function createAiHub({
         const quiz=(await db.doc("quizzes/"+id).get()).data();
         return quiz?.ownerId===uid&&quiz.lifecycle==="active"?{id,title:quiz.title||"Private quiz",active:linked?.id===id}:null;
       }));
-      return {quizzes:quizzes.filter(Boolean),jobs:owned.filter(r=>!r.removed).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:docs.filter(Boolean),limited:snap.size===100||sources.size>50};
+      return {quizzes:quizzes.filter(Boolean),jobs:owned.filter(r=>!r.removed&&["quiz.generate","quiz.audit","problem.generate","document.discuss"].includes(r.capability)).map(r=>({requestId:r.requestId,threadId:r.threadId,capability:r.capability,status:r.status,createdAt:r.createdAt,archived:r.archived===true})).sort((a,b)=>Number(b.createdAt)-Number(a.createdAt)),documents:docs.filter(Boolean),limited:snap.size===100||sources.size>50};
     }
     if(["chat.status","chat.cancel"].includes(data.action)){
       object(data,["action","requestId"]);
