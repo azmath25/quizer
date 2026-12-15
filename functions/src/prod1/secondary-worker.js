@@ -54,7 +54,7 @@ export function createProd1SecondaryWorker({
       const job=await get("jobs/"+jobId);
       assert(job?.kind===type,"RESOURCE_UNAVAILABLE",
         "Private job kind changed.");
-      if(job.status==="succeeded"||job.status==="failed")
+      if(["succeeded","failed","cancelled"].includes(job.status))
         return {status:"finished"};
       assert(["queued","running"].includes(job.status),
         "FAILED_PRECONDITION","Private job not runnable.");
@@ -127,6 +127,7 @@ export function createProd1SecondaryWorker({
     const s=await ref("jobs/"+id(jobId)).get();
     if(!s.exists)return {status:"missing"};
     const job=s.data();
+    if(!["queued","running"].includes(job.status))return {status:"finished"};
     const origin=await inspect(job);
     if(origin.kind==="legacy")return runLegacy(db,jobId);
     const state=await claim(jobId,job.kind);
