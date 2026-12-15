@@ -98,10 +98,12 @@ export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
     if(!id||quizId!==undefined||typeof data.importJobId!=="string"||!/^[-\w]{1,128}$/.test(data.importJobId))fail("INVALID_FIELDS");
     const job=(await db.doc("jobs/"+data.importJobId).get()).data();
     if(job?.requestedBy!==uid||job.kind!=="import"||job.input?.bankOnly)fail("JOB_NOT_FOUND");
-    await linkDoc(db,uid,id).set({importJobId:data.importJobId});
+    const ref=linkDoc(db,uid,id),previous=(await ref.get()).data();
+    const relatedQuizzes=[...new Set([previous?.id,...(previous?.relatedQuizzes||[])].filter(Boolean))].slice(0,30);
+    await ref.set({importJobId:data.importJobId,relatedQuizzes});
     return {threadId:id};
   }
-  if(quizId===null&&id){await linkDoc(db,uid,id).delete();return {threadId:id};}
+  if(quizId===null&&id){const ref=linkDoc(db,uid,id),previous=(await ref.get()).data();const relatedQuizzes=(previous?.relatedQuizzes||[]).filter(x=>x!==previous?.id);if(relatedQuizzes.length)await ref.set({relatedQuizzes});else await ref.delete();return {threadId:id};}
   if(typeof quizId!=="string"||!/^[-\w]{1,128}$/.test(quizId))fail("INVALID_FIELDS");
   const previous=id?(await linkDoc(db,uid,id).get()).data():null;
   const linked=await draftLinkSnapshot({auth,uid,dispatch,fail},quizId,previous?.id===quizId?previous.issues:[]);
@@ -120,6 +122,7 @@ export async function saveLink({db,uid,data,store,auth,dispatch,fail}){
       reply:"Linked private draft · "+linked.title+linked.issues.map(i=>"\nQ"+i.position+" needs an image.").join(""),capability:"chat.general"});
     id=turn.threadId;
   }
-  await linkDoc(db,uid,id).set(linked);
+  const relatedQuizzes=[...new Set([quizId,previous?.id,...(previous?.relatedQuizzes||[])].filter(Boolean))].slice(0,30);
+  await linkDoc(db,uid,id).set({...linked,relatedQuizzes});
   return {threadId:id,linked};
 }
