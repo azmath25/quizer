@@ -62,6 +62,14 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     }catch(error){
       // A finished typed job returns 409 if cancellation lost the race.
       if(stop&&row.transport==="typed-v2"&&error.code==="MIMO_CONFLICT")return read(uid,requestId);
+      if(error.code==="MIMO_INVALID_RESPONSE"){
+        return db.runTransaction(async tx=>{
+          const live=(await tx.get(doc)).data();
+          if(!live||live.runId!==row.runId||!["running","waiting_for_review"].includes(live.status))return live?receipt(live):receipt(row);
+          tx.update(doc,{status:"attention",nextAt:null,message:null,diagnosticCode:"MIMO_INVALID_RESPONSE"});
+          return {...receipt({...live,status:"attention"}),diagnosticCode:"MIMO_INVALID_RESPONSE"};
+        });
+      }
       throw error;
     }
     if(run.runId!==row.runId)fail("MIMO_INVALID_RESPONSE");
