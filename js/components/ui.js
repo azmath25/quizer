@@ -9,7 +9,7 @@ const paths = {
   chevronRight: "m9 6 6 6-6 6",
   chevronLeft: "m15 6-6 6 6 6",
   archive: "M3 4h18v4H3z M5 8v12h14V8 M10 12h4",
-  home: "M3 10 12 3l9 7v11h-6v-7H9v7H3z",
+  home: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
   quiz: "M7 3h10v3H7z M5 5H3v16h18V5h-2 M7 11h10 M7 16h7",
   activity: "M4 18V6 M10 18V10 M16 18V3 M22 21H2",
   profile: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-3a8 8 0 0 1 16 0v3",
@@ -21,7 +21,7 @@ const paths = {
   clock: "M12 7v5l3 2 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
   book: "M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3z M12 6v16",
   check: "m5 12 4 4L19 6",
-  search: "M16 16l6 6 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+  search: "M16 16l5 5 M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
   sun: "M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2 M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0",
   moon: "M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11Z",
   monitor: "M4 4h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M8 22h8 M12 19v3",
@@ -33,7 +33,7 @@ const paths = {
   bulb: "M9 18h6 M10 21h4 M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z",
   sparkles: "m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z M4 2l.7 1.3L6 4l-1.3.7L4 6l-.7-1.3L2 4l1.3-.7z",
   edit: "M4 20h4L19 9l-4-4L4 16z M13 7l4 4",
-  trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
+  trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 10v7 M14 10v7",
   share:
     "M8.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M20.5 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M20.5 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0 M8.2 10.8l7.6-3.6 M8.2 13.2l7.6 3.6",
   flip: "M4 12a8 8 0 0 1 14-5 M18 3v4h-4 M20 12a8 8 0 0 1-14 5 M6 21v-4h4",
@@ -44,7 +44,7 @@ const paths = {
     "M20 7V2 M20 7h-5 M4 17v5 M4 17h5 M20 7a9 9 0 0 0-16 2 M4 17a9 9 0 0 0 16-2",
 };
 export const icon = (name) =>
-  `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || paths.quiz}"/></svg>`;
+  `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name] || paths.quiz}"/></svg>`;
 export const badge = (value, tone = "") =>
   `<span class="badge ${e(tone)}">${e(String(value).replaceAll("_", " "))}</span>`;
 export const pageHead = (title, description = "", actions = "") =>
