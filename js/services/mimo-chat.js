@@ -29,6 +29,7 @@ export function mimoChatErrorMessage(error) {
   if (reason === "MIMO_OUTCOME_UNKNOWN") {
     return "The request may have reached Mimo, but the outcome is unknown. Do not resend immediately; keep the request reference for support.";
   }
+  if (reason === "MIMO_INVALID_RESPONSE") return "Mimo returned an empty or invalid response. Check Jobs before retrying.";
   if (reason === "MIMO_NOT_COMPLETED") {
     return "Mimo did not complete this run. No answer is available; please try a new message later.";
   }
@@ -127,7 +128,7 @@ export function mimoHistoryErrorMessage(error) {
 
 /** Owner-scoped, server-authenticated history shared by AI Studio and Ask AI popups. */
 export async function teacherChatHistory(action, options = {}) {
-  if (!["draft.partial","draft.link","draft.plan","chat.route","chat.status","chat.cancel","chat.jobs","chat.related","chat.list", "chat.get", "chat.update", "chat.delete", "job.update", "job.cancel"].includes(action)) throw new Error("Unknown history operation");
+  if (!["draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.status","chat.cancel","chat.jobs","chat.related","chat.list", "chat.get", "chat.update", "chat.delete", "job.update", "job.cancel"].includes(action)) throw new Error("Unknown history operation");
   const before = getSession();
   if (!canUseMimoTeacherChat(before)) throw new Error("Verified teacher access is required.");
   const services = await getFirebaseServices();
