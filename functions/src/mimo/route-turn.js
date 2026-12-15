@@ -53,7 +53,7 @@ export function localQuizRead(message){
 }
 // Fetch only metadata from the authenticated owner's quiz catalogue. No
 // question text, answers, IDs, student details or chat transcript reach Mimo.
-const normalized=value=>String(value||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ı/g,"i");
+const normalized=value=>String(value||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ı/g,"i").replace(/ə/g,"e");
 const tokens=value=>normalized(value).match(/[\p{L}\p{N}]+/gu)||[];
 const generic=new Set(["the","a","of","in","and","quiz","quizzes","question","questions","problem","problems","general","find","show","tell","me","read","test","draft","sual","suallar","quizini","quizi","tap","goster","mene","ve"]);
 const terms=value=>tokens(value).filter(t=>t.length>=2&&!generic.has(t)&&!/^\d+$/.test(t));
@@ -82,7 +82,7 @@ export async function routingMetadata({auth,uid,data,db,dispatch,store,linkDoc})
     related=(await Promise.all(ids.map(verified))).filter(Boolean);
   }
   const request=normalized(data.message);
-  const namedQuiz=/\b(?:quiz\w*|draft\w*|sinag\w*|imtahan\w*)\b/i.test(request);
+  const namedQuiz=/\b(?:quiz\w*|draft\w*|test\w*|sina[qg]\w*|imtahan\w*)\b/i.test(request);
   const relevant=!!linked||related.length>0||namedQuiz||/\b(?:find|locate|show|read|rename|edit|tap\w*|goster\w*)\b/i.test(request)||/\b(?:problem|question|sual)\s*#?\s*\d+/i.test(request);
   if(!relevant||typeof dispatch!=="function")return {linked_quiz:linked,related_quizzes:related};
   const candidates=[];let cursor=null,partial=false;
