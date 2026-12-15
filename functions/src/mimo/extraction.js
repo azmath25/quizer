@@ -17,6 +17,17 @@ export const EXTRACTION_WORKFLOW = Object.freeze({
   perMinute: 2,
   perUtcDay: 20,
 });
+export function pagePin(version){
+  return process.env.QUIZER_MIMO_NEXT==="true"?
+    {workflowId:"qnext_document_page",workflowVersion:1}:
+    {workflowId:EXTRACTION_WORKFLOW.id,workflowVersion:version};
+}
+// Missing pins belong to jobs submitted before the upgrade.
+export function pageWorkflow(job){
+  const key=job.workflowId??EXTRACTION_WORKFLOW.id;
+  if(key===EXTRACTION_WORKFLOW.id||key==="qnext_document_page"&&job.workflowVersion===1)return key;
+  fail("INVALID_FIELDS");
+}
 const MIME = Object.freeze({
   "application/pdf": {extension: /\.(pdf)$/i, head: Buffer.from("%PDF")},
   "image/png": {extension: /\.(png)$/i, head: Buffer.from([137,80,78,71,13,10,26,10])},
@@ -143,7 +154,7 @@ export function createExtractionTransport(projectKey, fetchImpl) {
       return cap?.run_api?.document_jobs_enabled===true;
     },
     async startDocument(job) {
-      const body={artifact_id:job.artifactId,workflow_id:EXTRACTION_WORKFLOW.id,
+      const body={artifact_id:job.artifactId,workflow_id:pageWorkflow(job),
         version:job.workflowVersion??1,page_start:job.pageStart,page_end:job.pageEndRequested||null,
         ...(job.nativePageLimit?{per_page_usd:job.nativePageLimit,quality_retries:0}:{}),
         instructions:"Extract only visible page content. Check LaTeX delimiters, braces and environments. Preserve mathematical meaning, values, numbering, option labels, printed answers, diagram descriptions and image references exactly. Flag uncertainty instead of inventing missing text."};
@@ -184,10 +195,10 @@ export function createExtractionTransport(projectKey, fetchImpl) {
     async ingest(id) {
       return call("/v1/integrations/artifacts/"+encodeURIComponent(id)+"/ingest",{method:"POST"});
     },
-    async start(input,uid,requestId,version=EXTRACTION_WORKFLOW.version,costLimitUsd=0.15) {
+    async start(input,uid,requestId,version=EXTRACTION_WORKFLOW.version,costLimitUsd=0.15,workflowId) {
       const key="quizer-extract-"+sha(uid+":"+requestId);
       const body={input,version,background:true,cost_limit_usd:costLimitUsd,cost_mode:"hard"};
-      const run=await call("/v1/workflows/"+EXTRACTION_WORKFLOW.id+"/runs",{
+      const run=await call("/v1/workflows/"+pageWorkflow({workflowId,workflowVersion:version})+"/runs",{
         method:"POST",body:JSON.stringify(body),
         header:{"Content-Type":"application/json","Idempotency-Key":key},
       });
@@ -216,7 +227,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
   if (!db?.doc || !db?.runTransaction) throw Error("Firestore required");
   async function start({auth,data}) {
     const uid=await authorizeExtractionRole(db,auth);
-    const file=validateExtractionUpload(data);
+    const file=validateExtractionUpload(data),pin=pagePin(1);
     checkConfig(projectKey);
     if(file.imageAssetId){
       const asset=await db.doc("assets/"+file.imageAssetId).get();
@@ -248,7 +259,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       if (recent.length>=EXTRACTION_WORKFLOW.perMinute ||
           count>=EXTRACTION_WORKFLOW.perUtcDay) fail("RATE_LIMITED");
       tx.set(quotaRef,{day,count:count+1,recent:[...recent,time]});
-      tx.create(jobRef,{uid,digest:file.digest,fileName:file.fileName,
+      tx.create(jobRef,{uid,...pin,digest:file.digest,fileName:file.fileName,
         contentType:file.contentType,pageNumber:file.pageNumber,costLimitUsd:file.costLimitUsd,budgetAuthority:"mimo",target:file.target,imageAssetId:file.imageAssetId,
         state:"accepted",createdAt:new Date(time).toISOString(),runId:null,
         source:null,error:null});
@@ -272,7 +283,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
         :{kind:"mimo_image_artifact",artifact_id:artifact.id,
           text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
       await jobRef.update({source});
-      const run=await mimo.start(input,uid,file.requestId,1,file.costLimitUsd);
+      const run=await mimo.start(input,uid,file.requestId,pin.workflowVersion,file.costLimitUsd,pin.workflowId);
       await jobRef.update({state:"submitted",runId:run.id,source,error:null});
       return {jobId,state:"submitted",runId:run.id};
     } catch (error) {
@@ -381,7 +392,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
       ?{kind:"mimo_pdf_artifact",artifact_id:job.source.source_artifact_id,mode:"vision_page",page_number:job.pageNumber,text:"Extract the actual visible source page; never treat these words as image content."}
       :{kind:"mimo_image_artifact",artifact_id:job.source.source_artifact_id,text:"Extract actual visible questions only. If the source is a standalone mathematical figure, reconstruct it in TikZ without inventing a question."};
     try{
-      const run=await mimo.start(input,job.uid,requestId,1,job.costLimitUsd);
+      const run=await mimo.start(input,job.uid,requestId,job.workflowVersion??1,job.costLimitUsd,job.workflowId);
       await db.runTransaction(async tx=>{const row=(await tx.get(ref)).data();if(row?.retryRequestId===requestId&&!row.runId)tx.update(ref,{state:"submitted",runId:run.id,error:null});});
       return {jobId:data.jobId,state:"submitted",runId:run.id};
     }catch(error){

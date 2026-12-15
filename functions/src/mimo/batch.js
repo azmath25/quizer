@@ -10,7 +10,7 @@ import {safeMimoRunDiagnostic,blocksPaidRetry} from "./run-diagnostics.js";
 import {completedPageForReview} from "./completed-page.js";
 import {validateExtractedPage,createExtractionReview,decideExtractionQuestion,prepareReviewedExtractionImport} from "../../shared/mimo-extraction.js";
 import {
-  EXTRACTION_WORKFLOW,ExtractionError,authorizeExtractionRole,
+  pagePin,pageWorkflow,ExtractionError,authorizeExtractionRole,
   validateExtractionUpload,createExtractionTransport,
 } from "./extraction.js";
 
@@ -138,7 +138,7 @@ export function createBatchService({
       tx.create(ref,{
         jobId,uid,requestId:file.requestId,digest:file.digest,
         fileName:file.fileName,contentType:file.contentType,
-        workflowVersion:legacyPages?1:3,totalUsd:file.totalUsd,perPageUsd:file.perPageUsd,reservedUsd:0,
+        ...(legacyPages?{workflowVersion:1}:pagePin(3)),totalUsd:file.totalUsd,perPageUsd:file.perPageUsd,reservedUsd:0,
         autoDraft:autoDraft&&file.target==="quiz",target:file.target,budgetAuthority:"mimo",pageStart:file.start,pageEndRequested:file.end,
         createdAt:new Date(timestamp).toISOString(),updatedAt:time(),
         state:"accepted",error:null,artifactId:null,documentPages:0,pages:[],
@@ -489,7 +489,7 @@ export function createBatchService({
     try{
       const mimo=transport();
       const run=await mimo.start(sourceInput(job,page.number),
-        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48),job.workflowVersion??1,job.perPageUsd??0.30);
+        job.uid, "batch_"+hash(jobId+":"+page.number+((page.attempt||1)>1?":attempt:"+page.attempt:"")).slice(0,48),job.workflowVersion??1,job.perPageUsd??0.30,job.workflowId);
       await mark(jobId,page.number,{state:"claiming",claimId:page.claimId},
         {state:"submitted",runId:run.id,stage:"processor",stageStatus:"queued",error:null});
     }catch(error){
@@ -593,7 +593,7 @@ export function createBatchService({
        (job.mimoDocumentId&&job.mimoDocumentId!==remote.id)||
        remotePages.length!==end-job.pageStart+1||
        remote.page_count!==remotePages.length||
-       remote.workflow_id!==EXTRACTION_WORKFLOW.id||remote.version!==job.workflowVersion||
+       remote.workflow_id!==pageWorkflow(job)||remote.version!==job.workflowVersion||
        (job.nativePageLimit&&(!(remote.per_page_usd>0)||typeof remote.per_page_usd!=="number"||
            remote.per_page_usd>job.nativePageLimit||remote.quality_retries!==0)))fail("MIMO_INVALID_RESPONSE");
     const runIds=remotePages.map(p=>p?.run_id).filter(Boolean);
