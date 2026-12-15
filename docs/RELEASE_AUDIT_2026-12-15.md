@@ -47,7 +47,7 @@ npm test
 7. İlkin qəbulda Functions və Equations quizlərini müəllim və tələbə rolları ilə açın. 17-ci sualı, şəkilləri, cavabın saxlanmasını, səhifə yenilənməsini və submit-dən sonra PDF-i yoxlayın. Sonra adla oxunuş və davam sualını yoxlayın. Real AI sınaqlarında bir şəkil, məhdud PDF, redaktə, review, retry və cancel seçin. Xərc üzrə hədəf 1 USD, bütün qəbul üçün maksimum 5 USD-dir. Faktiki büdcəni əvvəl yoxlayın. Nəticəsi qeyri-müəyyən işi təkrar göndərməyin.
 8. Xəta olarsa yeni trafik və növbəti yayımı dayandırın. Əvvəlki uyğun Hosting / Pages versiyasını və funksiya commit-ini bərpa edin. Cloud Run trafiki dəyişibsə əvvəlki sağlam revision-a qaytarın. Əvvəlki workflow pinlərini saxlayın. İdarə olunan geri dönüşdə sualları, növbələri, rezervasiyaları və ledger-i silməyin.
 
-## 88 bəndin izlənməsi
+## 89 bəndin izlənməsi
 
 Aşağıda ilkin auditin nömrələri saxlanıb. İlkin statusdakı K kodun mövcudluğunu, Q qismən işi, A açıq işi, V əvvəlki yoxlamanı bildirir. Son sütun bu buraxılış üçün növbəti yoxlamanı göstərir.
 
@@ -141,3 +141,4 @@ Aşağıda ilkin auditin nömrələri saxlanıb. İlkin statusdakı K kodun möv
 | 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |
 | 87 | Bütün logo/icon/button redesign | Q | Qismən vizual düzəlişlər edilib. Tam ikon və marka auditi qalır |
 | 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |
+| 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
