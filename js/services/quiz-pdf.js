@@ -22,7 +22,8 @@ export async function openQuizPdf(quizId){
   const css=document.createElement("style");
   css.textContent=".quizer-print-dialog{position:fixed;inset:0;z-index:100000;overflow:auto;background:var(--surface,#fff);color:var(--text,#111)}.quizer-print-controls{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--border,#ddd);background:var(--surface,#fff)}.quizer-print-controls span{flex:1;min-width:120px}.quizer-print-content{max-width:820px;margin:24px auto;padding:24px;color:#111;background:#fff}.quizer-print-content .preview-question{break-inside:avoid;padding:14px 0;border:0;border-bottom:1px solid #ddd}.quizer-print-content img{max-width:100%;max-height:300px;object-fit:contain}.quizer-print-content .answer-key{display:none}@media(max-width:600px){.quizer-print-content{padding:12px;margin:0}.quizer-print-controls{padding:9px}}@media print{body>*:not(.quizer-print-dialog){display:none!important}html,body{height:auto!important;overflow:visible!important;background:white!important}.quizer-print-dialog{position:static!important;overflow:visible!important;height:auto!important;color:black!important;background:white!important}.quizer-print-controls{display:none!important}.quizer-print-content{margin:0!important;padding:0!important;max-width:none!important}.quizer-print-content .preview-question{break-inside:avoid;box-shadow:none!important}.quizer-print-content .problem-image{break-inside:avoid}@page{size:A4;margin:15mm}}";
   document.head.append(css);
-  const dispose=()=>{clearMath(content);sheet.remove();css.remove();document.removeEventListener("session-cleared",dispose);};
+  let pdfUrl=null;
+  const dispose=()=>{if(pdfUrl){const old=pdfUrl;pdfUrl=null;setTimeout(()=>URL.revokeObjectURL(old),30000);}clearMath(content);sheet.remove();css.remove();document.removeEventListener("session-cleared",dispose);};
   close.onclick=dispose;document.addEventListener("session-cleared",dispose,{once:true});
   const current=()=>sheet.isConnected&&getSession().epoch===epoch;
   fallback.onclick=()=>{if(current())window.print();};
@@ -32,7 +33,9 @@ export async function openQuizPdf(quizId){
     if(!current())return;
     const ids=draft.itemOrder;
     if(!ids.length)throw Error("Add problems to the saved draft first.");
-    const heading=document.createElement("h1");heading.textContent=draft.title||"Quiz";content.append(heading);
+    const heading=document.createElement("h1");heading.textContent=draft.title||"Quiz";
+    const placeholder=document.createElement("p");placeholder.textContent=`Preparing ${ids.length} saved questions…`;
+    content.replaceChildren(heading,placeholder);
     preview.onclick=async()=>{
       if(!current()||preview.disabled)return;
       preview.disabled=true;print.disabled=true;
@@ -52,7 +55,7 @@ export async function openQuizPdf(quizId){
         if(!current())return;
         const questions=document.createElement("div");
         questions.innerHTML=rows.map((row,i)=>problemPreview(row.content,null,Object.fromEntries(Object.entries(row.content.questionAssetBindings||{}).map(([alias,id])=>[alias,urls[id]])),i,row.points)).join("");
-        content.append(questions);
+        clearMath(content);content.replaceChildren(heading,questions);
         const images=[...questions.querySelectorAll("img")];for(const img of images)img.loading="eager";
         state.textContent="Preparing mathematics and diagrams…";
         await Promise.all([typeset(content,{strict:true}),...images.map(img=>Promise.race([img.decode(),new Promise((_,reject)=>setTimeout(()=>reject(Error("Diagram loading timed out.")),20000))]))]);
@@ -68,6 +71,7 @@ export async function openQuizPdf(quizId){
     let downloading=false;
     print.onclick=async()=>{
       if(!current()||downloading)return;
+      if(pdfUrl){const link=document.createElement("a");link.href=pdfUrl;link.download=(draft.title||"Quiz").replace(/[\\/:*?"<>|]/g,"_").slice(0,120)+".pdf";document.body.append(link);link.click();link.remove();return;}
       downloading=true;print.disabled=true;preview.disabled=true;
       try{
         state.textContent="Preparing PDF…";
@@ -81,10 +85,13 @@ export async function openQuizPdf(quizId){
         const raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i);
         const url=URL.createObjectURL(new Blob([raw],{type:"application/pdf"}));
         const link=document.createElement("a");link.href=url;link.download=(draft.title||"Quiz").replace(/[\\/:*?"<>|]/g,"_").slice(0,120)+".pdf";
-        document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-        state.textContent="PDF downloaded.";
+        pdfUrl=url;
+        document.body.append(link);link.click();link.remove();
+        const frame=document.createElement("iframe");frame.src=url;frame.title="Compiled quiz PDF";frame.style.cssText="display:block;width:100%;height:75vh;border:1px solid #ddd;background:#fff";
+        clearMath(content);content.replaceChildren(frame);
+        state.textContent=`PDF downloaded · ${ids.length} saved questions.`;
       }catch(error){
-        if(current())state.textContent=preview.hidden?"Download failed. Use Print / Save as PDF.":"Download failed. Select Preview to print or save as PDF.";
+        if(current()){state.textContent="PDF download failed: "+(error?.message||"Compiler unavailable")+". Select Preview for browser printing.";const detail=document.createElement("p");detail.textContent="The compiler did not return a downloadable PDF. Use Preview to load the saved questions.";if(!preview.hidden)content.replaceChildren(heading,detail);}
       }finally{downloading=false;if(current()){print.disabled=false;preview.disabled=false;}}
     };
     await print.onclick();
