@@ -102,6 +102,15 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
         return {deleted:true,threadId};
       }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
     },
+    async listThreadSourceJobs(uid,threadId){
+      owner(uid);identifier(threadId);
+      const result=await db.query(
+        `SELECT m.image_job_id,MAX(m.created_at) AS last_used
+         FROM quizer_ai.messages m JOIN quizer_ai.threads t ON t.id=m.thread_id AND t.owner_uid=m.owner_uid
+         WHERE m.owner_uid=$1 AND m.thread_id=$2 AND t.deleted_at IS NULL AND m.image_job_id IS NOT NULL
+         GROUP BY m.image_job_id ORDER BY last_used DESC LIMIT 50`,[uid,threadId]);
+      return result.rows.map(r=>r.image_job_id);
+    },
     async getThread(uid, threadId, beforeId=null, recentOnly=false) {
       owner(uid);identifier(threadId);
       if(beforeId!==null)identifier(beforeId);
