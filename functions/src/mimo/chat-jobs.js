@@ -7,7 +7,7 @@ const hash=v=>createHash("sha256").update(v).digest("hex");
 export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
   const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
   const client=row=>createMimoClient({useTypedChat:row.transport==="typed-v2",...MIMO_CHAT_CONFIG,...(row.policy?{workflowId:row.policy.workflowId,version:row.policy.version,costLimitUsd:row.policy.costLimitUsd}:{}),projectKey,fetchImpl,timeoutMs:15000});
-  const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null});
+  const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null,...(row.diagnosticCode==="MIMO_INVALID_RESPONSE"?{diagnosticCode:row.diagnosticCode}:{})});
   async function start(turn,send,source={}){
     const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
     const row={...turn,threadId:turn.threadId||randomUUID(),digest,status:"starting",createdAt:now(),nextAt:now()+150000};
