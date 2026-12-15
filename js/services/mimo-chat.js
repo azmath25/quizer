@@ -19,6 +19,7 @@ export function canUseMimoTeacherChat(session = getSession()) {
 export function mimoChatErrorMessage(error) {
   const reason = String(error?.details?.reason || error?.details?.code || "");
   const code = String(error?.code || "").replace(/^functions\//, "");
+  if(reason==="CHAT_BUSY")return "Another AI job is running. Inspect Jobs before sending again.";
   if (reason === "RATE_LIMITED") {
     return "Quizer limit reached (4 requests per minute or 250 per UTC day). Please try later.";
   }
