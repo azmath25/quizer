@@ -1,6 +1,8 @@
+import {uploadAsset} from "../services/assets.js";
+import {submitMimoExtraction,readMimoExtraction,MAX_MIMO_FILE_BYTES} from "../services/mimo-extraction.js";
 import { getSession } from "../firebase-client.js";
 import {
-  canUseMimoTeacherChat, mimoChatErrorMessage, sendTeacherChatMessage,
+  canUseMimoTeacherChat, mimoChatErrorMessage, startCapability, teacherChatHistory,
 } from "../services/mimo-chat.js";
 import {
   prepareFloatingAssistantRequest, isUncertainAssistantError,
@@ -92,7 +94,7 @@ export function mountAssistant(session) {
   busy = false;
   root = document.createElement("div");
   root.id = "ai-assistant";
-  root.innerHTML = `<div class="ai-dock" aria-label="Floating assistant toolbar"><button class="ai-dock-handle" type="button" aria-label="Move assistant toolbar; arrow keys also work" title="Drag to move · arrow keys to reposition">⠿</button><button class="ai-fab" type="button" aria-label="Open AI assistant" aria-expanded="false"><span aria-hidden="true">✦</span><span class="ai-fab-text">Assistant</span></button><button class="ai-fab ai-snip-fab" type="button" aria-label="Snip visible page text or mathematics" title="Select page text and LaTeX · no screen sharing">✂</button><button class="ai-fab ai-pixel-fab" type="button" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission required">▣</button></div><aside class="ai-panel" role="dialog" aria-label="AI assistant" hidden><header class="ai-head"><div><strong>Teacher AI assistant</strong><span class="ai-tag">Mimo · Live</span></div><div class="ai-head-actions"><button class="icon-button" type="button" data-ai="snip-page" aria-label="Snip visible page text or mathematics" title="Snip page content · no permission">✂</button><button class="icon-button" type="button" data-ai="snip" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission">▣</button><a class="icon-button" data-ai="open-studio" href="ai.html" aria-label="Open saved chat in AI Studio" title="View saved conversation">↗</a><button class="icon-button" type="button" data-ai="reset" aria-label="Clear conversation" title="Clear conversation">↺</button><button class="icon-button" type="button" data-ai="close" aria-label="Close assistant">✕</button></div></header><span class="ai-grip ai-grip--w" data-grip="w" role="separator" aria-orientation="vertical" aria-label="Resize width (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--n" data-grip="n" role="separator" aria-orientation="horizontal" aria-label="Resize height (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--nw" data-grip="nw" aria-hidden="true"></span><details class="ai-context" hidden><summary></summary><div class="ai-context-body"></div></details><div class="ai-log" aria-live="polite"></div><form class="ai-composer"><div class="ai-files"></div><div class="ai-row"><label class="ai-attach" title="Stage a local file (not supported by text chat yet)"><span aria-hidden="true">📎</span><span class="sr-only">Attach files</span><input type="file" multiple accept=".pdf,.tex,image/png,image/jpeg,image/webp" hidden></label><textarea rows="1" placeholder="Ask a mathematical question…" maxlength="3000" aria-label="Message"></textarea><button class="button primary small" type="submit">Send</button></div><p class="ai-footnote">Connected to Mimo for text chat. Images, PDFs and screenshots stay local and cannot be sent yet.</p></form></aside>`;
+  root.innerHTML = `<div class="ai-dock" aria-label="Floating assistant toolbar"><button class="ai-dock-handle" type="button" aria-label="Move assistant toolbar; arrow keys also work" title="Drag to move · arrow keys to reposition">⠿</button><button class="ai-fab" type="button" aria-label="Open AI assistant" aria-expanded="false"><span aria-hidden="true">✦</span><span class="ai-fab-text">Assistant</span></button><button class="ai-fab ai-snip-fab" type="button" aria-label="Snip visible page text or mathematics" title="Select page text and LaTeX · no screen sharing">✂</button><button class="ai-fab ai-pixel-fab" type="button" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission required">▣</button></div><aside class="ai-panel" role="dialog" aria-label="AI assistant" hidden><header class="ai-head"><div><strong>Teacher AI assistant</strong><span class="ai-tag">Mimo · Live</span></div><div class="ai-head-actions"><button class="icon-button" type="button" data-ai="snip-page" aria-label="Snip visible page text or mathematics" title="Snip page content · no permission">✂</button><button class="icon-button" type="button" data-ai="snip" aria-label="Crop browser-tab screenshot" title="Visual snip · browser tab permission">▣</button><a class="icon-button" data-ai="open-studio" href="ai.html" aria-label="Open saved chat in AI Studio" title="View saved conversation">↗</a><button class="icon-button" type="button" data-ai="reset" aria-label="Clear conversation" title="Clear conversation">↺</button><button class="icon-button" type="button" data-ai="close" aria-label="Close assistant">✕</button></div></header><span class="ai-grip ai-grip--w" data-grip="w" role="separator" aria-orientation="vertical" aria-label="Resize width (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--n" data-grip="n" role="separator" aria-orientation="horizontal" aria-label="Resize height (drag or use arrow keys, double-click to reset)" tabindex="0"></span><span class="ai-grip ai-grip--nw" data-grip="nw" aria-hidden="true"></span><details class="ai-context" hidden><summary></summary><div class="ai-context-body"></div></details><div class="ai-log" aria-live="polite"></div><form class="ai-composer"><div class="ai-files"></div><div class="ai-row"><label class="ai-attach" title="Attach a PDF, PNG or JPEG"><span aria-hidden="true">📎</span><span class="sr-only">Attach files</span><input type="file" accept=".pdf,image/png,image/jpeg" hidden></label><textarea rows="1" placeholder="Ask a mathematical question…" maxlength="3000" aria-label="Message"></textarea><button class="button primary small" type="submit">Send</button></div><div class="ai-footnote"><label>Workflow <select data-ai-mode><option value="chat.general">Chat</option><option value="auto">Auto</option><option value="math.solve">Solve</option><option value="math.hint">Hint</option><option value="math.proof_review">Proof review</option><option value="quiz.generate">Quiz</option><option value="problem.generate">Problem design</option><option value="quiz.audit">Quiz audit</option><option value="latex.check">LaTeX</option></select></label> · PDF page or image</div></form></aside>`;
   document.body.append(root);
   log = root.querySelector(".ai-log");
   form = root.querySelector("form");
@@ -150,14 +152,14 @@ export function mountAssistant(session) {
     try {
       const file = await snip();
       if (!file) return;
-      if (file.size > 20971520) {
-        toast("Image is too large to attach (20 MB limit).", { tone: "error" });
+      if (file.size > 4194304) {
+        toast("Image is too large to attach (4 MiB limit).", { tone: "error" });
         return;
       }
-      pendingFiles.push(file);
+      pendingFiles=[file];
       drawFiles();
       setOpen(true);
-      toast("Screenshot staged locally. Image sending is not yet available in text chat.", { tone: "info" });
+      toast("Screenshot attached. Send to ask Mimo about it.", { tone: "info" });
     } catch (error) {
       toast(error?.message || "Visual snip unavailable. Use the text snip instead.", { tone: "error" });
     } finally {
@@ -198,8 +200,8 @@ export function mountAssistant(session) {
     if (event.key === "Escape" && state.open) setOpen(false);
   });
   form.querySelector("input[type=file]").onchange = (event) => {
-    for (const file of event.target.files)
-      if (file.size <= 20971520) pendingFiles.push(file);
+    const file=event.target.files?.[0];
+    if(file){const pdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);if(file.size> (pdf?MAX_MIMO_FILE_BYTES:4194304)||(!pdf&&!["image/png","image/jpeg"].includes(file.type)))toast("Choose a PDF up to 8 MiB or PNG/JPEG up to 4 MiB.",{tone:"error"});else pendingFiles=[file];}
     event.target.value = "";
     drawFiles();
   };
@@ -259,12 +261,13 @@ function drawFiles() {
 
 async function send({ prompt, files = [] }) {
   if (busy) return;
-  const message = String(prompt || "").trim();
+  const file=files[0]||null;
+  const message = String(prompt || "").trim()||(file?"Explain the mathematics in this attachment.":"");
   if (!message && !files.length) return;
-  if (files.length) {
-    toast("Text chat cannot read attached images or PDFs yet. Remove the files to send your text; attachments stay local.", {tone:"info"});
-    return;
-  }
+  let pageNumber=1;
+  const pdf=file&&(file.type==="application/pdf"||/\.pdf$/i.test(file.name));
+  if(pdf){const page=window.prompt("PDF page to discuss (1–100). For a full PDF use Documents.","1");if(page===null)return;pageNumber=Number(page);if(!Number.isInteger(pageNumber)||pageNumber<1||pageNumber>100){toast("Choose a page from 1 to 100.",{tone:"error"});return;}}
+  if(file&&!confirm("Send this private attachment to Mimo for analysis?"))return;
   if (!canUseMimoTeacherChat(getSession())) {
     toast("Verified teacher access is needed. Refresh your session before sending.", {tone:"error"});
     return;
@@ -284,6 +287,7 @@ async function send({ prompt, files = [] }) {
   const myGeneration = generation, myOwner = mountedUid;
   const oldDraft = input.value;
   const row = {role:"user", text:message, confirmed:false, requestId};
+  const selectedMode=form.querySelector("[data-ai-mode]").value;
   state.messages.push(row);
   busy = true;
   const submit = form.querySelector('button[type="submit"]');
@@ -295,7 +299,48 @@ async function send({ prompt, files = [] }) {
   try {
     // A single server-authorized Firebase callable, exactly as in Ask AI.
     // No automatic retry: an uncertain response may already be billable.
-    const response = await sendTeacherChatMessage(payload);
+    const current=()=>generation===myGeneration&&mountedUid===myOwner&&!!root&&canUseMimoTeacherChat(getSession());
+    let capability=selectedMode,image=null;
+    if(capability==="auto"&&!file){
+      const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
+      if(!current())return;
+      if(plan.action!=="workflow"){throw Error("Draft changes require review in AI Studio. Open Studio using the arrow in this chat header.");}
+      capability=plan.capability;
+    }
+    if(file){
+      const assetId=pdf?null:await uploadAsset(file,()=>{},"image");
+      if(!current())return;
+      // Reuse the same durable extraction service as AI Studio. No second upload or automatic retry.
+      const receipt=await submitMimoExtraction(file,pageNumber,{target:"chat",imageAssetId:assetId});
+      if(!current())return;
+      pendingFiles=[];drawFiles();
+      const deadline=Date.now()+180000;
+      while(current()&&Date.now()<deadline){
+        const result=await readMimoExtraction(receipt.jobId);
+        if(result.state==="completed"&&result.page){image={jobId:receipt.jobId,assetId};break;}
+        if(["failed","attention","cancelled"].includes(result.state))break;
+        await new Promise(resolve=>setTimeout(resolve,5000));
+      }
+      if(!current())return;
+      if(!image)throw Error("Attachment job saved in Documents. Inspect it before submitting again.");
+      capability=pdf?"document.discuss":"image.understand";
+    }
+    if(!current())return;
+    let response=await startCapability({message,context:payload.context,threadId:state.threadId,requestId,capability,image});
+    const until=Date.now()+180000;
+    let delay=1800;
+    while(current()&&["starting","running"].includes(response.status)&&Date.now()<until){
+      await new Promise(resolve=>setTimeout(resolve,delay));delay=Math.min(8000,Math.round(delay*1.5));
+      if(!current())return;
+      response=await teacherChatHistory("chat.status",{requestId});
+    }
+    if(!current())return;
+    if(response.status!=="completed")throw Error("AI job "+response.status+". Open AI Studio → Jobs to inspect request "+requestId+".");
+    if(!response.reply){
+      const saved=await teacherChatHistory("chat.get",{threadId:response.threadId});
+      response={...response,reply:saved.messages?.find(m=>m.role==="assistant"&&m.requestId===requestId)?.content,saved:true};
+      if(!response.reply)throw Error("Reply is saved in AI Studio. Open the conversation to view it.");
+    }
     if (generation !== myGeneration || mountedUid !== myOwner || !root ||
         !canUseMimoTeacherChat(getSession())) return;
     row.confirmed = true;
@@ -314,7 +359,7 @@ async function send({ prompt, files = [] }) {
     if (!input.value) input.value = oldDraft;
     state.messages.push({
       role:"assistant", error:true, confirmed:false,
-      text:mimoChatErrorMessage(error) +
+      text:(error?.code?mimoChatErrorMessage(error):error?.message||"Request unavailable.") +
         (uncertain ? "\nRequest reference: " + requestId : ""),
     });
   } finally {
@@ -331,7 +376,7 @@ async function send({ prompt, files = [] }) {
 }
 
 function render(thinking = false) {
-  const welcome = `<div class="ai-msg assistant"><p>Ask me to explain mathematics, check reasoning, or work through a problem. This chat uses the same real Mimo service as Ask AI in Quizer.</p><p class="ai-limitation">Text only for now. Use scissors to add visible text. Images and PDFs are not uploaded by this chat.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
+  const welcome = `<div class="ai-msg assistant"><p>Ask me to explain mathematics, check reasoning, or work through a problem. This chat uses the same real Mimo service as Ask AI in Quizer.</p><p class="ai-limitation">Choose a workflow or attach an image or PDF page. Use AI Studio for full documents and draft editing.</p><div class="ai-suggest"><button type="button" data-ai="how">How chat works</button></div></div>`;
   log.innerHTML =
     (state.messages.length ? "" : welcome) +
     state.messages.map((m, i) => {
@@ -367,7 +412,7 @@ async function onLogClick(event) {
   if (event.target.closest("[data-ai=how]")) {
     state.messages.push({
       role:"assistant", confirmed:false,
-      text:"This assistant uses Quizer Firebase Authentication and the existing teacher-only Mimo chat workflow. You can ask follow-up questions; only completed exchanges are used as history. The existing chat quota is 4 requests per minute and 250 per UTC day. Scissors can select visible text, but file and screenshot processing is a separate feature.",
+      text:"This assistant uses Quizer Firebase Authentication and the existing teacher-only Mimo chat workflow. You can ask follow-up questions; only completed exchanges are used as history. The existing chat quota is 4 requests per minute and 250 per UTC day. Scissors select visible text; visual snips, images and PDF pages use the same durable extraction as AI Studio.",
     });
     save();
     render();
