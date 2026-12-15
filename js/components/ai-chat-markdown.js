@@ -167,7 +167,7 @@ export function renderChatMarkdown(target, source, {quizPreviewEnabled=true}={})
   // Model text is untrusted; bound DOM work and keep it entirely text-based.
   const raw=String(source || "").slice(0,16000).replace(/\r\n?/g,"\n");
   const lines=raw.split("\n");
-  target.className = [target.className || "", "qa-rich-message"].filter(Boolean).join(" ");
+  target.classList.add("qa-rich-message");
   if(quizPreviewEnabled){
     const quiz=quizPreview(raw);
     if(quiz){target.replaceChildren(quiz);return;}
@@ -201,8 +201,8 @@ export function renderChatMarkdown(target, source, {quizPreviewEnabled=true}={})
       else {const pre=document.createElement("pre");pre.className="qa-tex-uncompiled";pre.textContent="Uncompiled LaTeX:\n"+joined;output.append(pre);}
       continue;
     }
-    if (line.trimStart().startsWith("$") || line.trimStart().startsWith("\\[")) {
-      const opener = line.trimStart().startsWith("$") ? "$" : "\\[";
+    if (line.trimStart().startsWith("$$") || line.trimStart().startsWith("\\[")) {
+      const opener = line.trimStart().startsWith("$$") ? "$$" : "\\[";
       const closer = opener === "$$" ? "$$" : "\\]";
       const chunks = [line.trimStart()];
       i++;
