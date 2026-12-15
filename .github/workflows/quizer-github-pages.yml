@@ -1,9 +1,6 @@
 name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/quizer-github-pages.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || github.event.before == '853472a1c2919253355768ea0385591dae5e8336')
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
