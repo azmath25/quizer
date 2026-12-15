@@ -58,6 +58,12 @@ test ! -d dist/private
 printf '%s\n' "$QPIN" >dist/release.txt
 echo "FINAL_PATCH_PLAN_PASS $QPIN"
 [[ "$MODE" == --apply ]] || exit 0
+# Router v2 is an immutable Mimo workflow revision, not a Firebase deployment.
+# The release operator must first verify it is published and granted to Quizer.
+[[ "${QUIZER_ROUTER_V2_VERIFIED:-}" == true ]] || {
+  echo "STOP: publish and verify qnext_chat_route version 2 and Quizer project access before applying this patch." >&2
+  exit 1
+}
 stage=functions
 fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; }
 PATCH_FUNCTIONS=(api processJob scheduledMaintenance mimoTeacherChat mimoAiHub mimoAiMemorySweep mimoQuizPdf mimoBatchStart mimoBatchList mimoBatchStatus mimoBatchReconcile mimoBatchRetryPage mimoBatchRetryDocument mimoBatchResumeBudget mimoBatchSweep)
