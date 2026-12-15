@@ -1,5 +1,5 @@
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
-import {quizArtifact} from "../../shared/quiz-artifact.js";
+import {recoverQuizArtifact} from "../../shared/quiz-artifact.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 
 const quiz=String.raw`Return only Quizer TeX, no Markdown or preamble. Start with \quiztitle{Title}. Each question is \begin{problem}Prompt \answer{value}\begin{solution}Reasoning\end{solution}\end{problem}. For multiple choice replace the answer command with \begin{choices}\choice distractor \correctchoice answer \choice distractor\end{choices}. Use one correct answer per problem, no external files, verify every answer.`;
@@ -74,8 +74,11 @@ export function decodeRequest(data,fail){
 export function typedResult({runId,reply},capability){
   const outputs=[{name:"reply",type:"text",value:reply}];
   if(registry[capability]?.output==="quiz_draft"){
-    const artifact=quizArtifact(reply);
-    if(artifact&&(capability!=="problem.generate"||artifact.count===1))outputs.push({name:"quiz",type:"quiz_draft",value:artifact});
+    const artifact=recoverQuizArtifact(reply);
+    if(artifact&&(capability!=="problem.generate"||artifact.count===1)){
+      outputs.push({name:"quiz",type:"quiz_draft",value:artifact});
+      if(artifact.partial)outputs.push({name:"diagnostics",type:"quality_report",value:[`Partial quiz: ${artifact.count} valid questions recovered. The invalid ending was excluded; review before import.`]});
+    }
     else outputs.push({name:"diagnostics",type:"quality_report",value:["Invalid quiz format. Review the source before import."]});
   }else if(capability==="latex.check"){
     outputs.push({name:"diagnostics",type:"quality_report",value:latexDiagnostics(reply)});
