@@ -12,7 +12,7 @@ import {chatJobs} from "./chat-jobs.js";
  * reached from this server, after checking Firebase role and identity.
  */
 import {createTeacherChat} from "./teacher-chat.js";
-import {createExtractionService,createExtractionTransport} from "./extraction.js";
+import {createExtractionService,createExtractionTransport,ExtractionError} from "./extraction.js";
 import {AiMemoryError,memoryDbErrorCode,sharedAiMemoryStore} from "./memory-store.js";
 
 export class AiHubError extends Error {
@@ -367,7 +367,7 @@ export function createAiHub({
 }
 
 export function aiHubErrorCode(error) {
-  if (error instanceof AiHubError || error instanceof AiMemoryError)
+  if (error instanceof AiHubError || error instanceof AiMemoryError || error instanceof ExtractionError)
     return error.code;
   return memoryDbErrorCode(error);
 }
