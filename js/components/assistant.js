@@ -1,5 +1,5 @@
 import {api} from "../services/api.js";
-import {editFromChat} from "../services/chat-draft.js";
+import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {collectProposal} from "../services/draft-plan.js";
 import {uploadAsset} from "../services/assets.js";
 import {submitMimoExtraction,readMimoExtraction,MAX_MIMO_FILE_BYTES} from "../services/mimo-extraction.js";
@@ -305,11 +305,21 @@ async function send({ prompt, files = [] }) {
     const current=()=>generation===myGeneration&&mountedUid===myOwner&&!!root&&canUseMimoTeacherChat(getSession());
     let capability=selectedMode,image=null;
     if(capability==="auto"){
-      const plan=await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
+      const plan=file&&!/\b(?:quiz|draft)\b/i.test(message)?{action:"workflow",capability:pdf?"document.discuss":"image.understand"}:await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID()});
       if(!current())return;
       if(plan.action!=="workflow"){
         const linked=state.threadId?(await teacherChatHistory("chat.get",{threadId:state.threadId})).linked:null;
         if(!current())return;
+        if(plan.action==="read"&&!file){
+          const target=await findDraft(api,plan.title,linked,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
+          if(!target||!current())return;
+          const answer=await teacherChatHistory("draft.read",{quizId:target.id,threadId:state.threadId,number:plan.number,message,requestId});
+          if(!current())return;
+          row.confirmed=true;state.threadId=answer.threadId;
+          state.messages.push({role:"assistant",confirmed:true,text:answer.reply});
+          const link=root.querySelector("[data-ai=open-studio]");if(link)link.href="ai.html?thread="+encodeURIComponent(state.threadId);
+          return;
+        }
         if(file&&plan.action!=="image")throw Error("Specify the question that should receive this image.");
         const result=await editFromChat(plan,linked,file,{api,current,upload:uploadAsset,
           propose:(quizId,numbers)=>collectProposal({quizId,numbers,message,requestId:crypto.randomUUID()},{current,request:args=>teacherChatHistory("draft.plan",args),approve:text=>window.confirm(text),progress:text=>toast(text,{tone:"info"})}),
@@ -330,6 +340,10 @@ async function send({ prompt, files = [] }) {
     if(file){
       const assetId=pdf?null:await uploadAsset(file,()=>{},"image");
       if(!current())return;
+      const canDirect=!pdf&&(await teacherChatHistory("chat.list",{limit:1})).directImage===true;
+      if(!current())return;
+      if(canDirect){image={jobId:null,assetId};capability="image.understand";pendingFiles=[];drawFiles();}
+      else {
       // Reuse the same durable extraction service as AI Studio. No second upload or automatic retry.
       const receipt=await submitMimoExtraction(file,pageNumber,{target:"chat",imageAssetId:assetId});
       if(!current())return;
@@ -344,6 +358,7 @@ async function send({ prompt, files = [] }) {
       if(!current())return;
       if(!image)throw Error("Attachment job saved in Documents. Inspect it before submitting again.");
       capability=pdf?"document.discuss":"image.understand";
+      }
     }
     if(!current())return;
     let response=await startCapability({message,context:payload.context,threadId:state.threadId,requestId,capability,image});
