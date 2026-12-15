@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Immutable unified frontend release; no application merge required.
-          ref: 'f3fabe4e7e3f9fd79693f417e995eef24bb86765'
+          ref: '8c1353e5ae038dfa20200853a979325e7c99e081'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -33,7 +33,7 @@ jobs:
           test -f dist/ai/quiz.html
           test ! -d dist/functions
           test ! -d dist/.git
-          test "$(git rev-parse HEAD)" = 'f3fabe4e7e3f9fd79693f417e995eef24bb86765'
+          test "$(git rev-parse HEAD)" = '8c1353e5ae038dfa20200853a979325e7c99e081'
           git rev-parse HEAD > dist/release.txt
       - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
