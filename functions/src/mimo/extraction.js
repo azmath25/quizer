@@ -179,6 +179,14 @@ export function createExtractionTransport(projectKey, fetchImpl) {
       }
       return result;
     },
+    async cancelDocument(id) {
+      if(!UUID.test(id))fail("INVALID_FIELDS");
+      return call("/v1/document-jobs/"+encodeURIComponent(id)+"/cancel",{method:"POST"});
+    },
+    async cancelRun(id) {
+      if(!UUID.test(id))fail("INVALID_FIELDS");
+      return call("/v1/runs/"+encodeURIComponent(id)+"/cancel",{method:"POST"});
+    },
     async document(id) {
       if(!UUID.test(id))fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id));
@@ -338,6 +346,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
   }
   async function status({auth,data}) {
     const {ref,job}=await owned(auth,data?.jobId);
+    if(job.state==="cancelled")return {jobId:data.jobId,state:"cancelled",runId:job.runId||null};
     if (!job.runId) {
       // A worker/callable can terminate after the atomic reservation, before saving
       // a Mimo run ID. Do not leave the teacher staring at "accepted" forever.
@@ -372,7 +381,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
   async function retry({auth,data}){
     if(!plain(data)||Object.keys(data).some(k=>!["jobId","expectedRunId"].includes(k))||!UUID.test(data.expectedRunId||""))fail("INVALID_FIELDS");
     const {ref,job}=await owned(auth,data.jobId);
-    if(job.runId!==data.expectedRunId||!job.source?.source_artifact_id)fail("JOB_NOT_READY");
+    if(job.state==="cancelled"||job.runId!==data.expectedRunId||!job.source?.source_artifact_id)fail("JOB_NOT_READY");
     const mimo=createExtractionTransport(projectKey,fetchImpl),previous=await mimo.run(job.runId);
     if(previous.id!==job.runId||blocksPaidRetry(previous))fail("JOB_NOT_READY");
     if(previous.status==="completed"){
@@ -383,7 +392,7 @@ export function createExtractionService({db,projectKey,fetchImpl=globalThis.fetc
     const requestId="retry_"+sha(data.jobId+":"+job.runId).slice(0,48),startedAt=new Date(now()).toISOString();
     await db.runTransaction(async tx=>{
       const row=(await tx.get(ref)).data();
-      if(!row||row.uid!==job.uid||row.runId!==job.runId)fail("JOB_NOT_READY");
+      if(!row||row.uid!==job.uid||row.state==="cancelled"||row.runId!==job.runId)fail("JOB_NOT_READY");
       if(!row.costLimitUsd||((row.priorRunIds?.length||0)+2)*Math.round(row.costLimitUsd*100)>100)fail("BUDGET_EXHAUSTED");
       tx.update(ref,{state:"accepted",runId:null,retryStartedAt:startedAt,retryRequestId:requestId,
         priorRunIds:[...(row.priorRunIds||[]),job.runId].slice(-50),error:null,budgetAuthority:"mimo"});
