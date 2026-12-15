@@ -110,7 +110,8 @@ async function show(file, t) {
   await render(page, file, t);
 }
 export function currentGuardOk() {
-  return !guards.some((g) => g()) || confirm("Leave this page? Unsaved changes will be lost.");
+  for(const guard of guards){const reason=guard();if(reason&&!confirm(typeof reason==="string"?reason:"Leave this page? Unsaved changes will be lost."))return false;}
+  return true;
 }
 export async function go(href, { replace = false } = {}) {
   const url = resolve(href);
