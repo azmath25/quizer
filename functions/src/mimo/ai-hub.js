@@ -2,7 +2,7 @@ import {createHash} from "node:crypto";
 import {historyPage} from "./job-history.js";
 import {directImagePolicy,directImageBinding} from "./direct-image.js";
 import {draftPlan,linkDoc,saveLink,draftLinkSnapshot} from "./draft-agent.js";
-import {routeTurn} from "./route-turn.js";
+import {routeTurn,routingMetadata} from "./route-turn.js";
 import {readQuizTurn} from "./quiz-read.js";
 import {available,decodeRequest} from "./capabilities.js";
 import {chatJobs} from "./chat-jobs.js";
@@ -73,7 +73,7 @@ export function createAiHub({
       return sendMimo({auth,data});
     object(data,["action","quizId","importJobId","part","version","numbers","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before","number",
-      "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed"]);
+      "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed","attachmentKind"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
     if(data.action==="draft.partial"){
@@ -115,8 +115,9 @@ export function createAiHub({
       return readQuizTurn({auth,uid,data,dispatch,store:store(),db,fail});
     }
     if(data.action==="chat.route"){
-      object(data,["action","message","requestId"]);
-      return routeTurn(auth,data,sendMimo,fail);
+      object(data,["action","message","requestId","threadId","attachmentKind"]);
+      if(data.threadId!=null)uuid(data.threadId);
+      return routeTurn(auth,data,sendMimo,fail,()=>routingMetadata({auth,uid,data,db,dispatch,store,linkDoc}));
     }
     if(data.action==="chat.jobs"){
       object(data,["action","before"]);
