@@ -51,7 +51,7 @@ const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",pro
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
 let linkedDraft=null,autoAvailable=false,directImage=false;
-let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedBusy=false,relatedError=false;
+let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedQuizzes=[],relatedBusy=false,relatedError=false;
 const MODES={
   auto:{name:"Auto",icon:"chat",desc:"Let AI choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
   diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
@@ -233,11 +233,12 @@ function renderRelated(){
     const b=node(tag,"","ai-related-item");if(tag==="button")b.type="button";
     const body=node("span");body.append(node("strong",title),node("small",meta,"ai-related-meta"));b.append(icon(symbol,true),body);return b;
   };
-  const quizzes=[];
-  if(linkedDraft?.id){
-    const link=item("a",linkedDraft.title||"Private quiz draft","Linked private draft","quiz");
-    link.href="upload.html?id="+encodeURIComponent(linkedDraft.id);quizzes.push(link);
-  }
+  const quizRows=new Map(relatedQuizzes.map(q=>[q.id,q]));
+  if(linkedDraft?.id)quizRows.set(linkedDraft.id,{...linkedDraft,active:true});
+  const quizzes=[...quizRows.values()].sort((a,b)=>Number(b.id===linkedDraft?.id)-Number(a.id===linkedDraft?.id)).map(q=>{
+    const link=item("a",q.title||"Private quiz draft",q.id===linkedDraft?.id?"Active private draft":"Previously linked quiz","quiz");
+    link.href="upload.html?id="+encodeURIComponent(q.id);return link;
+  });
   group("Quizzes",quizzes,"No quiz linked.");
   const jobItems=relatedJobs.map(j=>{
     const b=item("button",(MODES[modeFor(j.capability)]||MODES.chat).name,String(j.status||"starting").replaceAll("_"," ")+(j.archived?" · archived":""),"clock");
@@ -275,6 +276,7 @@ async function refreshRelated(){
     const data=await teacherChatHistory("chat.related",{threadId:id});
     if(version!==relatedVersion||view!==chatViewEpoch)return;
     relatedJobs=Array.isArray(data.jobs)?data.jobs:[];
+    relatedQuizzes=Array.isArray(data.quizzes)?data.quizzes:[];
     relatedDocs=[...new Map([...relatedDocs,...(data.documents||[])].map(j=>[j.jobId,j])).values()];
   }catch{if(version===relatedVersion)relatedError=true;}
   finally{if(version===relatedVersion){relatedBusy=false;renderRelated();}}
@@ -823,7 +825,7 @@ async function loadThreads({append=false}={}){
 let threadNavigation=0;
 function detachChat(){
   linkedDraft=null;$("draft-link")?.remove();
-  relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedBusy=false;relatedError=false;
+  relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedQuizzes=[];relatedBusy=false;relatedError=false;
   quizSelection.clear();updateQuizSelection();
   closeFind();
   chatViewEpoch++;
@@ -978,7 +980,7 @@ function showLinkedDraft(target,issues=[]){
   unlink.onclick=async()=>{
     try{
       if(threadId)await teacherChatHistory("draft.link",{threadId,quizId:null});
-      if(bar.isConnected){linkedDraft=null;bar.remove();renderRelated();}
+      if(bar.isConnected){relatedQuizzes=relatedQuizzes.filter(q=>q.id!==linkedDraft?.id);linkedDraft=null;bar.remove();renderRelated();void refreshRelated();}
     }catch(e){status(safeError(e),true);}
   };
   if(target.undo){
@@ -1015,6 +1017,7 @@ async function persistDraft(result,issues=[]){
     if(view!==chatViewEpoch)return;
     if(saved.linked&&linkedDraft===result)showLinkedDraft({...result,...saved.linked},saved.linked.issues);
     if(!threadId){threadId=saved.threadId;history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));void loadThreads();}
+    void refreshRelated();
   }catch{if(view===chatViewEpoch)status("Linked for this session only. Check the saved draft before retrying.",true);}
 }
 async function autoTurn(message,file){
