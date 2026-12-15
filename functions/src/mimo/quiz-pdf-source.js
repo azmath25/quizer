@@ -10,7 +10,7 @@ const mathEnvs=new Set(["aligned","alignedat","gathered","array","matrix","pmatr
 const short=new Set(["\\","{","}","%","_","#","&","$"," ",",",";","!",":","|","(",")","[","]"]);
 const aliases=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const imageName=/^image-[1-9][0-9]{0,2}\.(?:png|jpg)$/;
-const invalid=()=>{throw Error("Quiz contains unsupported LaTeX or diagram data. Use Print / Save as PDF instead.");};
+const invalid=(reason="Unsupported LaTeX or diagram data")=>{throw Error(reason);};
 function plain(s){
   return s.replace(/[\\{}%&#_$^~]/g,c=>({"\\":"\\textbackslash{}","{":"\\{","}":"\\}","%":"\\%","&":"\\&","#":"\\#","_":"\\_","$":"\\$","^":"\\textasciicircum{}","~":"\\textasciitilde{}"})[c]);
 }
@@ -23,15 +23,29 @@ function fragment(value,bindings,used,math=false){
       const delim=rest.startsWith("$$")?["$$","$$","\\[","\\]"]:rest.startsWith("\\[")?["\\[","\\[","\\[","\\]"]:rest.startsWith("\\(")?["\\(","\\)","\\(","\\)"]:rest.startsWith("$")?["$","$","\\(","\\)"]:null;
       if(delim){
         const closing=delim[0]==="\\["?"\\]":delim[1];
-        let end=value.indexOf(closing,i+delim[0].length);
-        if(end<0)invalid();
+        let end=i+delim[0].length;
+        while((end=value.indexOf(closing,end))>=0&&closing.startsWith("$")&&value[end-1]==="\\")end+=closing.length;
+        if(end<0)invalid("Unclosed math delimiter");
         out+=delim[2]+fragment(value.slice(i+delim[0].length,end),{},used,true)+delim[3];
         i=end+closing.length;continue;
+      }
+      const wrapper=rest.match(/^\\(begin|end)\{(center|figure|enumerate|itemize)\}(?:\[[^\]\r\n]{0,150}\])?/);
+      if(wrapper){
+        const [,cmd,env]=wrapper;
+        if(cmd==="begin")environments.push(env);
+        else if(environments.pop()!==env)invalid("Unbalanced "+env+" environment");
+        if(env==="enumerate"||env==="itemize")out+="\\"+cmd+"{"+env+"}";
+        else out+="\\par ";
+        i+=wrapper[0].length;continue;
+      }
+      if(/^\\item(?![A-Za-z])/.test(rest)){
+        if(!environments.some(env=>env==="enumerate"||env==="itemize"))invalid("List item outside list");
+        out+="\\item ";i+=5;continue;
       }
       const figure=rest.match(/^\\includegraphics(?:\[[^\]\r\n]{0,150}\])?\s*\{([^}]{1,128})\}/);
       if(figure){
         const alias=figure[1].trim(),name=bindings[alias];
-        if(!aliases.test(alias)||!Object.hasOwn(bindings,alias)||!imageName.test(name))invalid();
+        if(!aliases.test(alias)||!Object.hasOwn(bindings,alias)||!imageName.test(name))invalid("Unbound diagram reference");
         used.add(name);
         out+="\\par\\noindent\\includegraphics[width=0.65\\linewidth,height=0.28\\textheight,keepaspectratio]{"+name+"}\\par ";
         i+=figure[0].length;continue;
@@ -49,7 +63,7 @@ function fragment(value,bindings,used,math=false){
           else if(environments.pop()!==env[1])invalid();
           out+="\\"+cmd+"{"+env[1]+"}";i+=env[0].length;continue;
         }
-        if((math&&!mathCommands.has(cmd))||(!math&&!textCommands.has(cmd)))invalid();
+        if((math&&!mathCommands.has(cmd))||(!math&&!textCommands.has(cmd)))invalid("Unsupported LaTeX command: \\"+cmd);
         out+=word[0];i+=word[0].length;continue;
       }
       const next=value[i+1];
@@ -64,7 +78,7 @@ function fragment(value,bindings,used,math=false){
     }else out+=plain(c);
     i++;
   }
-  if(depth||environments.length)invalid();
+  if(depth||environments.length)invalid("Unbalanced braces or LaTeX environment");
   return out;
 }
 export function makeQuizPdfSource(data){
@@ -86,11 +100,15 @@ export function makeQuizPdfSource(data){
     if(!q||typeof q!=="object"||Object.keys(q).some(k=>!["statement","options","points","bindings"].includes(k))||!Array.isArray(q.options)||q.options.length>12||!q.bindings||typeof q.bindings!=="object"||Array.isArray(q.bindings)||Object.keys(q.bindings).length>20)invalid();
     for(const [alias,name] of Object.entries(q.bindings))if(!aliases.test(alias)||!imageName.test(name)||!Object.hasOwn(images,name))invalid();
     const points=Number.isFinite(q.points)&&q.points>=0&&q.points<=1000?" ("+q.points+" pts)":"";
-    parts.push("\\par\\medskip\\noindent\\textbf{"+(i+1)+".}"+points+" "+fragment(q.statement,q.bindings,used));
-    for(const [j,opt] of q.options.entries())parts.push("\\par\\noindent\\hspace*{4mm}\\textbf{"+String.fromCharCode(65+j)+".} "+fragment(opt,q.bindings,used));
+    const render=(value,field)=>{
+      try{return fragment(value,q.bindings,used);}
+      catch(error){throw Error("Question "+(i+1)+" · "+field+": "+error.message);}
+    };
+    parts.push("\\par\\medskip\\noindent\\textbf{"+(i+1)+".}"+points+" "+render(q.statement,"statement"));
+    for(const [j,opt] of q.options.entries())parts.push("\\par\\noindent\\hspace*{4mm}\\textbf{"+String.fromCharCode(65+j)+".} "+render(opt,"option "+String.fromCharCode(65+j)));
   }
   parts.push("\\end{document}");
   const source=parts.join("\n");
-  if(Buffer.byteLength(source)>240000||Object.keys(images).some(k=>!used.has(k)))invalid();
-  return {source,images};
+  if(Buffer.byteLength(source)>240000)invalid("Quiz LaTeX exceeds the document size limit");
+  return {source,images:Object.fromEntries(Object.entries(images).filter(([name])=>used.has(name)))};
 }
