@@ -15,7 +15,9 @@ function plain(s){
   return s.replace(/[\\{}%&#_$^~]/g,c=>({"\\":"\\textbackslash{}","{":"\\{","}":"\\}","%":"\\%","&":"\\&","#":"\\#","_":"\\_","$":"\\$","^":"\\textasciicircum{}","~":"\\textasciitilde{}"})[c]);
 }
 function fragment(value,bindings,used,math=false){
-  if(typeof value!=="string"||value.length>30000||/[\u0000-\u0008\u000b-\u001f\u007f]|\^\^/.test(value))invalid();
+  if(typeof value!=="string"||value.length>30000)invalid();
+  value=value.replace(/\r\n?/g,"\n");
+  if(/[\u0000-\u0008\u000b-\u001f\u007f]|\^\^/.test(value))invalid();
   let out="",i=0,depth=0;const environments=[];
   while(i<value.length){
     const rest=value.slice(i);
@@ -98,6 +100,14 @@ export function makeQuizPdfSource(data){
     // fail visibly on lost glyphs instead of delivering an incomplete quiz.
     "\\IfFontExistsTF{DejaVu Serif}{\\setmainfont{DejaVu Serif}}{\\IfFontExistsTF{Noto Serif}{\\setmainfont{Noto Serif}}{\\IfFontExistsTF{FreeSerif}{\\setmainfont{FreeSerif}}{}}}",
     "\\tracinglostchars=3","\\setlength{\\parindent}{0pt}","\\begin{document}","\\begin{center}\\Large\\textbf{"+plain(title)+"}\\end{center}"];
+  const lineMap=[];
+  let nextLine=parts.join("\n").split(/\r\n?|\n/).length+1;
+  function append(fragment,question,field){
+    const count=fragment.split(/\r\n?|\n/).length;
+    lineMap.push({first:nextLine,last:nextLine+count-1,question,field});
+    nextLine+=count;
+    parts.push(fragment);
+  }
   for(const [i,q] of questions.entries()){
     if(!q||typeof q!=="object"||Object.keys(q).some(k=>!["statement","options","points","bindings"].includes(k))||!Array.isArray(q.options)||q.options.length>12||!q.bindings||typeof q.bindings!=="object"||Array.isArray(q.bindings)||Object.keys(q.bindings).length>20)invalid();
     for(const [alias,name] of Object.entries(q.bindings))if(!aliases.test(alias)||!imageName.test(name)||!Object.hasOwn(images,name))invalid();
@@ -106,11 +116,11 @@ export function makeQuizPdfSource(data){
       try{return fragment(value,q.bindings,used);}
       catch(error){throw Error("Question "+(i+1)+" · "+field+": "+error.message);}
     };
-    parts.push("\\par\\medskip\\noindent\\textbf{"+(i+1)+".}"+points+" "+render(q.statement,"statement"));
-    for(const [j,opt] of q.options.entries())parts.push("\\par\\noindent\\hspace*{4mm}\\textbf{"+String.fromCharCode(65+j)+".} "+render(opt,"option "+String.fromCharCode(65+j)));
+    append("\\par\\medskip\\noindent\\textbf{"+(i+1)+".}"+points+" "+render(q.statement,"statement"),i+1,"statement");
+    for(const [j,opt] of q.options.entries())append("\\par\\noindent\\hspace*{4mm}\\textbf{"+String.fromCharCode(65+j)+".} "+render(opt,"option "+String.fromCharCode(65+j)),i+1,"option "+String.fromCharCode(65+j));
   }
   parts.push("\\end{document}");
   const source=parts.join("\n");
   if(Buffer.byteLength(source)>240000)invalid("Quiz LaTeX exceeds the document size limit");
-  return {source,images:Object.fromEntries(Object.entries(images).filter(([name])=>used.has(name)))};
+  return {source,lineMap,images:Object.fromEntries(Object.entries(images).filter(([name])=>used.has(name)))};
 }

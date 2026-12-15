@@ -45,9 +45,39 @@ export async function compileQuizPdf(db,{auth,data},dispatch,bucket){
   }
   let doc;
   try{doc=makeQuizPdfSource(data);}catch(error){throw new HttpsError("invalid-argument",error.message);}
-  return compileTrustedDocument(db,{auth,kind:"pdf",source:doc.source,engine:"xelatex",dpi:160,images:doc.images});
+  return compileTrustedDocument(db,{auth,kind:"pdf",source:doc.source,engine:"xelatex",dpi:160,images:doc.images,lineMap:doc.lineMap});
 }
-async function compileTrustedDocument(db,{auth,kind,source,engine,dpi,images}){
+// A private compiler error may contain quiz content or infrastructure details.
+// Match only job.tex line numbers against server-generated field boundaries.
+async function compilerFailure(response,lineMap){
+  const generic=new HttpsError("invalid-argument","LaTeX compilation failed. Check the source and required packages.");
+  if(!lineMap?.length)return generic;
+  const reader=response.body?.getReader();
+  if(!reader)return generic;
+  try{
+    const chunks=[];
+    let bytes=0;
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      if((bytes+=value.byteLength)>12288){await reader.cancel();return generic;}
+      chunks.push(value);
+    }
+    const {detail}=JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if(typeof detail!=="string")return generic;
+    const match=detail.match(/(?:^|\s|\/)job\.tex:(\d{1,6}):/m)||detail.match(/^l\.(\d{1,6})\s/m);
+    const line=Number(match?.[1]);
+    const field=lineMap.find(f=>f.first<=line&&line<=f.last);
+    if(!field)return generic;
+    const issue=/undefined control sequence/i.test(detail)?"Unsupported command":
+      /missing character/i.test(detail)?"Unsupported character":
+      /missing \$ inserted|bad math environment/i.test(detail)?"Check math delimiters":"Check the LaTeX near this field";
+    return new HttpsError("invalid-argument","Question "+field.question+" · "+field.field+": "+issue+".",
+      {reason:"PDF_LATEX_FIELD",question:field.question,field:field.field});
+  }catch{return generic;}
+  finally{reader.releaseLock();}
+}
+async function compileTrustedDocument(db,{auth,kind,source,engine,dpi,images,lineMap}){
   const origin=compilerOrigin(kind);
   const quota=db.doc("mimoCompilerLimits/"+auth.uid),now=Date.now(),day=new Date(now).toISOString().slice(0,10);
   await db.runTransaction(async tx=>{
@@ -63,7 +93,7 @@ async function compileTrustedDocument(db,{auth,kind,source,engine,dpi,images}){
     headers:{Authorization:"Bearer "+token,"Content-Type":kind==="pdf"?"application/json":"text/plain",...(kind==="tikz"?{"X-Mimo-PNG-DPI":String(dpi)}:{})},
     body:kind==="pdf"?JSON.stringify({source,engine,images}):source,signal:AbortSignal.timeout(100000)});
   }catch{throw new HttpsError("unavailable","Private compiler unavailable or timed out.");}
-  if(response.status===422)throw new HttpsError("invalid-argument","LaTeX compilation failed. Check the source and required packages.");
+  if(response.status===422||response.status===400)throw await compilerFailure(response,lineMap);
   if(!response.ok)throw new HttpsError("unavailable","Private compiler is not ready or access has not been configured.");
   const type=kind==="pdf"?"application/pdf":"image/png",limit=kind==="pdf"?16000000:8000000;
   if(response.headers.get("content-type")?.split(";")[0]!==type||

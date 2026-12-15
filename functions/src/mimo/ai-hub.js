@@ -1,3 +1,4 @@
+import {expiredQuiz} from "./quiz-retention.js";
 import {generationPlan,generationEnabled} from "./quiz-generation.js";
 import {taskContext} from "./task-context.js";
 import {createHash} from "node:crypto";
@@ -22,7 +23,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "quiz.plan","quiz.start","quiz.review","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
+  "quiz.plan","quiz.start","quiz.review","quiz.delete","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -80,7 +81,7 @@ export function createAiHub({
     const uid=await authorize(db,auth);
     if(data.action==="quiz.plan"||data.action==="quiz.start"){
       object(data,["action","message","threadId","requestId","digest"]);
-      const message=string(data.message,3000),threadId=data.threadId?uuid(data.threadId):null;
+      const message=string(data.message,3000),threadId=data.threadId?uuid(data.threadId).toLowerCase():null;
       const {plan,transport,policy,preview}=generationPlan({uid,threadId,message},fail);
       if(data.action==="quiz.plan")return preview;
       if(data.digest!==preview.digest)fail("PLAN_CHANGED");
@@ -88,6 +89,11 @@ export function createAiHub({
       if(threadId&&(await store().getThread(uid,threadId,null,true)).thread?.archived)fail("THREAD_ARCHIVED");
       return jobs.start({uid,threadId,message,requestId:data.requestId,capability:"quiz.generate",
         generation:{plan,digest:preview.digest,originalThread:threadId},policy,transport});
+    }
+    if(data.action==="quiz.delete"){
+      object(data,["action","requestId"]);
+      if(typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,100}$/.test(data.requestId))fail("INVALID_FIELDS");
+      return jobs.deletePreview(uid,data.requestId);
     }
     if(data.action==="quiz.review"){
       object(data,["action","requestId","version","allowPartial"]);
@@ -142,8 +148,8 @@ export function createAiHub({
       object(data,["action","before"]);
       const {docs,before}=await historyPage(db,"mimoChatJobs",uid,data.before,30,fail);
       return {...(before?{before}:{}),jobs:docs.map(snapshot=>{
-        const {requestId,threadId,status,createdAt,capability,policy,archived,removed,generation,progress}=snapshot.data();
-        return {requestId,threadId,status,createdAt,capability,archived:archived===true,removed:removed===true,...(generation?{maxUsd:generation.plan.budgetMicros/1e6,accepted:progress?.accepted||0,total:generation.plan.total}:policy?{maxUsd:policy.costLimitUsd}:{})};
+        const {requestId,threadId,status,createdAt,capability,policy,archived,removed,generation,progress,diagnosticCode,expiresAt}=snapshot.data();
+        return {requestId,threadId,status,createdAt,capability,archived:archived===true,removed:removed===true||expiredQuiz(snapshot.data(),now?.()??Date.now()),...(generation?{expiresAt:expiresAt??null,diagnosticCode:diagnosticCode??null,version:progress?.version??null,maxUsd:generation.plan.budgetMicros/1e6,accepted:progress?.accepted||0,total:generation.plan.total}:policy?{maxUsd:policy.costLimitUsd}:{})};
       })};
     }
     if(data.action==="chat.related"){
@@ -199,8 +205,10 @@ export function createAiHub({
         const jobs=await db.getAll(...cards.map(m=>db.doc("mimoChatJobs/"+createHash("sha256").update(uid+":"+m.requestId).digest("hex"))));
         jobs.forEach((snap,i)=>{
           const row=snap.data();
-          if(row?.uid===uid&&row.threadId===data.threadId&&row.generation&&row.status==="completed"&&!row.removed)
+          if(row?.uid===uid&&row.threadId===data.threadId&&row.generation&&row.status==="completed"&&!expiredQuiz(row,now?.()??Date.now())){
             cards[i].progress=row.progress;
+            cards[i].expiresAt=row.expiresAt;
+          }else if(row?.uid===uid&&(row.purged||expiredQuiz(row,now?.()??Date.now())))cards[i].previewGone=true;
         });
       }
       if(!dispatch)return result;
@@ -242,9 +250,7 @@ export function createAiHub({
     }
     if (data.action === "chat.delete") {
       object(data,["action","threadId"]);
-      const result=await store().deleteThread(uid,uuid(data.threadId));
-      if(dispatch)await linkDoc(db,uid,data.threadId).delete();
-      return result;
+      return jobs.deleteThread(uid,uuid(data.threadId));
     }
     if(data.action==="job.cancel"){
       object(data,["action","jobId","kind"]);
@@ -277,7 +283,7 @@ export function createAiHub({
       const ref=db.doc(data.kind==="chat"?"mimoChatJobs/"+createHash("sha256").update(uid+":"+data.jobId).digest("hex"):(data.kind==="batch"?"mimoBatchJobs/":"mimoExtractionJobs/")+data.jobId);
       return db.runTransaction(async tx=>{
         const row=await tx.get(ref);
-        if(!row.exists||row.data()?.uid!==uid)fail("JOB_NOT_FOUND");
+        if(!row.exists||row.data()?.uid!==uid||row.data().purged)fail("JOB_NOT_FOUND");
         if(data.kind==="chat"&&row.data().requestId!==data.jobId)fail("JOB_NOT_FOUND");
         if(patch.removed===true&&(Number.isFinite(row.data().draftNextAt)||
           ["starting","queued","running","submitted","accepted","pending","processing","waiting_for_review"].includes(data.kind==="chat"?row.data().status:row.data().state)))fail("JOB_ACTIVE");

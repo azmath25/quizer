@@ -2,6 +2,7 @@
 // authenticated teacher and approved plan. No collection is selected at startup.
 // Only a worker may bind a Mimo receipt or settle it. Never expose those methods
 // or model usage inputs to the browser.
+import {expiredQuiz,activeQuiz,threadFence} from "./quiz-retention.js";
 import {createHash} from "node:crypto";
 import {planQuiz,reserveBatch,finishBatch,cancelTask,fulfillment,assembleForReview} from "./quiz-task.js";
 
@@ -13,25 +14,32 @@ function progress(state){
   return {version,status,total,calls,budgetMicros,reservedMicros,duplicates,invalid,...fulfillment(state)};
 }
 
-export function quizCheckpoints({tasks,auth,taskId,now=Date.now}){
+export function quizCheckpoints({tasks,auth,taskId,now=Date.now,parent=null}){
   const uid=auth?.uid;
   requireState(validId(uid)&&auth?.token?.email_verified===true,"AUTH_REQUIRED");
   requireState(validId(taskId),"INVALID_TASK");
   const ref=tasks.doc(hash([uid,taskId])),db=ref.firestore;
   const receipt=call=>ref.collection("receipts").doc(String(call));
   const revision=slot=>ref.collection("revisions").doc(slot.number+"_"+slot.revision);
-  const transaction=fn=>db.runTransaction(async tx=>{
+  const transaction=(fn,reading=false)=>db.runTransaction(async tx=>{
     const role=(await tx.get(db.doc("roles/"+uid))).data();
     requireState(["teacher","admin"].includes(role?.role)&&role.aiEnabled!==false&&
       (role.accountStatus??"active")==="active","ROLE_REQUIRED");
+    if(parent){
+      const job=(await tx.get(parent)).data();
+      requireState(job?.uid===uid&&job.generation&&!expiredQuiz(job,now()),"PREVIEW_GONE");
+      if(reading){
+        requireState(!(await tx.get(threadFence(db,uid,job.threadId))).exists,"PREVIEW_GONE");
+      }else requireState(activeQuiz(job.status),"TASK_CHANGED");
+    }
     const row=(await tx.get(ref)).data();
     if(row)requireState(row.uid===uid,"TASK_NOT_FOUND");
     return fn(tx,row);
   });
-  const existing=fn=>transaction((tx,row)=>{
+  const existing=(fn,reading=false)=>transaction((tx,row)=>{
     requireState(row,"TASK_NOT_FOUND");
     return fn(tx,row.state);
-  });
+  },reading);
   const save=(tx,state)=>{
     tx.update(ref,{state,updatedAt:now()});
     return progress(state);
@@ -132,14 +140,17 @@ export function quizCheckpoints({tasks,auth,taskId,now=Date.now}){
         return save(tx,next);
       });
     },
-    review(version,{allowPartial=false}={}){
+    review(version,{allowPartial=false,interrupted=false}={}){
       return existing(async(tx,state)=>{
         requireState(state.version===version,"TASK_CHANGED");
         const refs=state.slots.filter(s=>s.revision).map(revision);
         const records=refs.length?(await tx.getAll(...refs)).map(s=>s.data()):[];
         requireState(records.every(Boolean),"REVISION_MISMATCH");
-        return assembleForReview(state,records,{allowPartial:allowPartial===true});
-      });
+        // A terminal parent can expose its validated prefix without ever
+        // accepting, retrying or rewriting an unresolved provider receipt.
+        const view=interrupted&&allowPartial&&parent?{...state,pending:null,status:"stopped"}:state;
+        return assembleForReview(view,records,{allowPartial:allowPartial===true});
+      },true);
     },
   };
 }

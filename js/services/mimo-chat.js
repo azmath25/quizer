@@ -111,6 +111,7 @@ export async function sendTeacherChatMessage({
 export function mimoHistoryErrorMessage(error) {
   const code=String(error?.code||"").replace(/^functions\//,"");
   const reason=String(error?.details?.reason||"");
+  if(reason==="JOB_ACTIVE")return "Cancel the active quiz generation in Jobs before deleting this conversation.";
   if(reason==="CONTEXT_TOO_LONG")return mimoChatErrorMessage(error);
   if(reason==="DRAFT_CHANGED")return "The draft has changed. Reopen the draft and check the question number before asking again.";
   if(reason==="DRAFT_TOO_LONG")return "Please request fewer questions at once. Include the question numbers.";
@@ -135,7 +136,7 @@ export function mimoHistoryErrorMessage(error) {
 
 /** Owner-scoped, server-authenticated history shared by AI Studio and Ask AI popups. */
 export async function teacherChatHistory(action, options = {}) {
-  if (!["quiz.plan","quiz.start","quiz.review","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.status","chat.cancel","chat.jobs","chat.related","chat.list", "chat.get", "chat.update", "chat.delete", "job.update", "job.cancel","document.source"].includes(action)) throw new Error("Unknown history operation");
+  if (!["quiz.plan","quiz.start","quiz.review","quiz.delete","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.status","chat.cancel","chat.jobs","chat.related","chat.list", "chat.get", "chat.update", "chat.delete", "job.update", "job.cancel","document.source"].includes(action)) throw new Error("Unknown history operation");
   const before = getSession();
   if (!canUseMimoTeacherChat(before)) throw new Error("Verified teacher access is required.");
   const services = await getFirebaseServices();

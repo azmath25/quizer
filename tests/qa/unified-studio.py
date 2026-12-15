@@ -22,7 +22,7 @@ if(name==="api"&&x.action==="getQuizDraftItems"&&x.itemIds.join()==="item_1")ret
 if(name==="api"&&x.action==="getAssetLinks"&&x.context.kind==="owned_upload"&&x.context.id==="figure17")
   return {data:{links:[{assetId:"figure17",expiresAt:"2099-01-01T00:00:00Z",url:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]}};
 if(name==="api")window.unexpectedApi=x.action;
-if(name==="mimoQuizPdf"){window.exportArgs=x;return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
+if(name==="mimoQuizPdf"){window.exportArgs=x;if(window.rejectPdf)throw Error("Question 2 · option B: Unsupported command.");return {base64:btoa("%PDF-1.4\n%%EOF"),contentType:"application/pdf"};}
 if(x.action==="draft.link")return {threadId};
 if(x.action==="chat.related")return {quizzes:[],documents:[],jobs:[],imports:[]};
 if(x.action==="chat.route"&&x.message==="Show published Q17 from Algebra quiz")
@@ -50,7 +50,8 @@ if(x.action==="chat.status"&&window.approved?.requestId===x.requestId)
  return {status:"completed",threadId,saved:true,reply:"Quiz review · 30 / 30 questions prepared.",
  progress:{quotaMet:true,accepted:30,total:30,version:16,calls:5}};
 if(x.action==="chat.list")return {quizBatches:sessionStorage.getItem("test-batches")==="on",managementVersion:1,autoRoute:true,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
-if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
+if(x.action==="quiz.delete"){window.deletedPreview=x.requestId;return {deleted:true};}
+if(x.action==="chat.jobs")return {jobs:window.deletedPreview?[]:[{requestId:"request_example_1234",threadId,status:"attention",createdAt:Date.now(),capability:"quiz.generate",version:4,diagnosticCode:"SUBMISSION_UNKNOWN",accepted:6,total:7,expiresAt:Date.now()+86400000}]};
 if(x.action==="chat.get"&&x.threadId.startsWith("2222"))return {thread:{id:x.threadId},linked:{id:"q1",title:"Algebra",version:4},messages:[
  {role:"assistant",capability:"image.understand",content:JSON.stringify({schema:"quizer.diagram.v1",caption:"Radius OA",shapes:[["circle",400,250,150],["line",400,250,550,250],["label",380,260,"O"]]})}
 ]};
@@ -211,6 +212,17 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.get_by_text('Quiz imports and exports').wait_for()
   assert not page.locator('#ai-document-archive').is_visible()
   assert page.locator('.ai-history-job').count()==2
+  page.get_by_text("Submission unconfirmed.",exact=False).first.wait_for()
+  if width==390:
+   page.get_by_role("button",name="Job actions",exact=True).first.click()
+   page.get_by_role("button",name="Review saved questions",exact=True).wait_for()
+   page.once("dialog",lambda d:d.dismiss())
+   page.get_by_role("button",name="Delete preview",exact=True).click()
+   assert not page.evaluate("window.deletedPreview")
+   page.get_by_role("button",name="Job actions",exact=True).first.click()
+   page.once("dialog",lambda d:d.accept())
+   page.get_by_role("button",name="Delete preview",exact=True).click()
+   page.wait_for_function("window.deletedPreview==='request_example_1234' && document.querySelectorAll('.ai-history-job').length===1")
   page.get_by_placeholder('Search jobs').fill('Test.pdf')
   assert page.locator('.ai-history-job').count()==1
   page.locator('[data-phase="active"].mini-btn').click()
@@ -227,6 +239,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.get_by_role("button",name="Retry",exact=True).count()==0
   page.get_by_role("button",name="Review available pages").click()
   page.get_by_role("button",name="Open page",exact=True).wait_for()
+  if width==390:
+   page.evaluate('async()=>{ window.rejectPdf=true;const mod=await import("./js/services/quiz-pdf.js"); await mod.openQuizPdf("quiz_saved"); }')
+   sheet=page.locator(".quizer-print-dialog")
+   sheet.get_by_role("button",name="Download PDF",exact=True).click()
+   sheet.get_by_text("Question 2 · option B",exact=False).wait_for()
+   assert sheet.get_by_role("button",name="Download PDF",exact=True).is_enabled()
+   sheet.get_by_role("button",name="Close",exact=True).click()
+   page.evaluate("window.rejectPdf=false")
   with page.expect_download() as dl:
    page.evaluate('async()=>{ const mod=await import("./js/services/quiz-pdf.js"); await mod.openQuizPdf("quiz_saved"); }')
    page.locator(".quizer-print-dialog").get_by_role("button",name="Download PDF",exact=True).click()

@@ -19,10 +19,12 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 ## Son lokal yoxlamalar
 
 - AI Studio lokal serverlə 320, 390 və 1280 px-də keçdi. İş statusu, 1/30 nəticəsi və natamam importdan imtina yoxlanıb.
-- 758 tətbiq testi, 165 Functions testi, 4 Firestore emulator sınağı və 19 route üzrə statik build keçdi.
+- 758 tətbiq testi, 166 Functions testi, 10 Firestore emulator sınağı və 19 route üzrə statik build keçdi.
 - Lokal PostgreSQL-də 9 oxu yaddaş növbəsi yaratmadı. 3 qısa AI növbəsindən sonra xülasə gözlədi, 6 növbədən sonra ilk 4-ü seçildi. Sonrakı uzun mesaj ikinci hissəni aktivləşdirdi.
 - 30 yerlik sınaqda 24 təsdiqlənmiş sualdan sonra yalnız 25–30 seçildi. Dörd sorğudan sonra iş bir dəqiqəlik limitə görə gözlədi. Emulatorun saatı irəli çəkildikdə arxa plan işçisi 5-ci hissəni götürdü. Mimo və söhbət yaddaşının cavabları imitasiya edildi. Riyazi dəqiqlik ayrıca yoxlanmalıdır.
-- Hissəli generasiya standart olaraq sönülüdür. Aktivləşdirmə üçün həm hub, həm də planlı işçi eyni QUIZER_MIMO_NEXT və QUIZER_MIMO_QUIZ_BATCH parametrlərini tələb edir. Hər ikisi true olmalıdır. Canlı konfiqurasiya dəyişdirilməyib. Əvvəl saxlanma müddəti, silinmə qaydası və real workflow icazələri yoxlanmalıdır.
+- Hissəli generasiya standart olaraq sönülüdür. Aktivləşdirmə üçün həm hub, həm də planlı işçi eyni QUIZER_MIMO_NEXT və QUIZER_MIMO_QUIZ_BATCH parametrlərini tələb edir. Hər ikisi true olmalıdır. Canlı konfiqurasiya dəyişdirilməyib. Aktivləşdirmədən qabaq 30 günlük müddəti və xidmətlərin icazələrini təsdiqləyin.
+- Yeni hissəli iş bitəndən 30 gün sonra önizləməyə giriş bağlanır. Arxivləmə müddəti uzatmır. Jobs → Delete preview sualları, hissə qeydlərini və ümumi vəziyyəti silir. Saxlanmış draft, quiz və ayrıca ödəniş uçotu qalır.
+- Söhbət silinəndə aktiv generasiya əvvəlcə dayandırılmalıdır. Silinmə sorğusu Neon və Firestore arasında yarımçıq qalarsa, planlı işçi təkrar yoxlayır. Firestore emulatoru realdır. Söhbət yaddaşı və Mimo bu sınaqlarda imitasiya edilib.
 - XeLaTeX sınağında 35 sual, Azərbaycan hərfləri, modul, norma, müqayisə işarələri və PNG bir neçə səhifədə yığıldı. Canlı HTTP 400 hələ təsdiqlənməyib.
 
 ## Əvvəlki buraxılışın lokal sübutları
@@ -92,7 +94,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 26 | Rename/Cancel/Archive/Delete icons | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 27 | Red Delete | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 28 | Mobile menus | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 29 | Deleting feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 29 | Deleting feedback | Q | Önizləmənin silinməsi və imtina brauzerdə yoxlanıb. Söhbətin təmizlənməsi yarımçıq qalarsa növbə barədə bildiriş çıxır. |
 | 30 | Archiving/restoring feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 31 | Cancelling feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 32 | Saving feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
@@ -101,15 +103,15 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 35 | Double-click lock | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 36 | Yalnız aid item blocked | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 37 | Soft transition | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 38 | Error recovery | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 38 | Error recovery | Q | Müvəqqəti status xətalarından sonra eyni icra yoxlanır. Cavabı qeyri-müəyyən yaratma sorğusu təkrarlanmır. |
 | 39 | Partial refresh | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 40 | Toasts | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 41 | Functions quiz HTTP400 | A | 35 suallıq XeLaTeX sınağı keçib. Functions və Equations quizlərində HTTP 400 cavabını real sessiyada yoxlamaq lazımdır. |
+| 41 | Functions quiz HTTP400 | A | Windows sətir sonlarının yaratdığı rədd cavabı düzəldildi. Canlı Functions və Equations quizlərində HTTP 400 səbəbi təsdiqlənməyib. |
 | 42 | PDF-compatible LaTeX/diagram | K | Modul, norma, müqayisə işarələri və vektorlar əlavə edildi. Məhdud TeX əmrləri və diaqram bağlamaları saxlanılır. |
-| 43 | Xətalı problem nömrəsi | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 43 | Xətalı problem nömrəsi | K | Kompilyatorun sətir nömrəsi uyğun sual və varianta bağlanır. Xəritəyə düşməyən xətalar üçün ümumi bildiriş göstərilir. |
 | 44 | Image/TikZ transport | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 45 | Bütün preview items | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
-| 46 | Detailed errors | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 46 | Detailed errors | K | 400 və 422 cavabları imitasiya edildi. 2-ci sualın B variantı düzgün tapıldı. Kompilyatorun daxili jurnalı qaytarılmadı. |
 | 47 | Mimo PDF download | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 48 | Quiz speed | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
 | 49 | Prefetch next question | K | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
@@ -158,7 +160,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 92 | Batch-based Quiz Generation | K | Təsdiqdən sonra hər hissə üçün ən çox 6 sual Mimo adapterinə ötürülür. İcra standart olaraq sönülüdür. Canlı sınaq gözlənilir. |
 | 93 | Duplicate Question Checker | Q | Normallaşdırılmış sual mətnləri yoxlanır. Eyni mətnli fərqli variantlara müəllim baxır. Semantik yaxınlıq açıqdır. |
 | 94 | Question Count Checker / Missing Question Recovery | K | Arxa plan işçisi 24/30-dan yalnız 25–30-cu suallarla davam etdi. Emulator və imitasiya edilmiş Mimo ilə yoxlanıb. |
-| 95 | Incremental Artifact Storage / Final Merge | Q | 5 hissədən 30 reviziya önizləmə üçün yığıldı. Natamam baxış ayrıca təsdiqlənir. Saxlanma müddəti və alt kolleksiyaların təmizlənməsi qalır. |
+| 95 | Incremental Artifact Storage / Final Merge | K | 30 reviziya yığıldı. 30 günlük müddət, ayrıca silinmə, yarımçıq işin baxışı, korlanmış qeyd və gecikən cavab yoxlanıb. Canlı qəbul qalır. |
 | 96 | General Chat + Auto unification | K | Studio və üzən köməkçidə Auto əsas rejimdir. chat.general, qısa əmrlər və köhnə söhbətlər saxlanılır. |
 | 97 | Real Task Progress / Plan details | K | Müəllim bölgünü, çağırış sayını və xərc həddini əvvəlcədən görür. Gedişat serverdə qəbul edilən sualları göstərir. |
 | 98 | Final Request Fulfillment Checker | Q | Say, təkrar, sintaksis, cavab strukturu və tip üzrə yoxlamalar var. Mövzu və çətinliyin mənası, riyazi doğruluq insan baxışı tələb edir. |
@@ -167,5 +169,5 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 101 | Targeted Quiz Patches | Q | Q29 lokal seçilir, seçimlər ləqəblə gedir. Bal dəyişməsi modelsizdir. Təsdiqdən əvvəl dəyişiklik və seçilmiş suallarda təkrar xəbərdarlığı göstərilir. Bütün bank üzrə yoxlama yoxdur. |
 | 102 | Layered Memory and Context Compaction | Q | Xülasə üçün ölçü və istifadə həddi əlavə edilib. Lokal quiz oxunuşu AI xülasəsi yaratmır. Uzun dialoq üzrə keyfiyyət sınağı qalır. |
 | 103 | Prompt Budget / Caching / Output Reservation | Q | Sorğu həcmi və xərc həddi yoxlanır. Lokal alət keş, giriş və çıxış tokenlərini Mimo ixracından ayırır. Model üzrə çıxış ehtiyatı qalır. |
-| 104 | Workflow Context Handoff | Q | Hissə sorğusu, Mimo işi və mövcud olduqda model icrası ayrılır. Nəticə avtomatik oxunur. Qeyri-müəyyən ödənişli sorğuların uzlaşdırılması qalır. |
+| 104 | Workflow Context Handoff | Q | Status 15, 30 və 60 saniyəlik fasilələrlə yenidən yoxlanır. İcra identifikatoru uyğun gəlməzsə iş dayanır. Ödənişin uzlaşdırılması qalır. |
 | 105 | Context Efficiency Acceptance | Q | Q29, 24/30 bərpa və xərc qeydlərinin tutuşdurulması sintetik sınaqdan keçdi. Canlı token, vaxt və xərc fərqi ölçülməyib. |

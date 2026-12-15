@@ -200,3 +200,212 @@ test("approved Auto task reloads from 24/30, resumes via scheduler and opens pri
   assert.equal((await send("chat.status",{requestId:another})).status,"cancelled");
   assert.equal(requests.length,10);
 });
+
+import {createHash} from "node:crypto";
+import {quizRetention,threadFence} from "../../functions/src/mimo/quiz-retention.js";
+
+async function retentionFixture(t){
+  const {auth}=await fixture();
+  const original=process.env;
+  process.env={...original,QUIZER_MIMO_NEXT:"true",QUIZER_MIMO_QUIZ_BATCH:"true",QUIZER_MIMO_TYPED_CHAT:"false"};
+  t.after(()=>{process.env=original;});
+  const uid=auth.uid,threadId=randomUUID(),requestId=randomUUID(),message="Generate 7 questions on arithmetic";
+  const id=createHash("sha256").update(uid+":"+requestId).digest("hex");
+  const doc=db.doc("mimoChatJobs/"+id);
+  let clock=Date.UTC(2026,11,16),deleted=false;
+  const calls=[],runs=new Map(),state={};
+  const memoryStore={
+    async getThread(owner,key){
+      if(owner!==uid||key!==threadId||deleted)throw Error("THREAD_NOT_FOUND");
+      return {thread:{id:key},messages:[]};
+    },
+    async saveTurn(row){assert.equal(row.threadId,threadId);return {saved:true,threadId};},
+    async deleteThread(owner,key){
+      assert.equal(owner,uid);
+      assert.equal(key,threadId);
+      if(state.sqlDown)throw Error("offline");
+      deleted=true;
+      return {deleted:true,threadId};
+    }
+  };
+  const fetchImpl=async(url,opts)=>{
+    calls.push(opts.method);
+    if(opts.method==="POST"&&String(url).endsWith("/cancel")){
+      return Response.json({id:String(url).split("/").at(-2),status:"cancelled",version:1});
+    }
+    if(opts.method==="POST"){
+      if(state.lost)throw Error("no response");
+      const input=JSON.parse(JSON.parse(opts.body).input);
+      const id=randomUUID();
+      runs.set(id,response({context:input.authorized_context}).reply);
+      return Response.json({id,status:"queued",version:1});
+    }
+    if(state.status)return new Response("offline",{status:state.status});
+    const id=String(url).split("/").pop();
+    return Response.json({id:state.wrongId?randomUUID():id,status:"completed",version:1,output:{exports:{reply:runs.get(id)}}});
+  };
+  const options={db,memoryStore,fetchImpl,projectKey:"server_only_emulator_1234567890",now:()=>clock};
+  const api=createAiHub(options);
+  const send=(action,data={requestId},as=auth)=>api({auth:as,data:{action,...data}});
+  const {digest}=await send("quiz.plan",{message,threadId});
+  const start=()=>send("quiz.start",{message,threadId,requestId,digest});
+  const retention=quizRetention({...options,store:()=>memoryStore,fail:code=>{throw Error(code);}});
+  const status=()=>send("chat.status");
+  const advance=ms=>clock+=ms;
+  const tree=async()=>{
+    const manifest=(await doc.collection("generation").get()).docs[0].ref;
+    const sizes=async()=>[(await manifest.get()).exists,(await manifest.collection("revisions").get()).size,
+      (await manifest.collection("receipts").get()).size];
+    return {manifest,sizes};
+  };
+  await start();
+  return {send,start,status,advance,doc,calls,uid,threadId,requestId,tree,state,sweep:()=>retention.sweep()};
+}
+
+test("retention: no early expiry, owner purge removes children, stale worker and replay fenced",async t=>{
+  const x=await retentionFixture(t);
+  await x.status();
+  const original=(await x.doc.get()).data();
+  await assert.rejects(x.send("quiz.delete"),/JOB_ACTIVE/);
+  const {auth}=await fixture();
+  await assert.rejects(x.send("quiz.delete",{requestId:x.requestId},auth),/JOB_NOT_FOUND/);
+  await x.status();
+  const done=await x.status();
+  assert.equal(done.status,"completed");
+  const {sizes}=await x.tree();
+  assert.deepEqual(await sizes(),[true,7,2]);
+  const patch={kind:"chat",jobId:x.requestId};
+  await x.send("job.update",{...patch,archived:true});
+  await x.send("job.update",{...patch,removed:true});
+  const review={requestId:x.requestId,version:done.progress.version,allowPartial:false};
+  assert.equal((await x.send("quiz.review",review)).count,7);
+  await x.sweep();
+  assert.deepEqual(await sizes(),[true,7,2]);
+  await x.send("quiz.delete");
+  await x.send("quiz.delete");
+  assert.deepEqual(await sizes(),[false,0,0]);
+  const tomb=(await x.doc.get()).data();
+  assert.ok(tomb.purged&&!tomb.message&&!tomb.generation&&!tomb.threadId&&!tomb.progress);
+  await assert.rejects(x.send("quiz.review",review),/PREVIEW_GONE/);
+  await assert.rejects(x.send("job.update",{...patch,removed:false}),/JOB_NOT_FOUND/);
+  await assert.rejects(x.start(),/PREVIEW_GONE/);
+  const late=quizCheckpoints({tasks:x.doc.collection("generation"),taskId:x.doc.id,parent:x.doc,
+    auth:{uid:x.uid,token:{email_verified:true}}});
+  await assert.rejects(late.create(original.generation.plan),/PREVIEW_GONE/);
+  assert.deepEqual(await sizes(),[false,0,0]);
+  assert.equal(x.calls.filter(c=>c==="POST").length,2);
+});
+
+test("retention: chat deletion refuses active work and retries a cross-store interruption",async t=>{
+  const x=await retentionFixture(t);
+  const remove=()=>x.send("chat.delete",{threadId:x.threadId});
+  await assert.rejects(remove(),/JOB_ACTIVE/);
+  await x.status();await x.status();await x.status();
+  const {sizes}=await x.tree();
+  // Simulate a pre-retention generation alongside another owner's unrelated job.
+  const old=(await x.doc.get()).data();
+  delete old.generationThread;
+  await x.doc.set(old);
+  const other=db.collection("mimoChatJobs").doc(randomUUID());
+  await other.set({threadId:x.threadId,uid:randomUUID(),generation:{plan:{total:7}},status:"running"});
+  x.state.sqlDown=true;
+  assert.equal((await remove()).cleanupPending,true);
+  const fence=threadFence(db,x.uid,x.threadId);
+  assert.equal((await fence.get()).data().pending,true);
+  assert.deepEqual(await sizes(),[true,7,2]);
+  x.state.sqlDown=false;
+  await x.sweep();
+  assert.deepEqual(await sizes(),[false,0,0]);
+  assert.deepEqual((await fence.get()).data(),{closed:true});
+  assert.equal((await other.get()).data().status,"running");
+  assert.equal((await remove()).deleted,true);
+});
+
+test("retention: failed status reads back off, keep six validated questions and expire at day 30",async t=>{
+  const x=await retentionFixture(t);
+  await x.status();await x.status();
+  x.state.status=503;
+  for(const ms of [15000,30000,60000]){
+    assert.equal((await x.status()).diagnosticCode,"STATUS_UNAVAILABLE");
+    const before=x.calls.length;
+    await x.status();
+    assert.equal(x.calls.length,before);
+    x.advance(ms);
+  }
+  const held=await x.status();
+  assert.equal(held.status,"attention");
+  assert.equal(held.progress.accepted,6);
+  const review={requestId:x.requestId,version:held.progress.version,allowPartial:false};
+  await assert.rejects(x.send("quiz.review",review),/JOB_NOT_READY/);
+  review.allowPartial=true;
+  assert.equal((await x.send("quiz.review",review)).count,6);
+  const {sizes}=await x.tree();
+  x.advance(30*86400000-105001);
+  await x.sweep();
+  assert.deepEqual(await sizes(),[true,6,2]);
+  x.advance(105001);
+  await assert.rejects(x.send("quiz.review",review),/PREVIEW_GONE/);
+  await x.sweep();
+  assert.deepEqual(await sizes(),[false,0,0]);
+  assert.equal(x.calls.filter(c=>c==="POST").length,2);
+});
+
+test("retention: a lost submission or mismatched run cannot trigger another POST",async t=>{
+  for(const scenario of ["lost","wrongId"]){
+    const x=await retentionFixture(t);
+    x.state[scenario]=true;
+    await x.status();
+    const held=await x.status();
+    assert.equal(held.status,"attention");
+    assert.equal(held.diagnosticCode,scenario==="lost"?"SUBMISSION_UNKNOWN":"RUN_MISMATCH");
+    assert.equal(x.calls.filter(c=>c==="POST").length,1);
+    await x.send("quiz.delete");
+  }
+});
+
+test("retention: transient GET recovers without extra submission and corrupt review is rejected",async t=>{
+  const x=await retentionFixture(t);
+  await x.status();
+  x.state.status=429;
+  assert.equal((await x.status()).diagnosticCode,"STATUS_UNAVAILABLE");
+  x.advance(15000);
+  x.state.status=0;
+  assert.equal((await x.status()).progress.accepted,6);
+  const done=await x.status();
+  assert.equal(done.status,"completed");
+  assert.equal(done.diagnosticCode,undefined);
+  assert.equal(x.calls.filter(c=>c==="POST").length,2);
+  const {manifest,sizes}=await x.tree();
+  const first=(await manifest.collection("revisions").limit(1).get()).docs[0];
+  await first.ref.update({"question.prompt":"altered"});
+  await assert.rejects(x.send("quiz.review",{requestId:x.requestId,version:done.progress.version,allowPartial:false}),/CHECKPOINT_CORRUPT/);
+  await manifest.delete();
+  assert.deepEqual(await sizes(),[false,7,2]);
+  await x.send("quiz.delete");
+  assert.deepEqual(await sizes(),[false,0,0]);
+});
+
+test("retention: repeated sweep drains multiple previews while preserving a saved draft",async t=>{
+  const x=await retentionFixture(t);
+  await x.status();await x.status();
+  const stopped=await x.send("chat.cancel");
+  assert.equal(stopped.status,"cancelled");
+  const partial=await x.send("quiz.review",{requestId:x.requestId,version:stopped.progress.version,allowPartial:true});
+  assert.equal(partial.count,6);
+  assert.equal(partial.partial,true);
+  assert.equal((await x.status()).status,"cancelled");
+  const sample=(await x.doc.get()).data();
+  const draft=db.collection("quizzes").doc(randomUUID());
+  await draft.set({ownerId:x.uid,title:"Private draft"});
+  const extra=[];
+  for(let i=0;i<4;i++){
+    const doc=db.collection("mimoChatJobs").doc(randomUUID());
+    extra.push(doc);
+    await doc.set({...sample,requestId:randomUUID()});
+  }
+  const result=await x.send("chat.delete",{threadId:x.threadId});
+  assert.equal(result.cleanupPending,true);
+  await x.sweep();
+  for(const doc of [...extra,x.doc])assert.equal((await doc.get()).data().purged,true);
+  assert.equal((await draft.get()).data().title,"Private draft");
+});

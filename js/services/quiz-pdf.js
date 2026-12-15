@@ -92,7 +92,10 @@ export async function openQuizPdf(quizId){
         clearMath(content);content.replaceChildren(frame);fallback.hidden=true;preview.hidden=false;
         state.textContent=`PDF downloaded · ${ids.length} saved questions.`;
       }catch(error){
-        if(current()){state.textContent="PDF download failed: "+(error?.message||"Compiler unavailable");}
+        if(current()){
+          const alternative=preview.hidden?"Use Print / Save as PDF.":"Select Preview to use Print / Save as PDF.";
+          state.textContent="PDF download failed: "+(error?.message||"Compiler unavailable")+" "+alternative;
+        }
       }finally{downloading=false;if(current()){print.disabled=false;preview.disabled=false;print.textContent="Download PDF";print.removeAttribute("aria-busy");}}
     };
     await preview.onclick();

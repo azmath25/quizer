@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from "node:crypto";
+import {quizRetention,threadFence,terminalQuiz,expiredQuiz} from "./quiz-retention.js";
 import {createMimoClient} from "./client.js";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 import {quizRunner,generationReceipt} from "./quiz-runner.js";
@@ -6,6 +7,7 @@ import {typedResult} from "./capabilities.js";
 
 const hash=v=>createHash("sha256").update(v).digest("hex");
 export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,account}){
+  const retention=quizRetention({db,store,now,fail});
   const generation=quizRunner({db,store,projectKey,fetchImpl,fail,now,account});
   const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
   const client=row=>createMimoClient({useTypedChat:row.transport==="typed-v2",...MIMO_CHAT_CONFIG,...(row.policy?{workflowId:row.policy.workflowId,version:row.policy.version,costLimitUsd:row.policy.costLimitUsd}:{}),projectKey,fetchImpl,timeoutMs:15000});
@@ -14,6 +16,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
     const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
     const row={...turn,threadId:turn.threadId||randomUUID(),digest,status:"starting",createdAt:now(),nextAt:now()+150000};
     if(turn.generation){
+      row.generationThread=threadFence(db,turn.uid,row.threadId).id;
       row.status="running";
       row.nextAt=now();
     }
@@ -24,9 +27,11 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
     const existing=await db.runTransaction(async tx=>{
       const snap=await tx.get(doc);
       if(snap.exists){
+        if(snap.data().purged||expiredQuiz(snap.data(),now()))fail("PREVIEW_GONE");
         if(snap.data().digest!==digest)fail("REQUEST_ID_CONFLICT");
         return snap.data();
       }
+      if(turn.generation&&(await tx.get(threadFence(db,turn.uid,row.threadId))).exists)fail("THREAD_NOT_FOUND");
       const previous=(await tx.get(guard)).data();
       if(previous?.syncUntil>now())fail("CHAT_BUSY");
       if(typeof previous?.requestId==="string"&&previous.requestId!==turn.requestId){
@@ -51,6 +56,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
   async function read(uid,requestId,stop=false,auth=null){
     const doc=ref(uid,requestId),row=(await doc.get()).data();
     if(!row||row.uid!==uid||row.requestId!==requestId)fail("JOB_NOT_FOUND");
+    if(row.purged||expiredQuiz(row,now()))fail("PREVIEW_GONE");
     if(row.generation)return generation.step(doc,row,auth,stop);
     if(row.status==="starting"&&row.nextAt<=now()){
       await db.runTransaction(async tx=>{
@@ -101,13 +107,18 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
     return {...receipt({...row,status}),...(status==="completed"?{reply,saved:true,result:typedResult({runId:row.runId,reply,message:row.message},row.capability)}:{})};
   }
   async function sweep(){
+    await retention.sweep().catch(()=>console.warn("quiz_cleanup_deferred"));
     const due=await db.collection("mimoChatJobs").where("nextAt",">",0).where("nextAt","<=",now()).limit(10).get();
     await Promise.all(due.docs.map(async doc=>{
       const row=doc.data();
       try{
         const role=(await db.doc("roles/"+row.uid).get()).data();
         if(role?.aiEnabled===false||!["teacher","admin"].includes(role?.role)||(role.accountStatus??"active")!=="active"){
-          await doc.ref.update({status:"blocked",message:null,nextAt:null});return;
+          await db.runTransaction(async tx=>{
+            const live=(await tx.get(doc.ref)).data();
+            if(["starting","running","waiting_for_review"].includes(live?.status))
+              tx.update(doc.ref,{status:"blocked",message:null,nextAt:null,...(live.generation?terminalQuiz(live,now()):{})});
+          });return;
         }
         await read(row.uid,row.requestId);
       }catch{ /* Rotate transient failures. Reserved quiz calls cannot be submitted twice. */ }
@@ -117,7 +128,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
           const reviewing=current.status==="waiting_for_review";
           const since=reviewing?current.reviewAt:current.resumedAt;
           const expired=now()-(since??current.createdAt)>(reviewing?7:1)*86400000;
-          tx.update(doc.ref,expired?{status:"attention",message:null,nextAt:null}:{nextAt:now()+(reviewing?300000:60000)});
+          tx.update(doc.ref,expired?{status:"attention",message:null,nextAt:null,...(current.generation?{...terminalQuiz(current,now()),diagnosticCode:"QUIZ_TIMEOUT"}:{})}:{nextAt:now()+(reviewing?300000:60000)});
         }
       });
     }));
@@ -126,5 +137,6 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
     const previous=(await ref(uid,requestId).get()).data();
     if(previous?.uid===uid&&previous.threadId===threadId&&previous.capability==="quiz.generate")return previous.quizSources;
   }
-  return {start,read,sweep,quizSourcesFor,review:(auth,id,version,partial)=>generation.review(ref(auth.uid,id),auth,version,partial)};
+  return {start,read,sweep,quizSourcesFor,deleteThread:retention.deleteThread,
+    deletePreview:(uid,id)=>retention.purge(ref(uid,id),uid),review:(auth,id,version,partial)=>generation.review(ref(auth.uid,id),auth,version,partial)};
 }

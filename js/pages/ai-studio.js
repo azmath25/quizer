@@ -6,7 +6,7 @@ import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact,recoverQuizArtifact} from "../../shared/quiz-artifact.js";
-import {startTeacherWork,previewBatch} from "../services/quiz-generation.js";
+import {startTeacherWork,previewBatch,quizIssue} from "../services/quiz-generation.js";
 import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
 import {initFirebase,getSession,watchSession} from "../firebase-client.js";
 import {loginURL} from "../core/navigation.js";
@@ -115,14 +115,14 @@ function isPinned(t){return chatManagement?t?.pinned===true:pins.has(t?.id);}
 async function manageThread(entry,action,patch={}){
   if(!chatManagement||threadMutations.has(entry.id))return;
   if((action==="chat.delete"||patch.archived===true)&&busyChat&&threadId===entry.id){status("Wait for this reply to finish before deleting the conversation.",true);return;}
-  if(action==="chat.delete"&&!confirm("Delete this conversation and its saved messages? This cannot be undone."))return;
+  if(action==="chat.delete"&&!confirm("Delete this conversation, its messages and generated quiz previews? Saved drafts and quizzes are kept. This cannot be undone."))return;
   threadMutations.add(entry.id);
   try{
     const result=await teacherChatHistory(action,{threadId:entry.id,...patch});
     if(result.thread?.id===threadId)currentThreadMeta=result.thread;
     if((action==="chat.delete"||patch.archived===true)&&threadId===entry.id)newThread();
     await loadThreads();
-    status(action==="chat.delete"?"Conversation deleted.":patch.archived===true?"Conversation archived.":patch.archived===false?"Conversation restored.":"Conversation updated.");
+    status(result.cleanupPending?"Deletion queued. Remaining data will be cleared in the background.":action==="chat.delete"?"Conversation deleted.":patch.archived===true?"Conversation archived.":patch.archived===false?"Conversation restored.":"Conversation updated.");
   }catch(e){status(mimoHistoryErrorMessage(e),true);}
   finally{threadMutations.delete(entry.id);}
 }
@@ -343,6 +343,10 @@ function status(text,error=false){
 }
 function safeError(err){
   const reason=String(err?.details?.reason||"");
+  if(reason==="PREVIEW_GONE")return "This quiz preview has expired or was deleted.";
+  if(reason==="CHECKPOINT_CORRUPT")return "Stored questions failed verification. Import stopped. Check the original job before retrying.";
+  if(reason==="TASK_CHANGED"||reason==="JOB_NOT_READY")return "This job changed. Refresh Jobs and check the latest result.";
+  if(reason==="JOB_ACTIVE")return "Cancel the active generation before deleting it.";
   if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open Jobs to check or stop it before sending again.";
   if(reason==="PUBLISHED_UNAVAILABLE")return "That question is unavailable in the published quiz. Check the number or ask for the draft.";
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
@@ -491,6 +495,8 @@ async function showHistory(quiet=false){
         (job.total? " · "+job.accepted+"/"+job.total+" questions":"")+
         (job.pageCount?" · "+(job.completed||0)+"/"+job.pageCount+" pages":"")+
         (job.requestId&&Number.isFinite(job.maxUsd)?" · limit $"+job.maxUsd:"")));
+      if(job.expiresAt)detail.append(node("small","Preview expires "+new Date(job.expiresAt).toLocaleDateString()));
+      if(job.diagnosticCode&&quizIssue(job.diagnosticCode))detail.append(node("small",quizIssue(job.diagnosticCode)));
       const state=node("span",job.requestId?String(job.status).replaceAll("_"," "):draftLabel(job),"job-status");
       b.append(icon(job.requestId?"chat":"doc"),detail,state);
       b.onclick=async()=>{
@@ -500,7 +506,7 @@ async function showHistory(quiet=false){
           const receipt=job.status==="completed"&&job.threadId?job:await teacherChatHistory("chat.status",{requestId:job.requestId});
           if(epoch!==documentEpoch)return;
           if(receipt.status==="completed")await openThread(receipt.threadId);
-          else status(name(job)+" · "+receipt.status+". Reference "+job.requestId);
+          else status((quizIssue(receipt.diagnosticCode)||name(job)+" · "+receipt.status)+". Reference "+job.requestId);
         }catch(e){if(epoch===documentEpoch)status(safeError(e),true);}
         finally{b.disabled=false;}
       };
@@ -511,7 +517,22 @@ async function showHistory(quiet=false){
         const actions=[];
         if(["running","waiting_for_review"].includes(job.status))actions.push({label:"Cancel",confirm:"Cancel this AI job? Already incurred model costs cannot be refunded.",run:async()=>{const receipt=await teacherChatHistory("chat.cancel",{requestId:job.requestId});status("Job · "+receipt.status);await showHistory(true);}});
         actions.push({label:job.archived?"Restore":"Archive",run:async()=>{await teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,archived:!job.archived});await showHistory(true);}});
-        if(!["starting","queued","running","waiting_for_review"].includes(job.status))actions.push({label:"Delete from list",danger:true,confirm:"Remove this job from your list? The conversation and processing record will be retained.",run:async()=>{await teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,removed:true});await showHistory(true);}});
+        if(job.total&&job.expiresAt){
+          if(["attention","cancelled"].includes(job.status)&&job.accepted>0){
+            actions.push({label:"Review saved questions",icon:"doc",run:async()=>{
+              const uid=getSession().user.uid;
+              await previewBatch({requestId:job.requestId,interrupted:true,progress:job},job.threadId,uid,
+                ()=>epoch===documentEpoch&&uid===getSession().user?.uid);
+            }});
+          }
+          actions.push({label:"Delete preview",icon:"trash",danger:true,
+            confirm:"Permanently delete the generated questions and processing checkpoints? Saved drafts, quizzes and chat messages are kept.",
+            run:async()=>{
+              await teacherChatHistory("quiz.delete",{requestId:job.requestId});
+              for(const m of messages)if(m.requestId===job.requestId&&m.progress){delete m.progress;m.previewGone=true;}
+              await showHistory(true);
+            }});
+        }else if(!["starting","queued","running","waiting_for_review"].includes(job.status))actions.push({label:"Delete from list",danger:true,confirm:"Remove this job from your list? The conversation and processing record will be retained.",run:async()=>{await teacherChatHistory("job.update",{kind:"chat",jobId:job.requestId,removed:true});await showHistory(true);}});
         row.append(rowActionMenu({key:"chat-job:"+job.requestId,label:"Job actions",actions,onError:e=>status(safeError(e),true)}));
       }
       results.append(row);
@@ -697,7 +718,9 @@ function drawMessages({preserveScroll=false}={}){
       }catch{status("Copy unavailable — select the message text to copy.",true);}
     };
     actions.append(copy);
+    if(m.previewGone)meta.append(node("small","Preview expired or deleted"));
     if(m.progress&&role==="assistant"){
+      if(m.expiresAt)meta.append(node("small","Preview expires "+new Date(m.expiresAt).toLocaleDateString()));
       const button=node("button",m.progress.quotaMet?"Preview quiz":"Review partial quiz","mini-btn");
       button.type="button";
       button.onclick=async()=>{
@@ -710,7 +733,7 @@ function drawMessages({preserveScroll=false}={}){
       };
       actions.append(button);
     }
-    if(!m.progress&&threadId&&m.requestId&&m.content&&available.has("quiz.generate")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(m)){
+    if(!m.previewGone&&!m.progress&&threadId&&m.requestId&&m.content&&available.has("quiz.generate")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(m)){
       const select=node("button","","mini-btn");select.type="button";
       select.dataset.quizSource=sourceKey(m);
       select.dataset.label=role==="assistant"&&m.capability==="quiz.generate"&&quizArtifact(m.content)?"Revise quiz":"Use in quiz";
@@ -718,7 +741,7 @@ function drawMessages({preserveScroll=false}={}){
     }
     if(m.revisionOf)meta.append(node("small","Alternative"));
     const source=role==="user"?m:messages.find(x=>x.role==="user"&&x.requestId===m.requestId);
-    if(!m.progress&&!messages.some(row=>row.requestId===m.requestId&&row.progress)&&source?.requestId&&threadId&&available.has(source.capability||"chat.general")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(source)){
+    if(!m.progress&&!messages.some(row=>row.requestId===m.requestId&&(row.progress||row.previewGone))&&source?.requestId&&threadId&&available.has(source.capability||"chat.general")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(source)){
       const button=node("button",role==="user"?"Edit":"Regenerate","mini-btn");
       button.type="button";
       button.onclick=()=>{
@@ -976,7 +999,8 @@ async function sendText(message,context="",chosenMode=studioMode){
             selectedImage=null;revisionOf=null;$("pending").replaceChildren();
           }
         }
-        status(answer.status==="cancelled"?"Generation stopped.":answer.status==="waiting_for_review"?
+        const recovery=answer.progress?.accepted?" Open Jobs → Review saved questions.":"";
+        status(quizIssue(answer.diagnosticCode)?quizIssue(answer.diagnosticCode)+recovery:answer.status==="cancelled"?"Generation stopped."+recovery:answer.status==="waiting_for_review"?
           "Waiting for Mimo review. The same job will resume after approval. Check Jobs for the answer.":
           "Check Jobs for this request before sending again.",true);return false;
       }
@@ -995,7 +1019,7 @@ async function sendText(message,context="",chosenMode=studioMode){
       status("Your answer is saved in the conversation where you sent it.");
       return true;
     }
-    messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision,progress:answer.progress});
+    messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision,progress:answer.progress,expiresAt:answer.expiresAt});
     quizSelection.clear();revisionOf=null;$("pending").replaceChildren();
     if(studioMode==="chat"&&autoAvailable){studioMode="auto";studioHead();}
     threadId=answer.threadId||threadId;
