@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {historyPage} from "./job-history.js";
 import {directImagePolicy,directImageBinding} from "./direct-image.js";
 import {draftPlan,linkDoc,saveLink,draftLinkSnapshot} from "./draft-agent.js";
@@ -10,7 +11,7 @@ import {chatJobs} from "./chat-jobs.js";
  * reached from this server, after checking Firebase role and identity.
  */
 import {createTeacherChat} from "./teacher-chat.js";
-import {createExtractionService} from "./extraction.js";
+import {createExtractionService,createExtractionTransport} from "./extraction.js";
 import {AiMemoryError,memoryDbErrorCode,sharedAiMemoryStore} from "./memory-store.js";
 
 export class AiHubError extends Error {
@@ -18,7 +19,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "draft.partial","draft.link","draft.plan","chat.route","chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","document.create_text","document.list","document.get",
+  "draft.partial","draft.link","draft.plan","chat.route","chat.jobs","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -106,8 +107,8 @@ export function createAiHub({
       object(data,["action","before"]);
       const {docs,before}=await historyPage(db,"mimoChatJobs",uid,data.before,30,fail);
       return {...(before?{before}:{}),jobs:docs.map(snapshot=>{
-        const {requestId,threadId,status,createdAt,capability,policy}=snapshot.data();
-        return {requestId,threadId,status,createdAt,capability,...(policy?{maxUsd:policy.costLimitUsd}:{})};
+        const {requestId,threadId,status,createdAt,capability,policy,archived,removed}=snapshot.data();
+        return {requestId,threadId,status,createdAt,capability,archived:archived===true,removed:removed===true,...(policy?{maxUsd:policy.costLimitUsd}:{})};
       })};
     }
     if(["chat.status","chat.cancel"].includes(data.action)){
@@ -158,19 +159,41 @@ export function createAiHub({
       if(dispatch)await linkDoc(db,uid,data.threadId).delete();
       return result;
     }
+    if(data.action==="job.cancel"){
+      object(data,["action","jobId","kind"]);
+      if(!["single","batch"].includes(data.kind)||typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId))fail("INVALID_FIELDS");
+      const batch=data.kind==="batch",ref=db.doc((batch?"mimoBatchJobs/":"mimoExtractionJobs/")+data.jobId);
+      const row=(await ref.get()).data();
+      if(!row||row.uid!==uid||row.removed)fail("JOB_NOT_FOUND");
+      if(row.state==="cancelled")return {state:"cancelled"};
+      if(row.draftStatus||row.importJobId||row.quizId||!["running","submitted","attention","budget_exhausted","processing"].includes(row.state))fail("JOB_NOT_READY");
+      const remoteId=batch?row.mimoDocumentId:row.runId;
+      if(!remoteId||(batch&&row.orchestrator!=="mimo"))fail("JOB_NOT_READY");
+      const transport=createExtractionTransport(projectKey,fetchImpl);
+      const result=await (batch?transport.cancelDocument(remoteId):transport.cancelRun(remoteId));
+      if(result?.id!==remoteId||result.status!=="cancelled")fail("MIMO_INVALID_RESPONSE");
+      await db.runTransaction(async tx=>{
+        const live=(await tx.get(ref)).data();
+        if(!live||live.uid!==uid||(batch?live.mimoDocumentId:live.runId)!==remoteId)fail("JOB_NOT_READY");
+        if(live.draftStatus||live.importJobId||live.quizId||["completed","ready_review"].includes(live.state))fail("JOB_NOT_READY");
+        tx.update(ref,{state:"cancelled",error:null,updatedAt:new Date().toISOString(),...(batch?{needsAttentionPolling:false,pages:(live.pages||[]).map(p=>p.state==="completed"?p:{...p,state:"cancelled",retryBlocked:true})}:{})});
+      });
+      return {state:"cancelled"};
+    }
     if (data.action === "job.update") {
       object(data,["action","jobId","kind","title","archived","removed"]);
-      if(!["single","batch"].includes(data.kind)||typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId))fail("INVALID_FIELDS");
+      if(!["single","batch","chat"].includes(data.kind)||typeof data.jobId!=="string"||(data.kind==="chat"?!/^[-a-zA-Z0-9_]{16,100}$/.test(data.jobId):!/^[a-f0-9]{64}$/.test(data.jobId)))fail("INVALID_FIELDS");
       const patch={};
-      if(Object.hasOwn(data,"title"))patch.displayName=string(data.title,160);
+      if(Object.hasOwn(data,"title")){if(data.kind==="chat")fail("INVALID_FIELDS");patch.displayName=string(data.title,160);}
       for(const key of ["archived","removed"])if(Object.hasOwn(data,key)){if(typeof data[key]!=="boolean")fail("INVALID_FIELDS");patch[key]=data[key];}
       if(!Object.keys(patch).length)fail("INVALID_FIELDS");
-      const ref=db.doc((data.kind==="batch"?"mimoBatchJobs/":"mimoExtractionJobs/")+data.jobId);
+      const ref=db.doc(data.kind==="chat"?"mimoChatJobs/"+createHash("sha256").update(uid+":"+data.jobId).digest("hex"):(data.kind==="batch"?"mimoBatchJobs/":"mimoExtractionJobs/")+data.jobId);
       return db.runTransaction(async tx=>{
         const row=await tx.get(ref);
         if(!row.exists||row.data()?.uid!==uid)fail("JOB_NOT_FOUND");
+        if(data.kind==="chat"&&row.data().requestId!==data.jobId)fail("JOB_NOT_FOUND");
         if(patch.removed===true&&(Number.isFinite(row.data().draftNextAt)||
-          ["queued","running","submitted","accepted","pending","processing"].includes(row.data().state)))fail("JOB_ACTIVE");
+          ["starting","queued","running","submitted","accepted","pending","processing","waiting_for_review"].includes(data.kind==="chat"?row.data().status:row.data().state)))fail("JOB_ACTIVE");
         tx.update(ref,patch);
         return {updated:true};
       });
