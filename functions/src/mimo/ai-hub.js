@@ -20,7 +20,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get",
+  "draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -99,6 +99,16 @@ export function createAiHub({
     if(data.action==="draft.plan"){
       object(data,["action","quizId","numbers","message","requestId","version","part"]);
       return draftPlan({auth,data,dispatch,send:sendMimo,fail});
+    }
+    if(data.action==="document.source"){
+      object(data,["action","jobId","kind"]);
+      if(typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId)||!["single","batch"].includes(data.kind))fail("INVALID_FIELDS");
+      const row=(await db.doc((data.kind==="batch"?"mimoBatchJobs/":"mimoExtractionJobs/")+data.jobId).get()).data();
+      if(!row||row.uid!==uid||row.removed)fail("JOB_NOT_FOUND");
+      const id=data.kind==="batch"?row.artifactId:row.source?.source_artifact_id;
+      if(!id)fail("JOB_NOT_READY");
+      const bytes=await createExtractionTransport(projectKey,fetchImpl||globalThis.fetch).original(id,row.contentType,row.digest);
+      return {fileName:row.fileName,contentType:row.contentType,base64:bytes.toString("base64")};
     }
     if(data.action==="draft.read"){
       object(data,["action","quizId","threadId","number","message","requestId"]);
