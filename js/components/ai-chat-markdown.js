@@ -1,3 +1,5 @@
+import {parseLatex} from "../../shared/latex-parser.js";
+import {latexDiagnostics} from "../../shared/latex-quality.js";
 /**
  * Deliberately small Markdown + MathJax renderer for untrusted AI replies.
  * It never parses model text as HTML. Math is added as plain-text TeX nodes
@@ -92,10 +94,84 @@ function makeTable(lines,i,info){
 
 const isSpecial = (line) => /^(\s*$|#{1,3} |[-*] |[0-9]+\. |> |\x60{3}|\\\[|\$\$)/.test(line);
 
-export function renderChatMarkdown(target, source) {
+// The quiz format is a document DSL, not a MathJax math environment.
+// Use the same parser as quiz import, but never save or execute a preview.
+const QUIZ_START=/^\\(?:quiztitle\s*\{|begin\s*\{(?:problem|exercise|question|questions)\})/;
+function quizPreview(source){
+  const raw=source.trim();
+  if(!QUIZ_START.test(raw))return null;
+  const card=document.createElement("section");card.className="qa-quiz-preview";
+  const element=(tag,cls,text)=>{
+    const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;
+  };
+  const sourceDetails=element("details","qa-quiz-source");
+  const code=element("pre","",raw);
+  sourceDetails.append(element("summary","","Quiz LaTeX source"),code);
+  try{
+    if(latexDiagnostics(raw).length)throw Error("Unbalanced LaTeX delimiters or environments.");
+    const {quiz,warnings}=parseLatex(raw,{filename:"Quiz"});
+    if(quiz.questions.length>100)throw Error("Quiz preview supports at most 100 questions.");
+    const title=element("h3","qa-quiz-title");inline(title,quiz.title);
+    card.append(title,element("p","qa-quiz-meta",quiz.questions.length+" questions"));
+    const render=(target,value)=>{
+      renderChatMarkdown(target,value,{quizPreviewEnabled:false});
+      target.classList.remove("qa-rich-message");
+    };
+    for(const [i,q] of quiz.questions.entries()){
+      const item=element("article","qa-quiz-question");
+      item.append(element("h4","qa-quiz-number","Question "+(i+1)));
+      const statement=element("div","qa-quiz-statement");render(statement,q.prompt);item.append(statement);
+      if(q.type==="choice"){
+        const options=element("ol","qa-quiz-choices");options.type="A";
+        for(const o of q.options){
+          const li=element("li","");render(li,o.text);options.append(li);
+        }
+        item.append(options);
+      }
+      const answer=q.type==="choice"?String.fromCharCode(65+q.options.findIndex(o=>o.id===q.answer))+" · "+q.options.find(o=>o.id===q.answer)?.text:(q.answers||[]).join(" | ");
+      if(answer||q.explanation){
+        const details=element("details","qa-quiz-solution");
+        details.append(element("summary","","Answer & solution"));
+        if(answer){
+          const response=element("div","qa-quiz-answer");
+          response.append(element("strong","","Answer: "));
+          // Open answers may be raw TeX without explicit math delimiters.
+          inline(response,q.type==="open"&&/\\[a-zA-Z]+|[_^]/.test(answer)&&!/(?:\$|\\\(|\\\[)/.test(answer)?"\\("+answer+"\\)":answer);
+          details.append(response);
+        }
+        if(q.explanation){const solution=element("div","qa-quiz-explanation");render(solution,q.explanation);details.append(solution);}
+        item.append(details);
+      }
+      card.append(item);
+    }
+    if(warnings.length){const warning=element("p","qa-quiz-warning",warnings.join(" "));card.append(warning);}
+  }catch(error){
+    card.replaceChildren(element("p","qa-quiz-warning","Quiz preview unavailable: "+error.message));
+    sourceDetails.open=true;
+  }
+  card.append(sourceDetails);return card;
+}
+const STANDALONE_ENV=/^\s*\\begin\{(equation\*?|align\*?|alignat\*?|gather\*?|aligned|alignedat|gathered|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|cases)\}/;
+function standaloneMath(raw,env){
+  let normalized=raw.trim();
+  if(/^equation/.test(env))normalized=normalized.slice(normalized.indexOf("}")+1,normalized.lastIndexOf("\\end{"));
+  else {
+    const mapped=({align:"aligned","align*":"aligned",alignat:"alignedat","alignat*":"alignedat",gather:"gathered","gather*":"gathered"})[env];
+    if(mapped)normalized=normalized.replace("\\begin{"+env+"}","\\begin{"+mapped+"}").replace("\\end{"+env+"}","\\end{"+mapped+"}");
+  }
+  const math=document.createElement("div");math.className="qa-display-math qa-math";
+  math.textContent=("\\["+normalized+"\\]").replace(UNSAFE_TEX,"\\text");math.qaOriginalTex=raw;return math;
+}
+
+export function renderChatMarkdown(target, source, {quizPreviewEnabled=true}={}) {
   // Model text is untrusted; bound DOM work and keep it entirely text-based.
-  const lines = String(source || "").slice(0, 16000).replace(/\r\n?/g, "\n").split("\n");
+  const raw=String(source || "").slice(0,16000).replace(/\r\n?/g,"\n");
+  const lines=raw.split("\n");
   target.className = [target.className || "", "qa-rich-message"].filter(Boolean).join(" ");
+  if(quizPreviewEnabled){
+    const quiz=quizPreview(raw);
+    if(quiz){target.replaceChildren(quiz);return;}
+  }
   const output = document.createDocumentFragment();
   let i = 0;
   while (i < lines.length) {
@@ -111,17 +187,28 @@ export function renderChatMarkdown(target, source) {
       const contents = [];
       while (i < lines.length && !lines[i].startsWith("\x60\x60\x60")) contents.push(lines[i++]);
       if (i < lines.length) i++;
+      const quiz=quizPreviewEnabled?quizPreview(contents.join("\n")):null;
+      if(quiz){output.append(quiz);continue;}
       code.textContent = contents.join("\n");
       pre.append(code); output.append(pre); continue;
     }
-    if (line.startsWith("$") || line.startsWith("\\[")) {
-      const opener = line.startsWith("$$") ? "$$" : "\\[";
+    const env=STANDALONE_ENV.exec(line);
+    if(env){
+      const chunks=[line],end="\\end{"+env[1]+"}";i++;
+      while(!chunks.join("\n").includes(end)&&i<lines.length)chunks.push(lines[i++]);
+      const joined=chunks.join("\n");
+      if(joined.includes(end)&&!latexDiagnostics(joined).length)output.append(standaloneMath(joined,env[1]));
+      else {const pre=document.createElement("pre");pre.className="qa-tex-uncompiled";pre.textContent="Uncompiled LaTeX:\n"+joined;output.append(pre);}
+      continue;
+    }
+    if (line.trimStart().startsWith("$") || line.trimStart().startsWith("\\[")) {
+      const opener = line.trimStart().startsWith("$") ? "$" : "\\[";
       const closer = opener === "$$" ? "$$" : "\\]";
-      const chunks = [line];
+      const chunks = [line.trimStart()];
       i++;
       let joined = chunks.join("\n");
       while (!joined.slice(opener.length).includes(closer) &&
-          i < lines.length && lines[i].trim()) {
+          i < lines.length) {
         chunks.push(lines[i++]);
         joined = chunks.join("\n");
       }
@@ -164,7 +251,7 @@ export function renderChatMarkdown(target, source) {
     }
     const paragraph = document.createElement("p");
     const text = [lines[i++]];
-    while (i < lines.length && !isSpecial(lines[i]) && !tableStart(lines,i) && !/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])) text.push(lines[i++]);
+    while (i < lines.length && !isSpecial(lines[i]) && !STANDALONE_ENV.test(lines[i]) && !tableStart(lines,i) && !/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])) text.push(lines[i++]);
     inline(paragraph, text.join("\n")); output.append(paragraph);
   }
   target.replaceChildren(output);
@@ -192,6 +279,7 @@ export async function typesetChatMarkdown(root, typeset) {
   }
   for(const [owner,items] of groups){
     const invalid=items.some(x=>x.invalid);
+    if(!invalid&&owner.querySelector(".qa-quiz-source"))continue;
     const details=document.createElement("details");details.className="qa-tex-source qa-message-source";details.open=invalid;
     const label=document.createElement("summary");label.textContent=invalid?"LaTeX rendering issue — source":"LaTeX source";
     const source=document.createElement("pre"),code=document.createElement("code");
