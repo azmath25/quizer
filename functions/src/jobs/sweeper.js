@@ -70,5 +70,5 @@ export async function sweep(db, {runJobImpl=runJob}={}) {
     ),
   ];
   for (let i = 0; i < ids.length; i += 3)
-    await Promise.all(ids.slice(i, i + 3).map((id) => runJobImpl(db, id)));
+    await Promise.allSettled(ids.slice(i, i + 3).map((id) => runJobImpl(db, id)));
 }
