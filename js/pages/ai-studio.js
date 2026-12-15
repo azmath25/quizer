@@ -51,6 +51,7 @@ const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",pro
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
 let linkedDraft=null,autoAvailable=false,directImage=false;
+let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedBusy=false,relatedError=false;
 const MODES={
   auto:{name:"Auto",icon:"chat",desc:"Let AI choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
   diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
@@ -220,11 +221,77 @@ function studioHead(){
     document.createTextNode(" "+mode.name));
   $("ai-prompt").placeholder=mode.placeholder;
 }
+function renderRelated(){
+  const target=$("ai-related-content");if(!target)return;
+  target.replaceChildren();
+  const group=(label,items,emptyText)=>{
+    const section=node("section","","ai-related-group");section.append(node("h3",label));
+    if(items.length)section.append(...items);else section.append(node("p",emptyText,"ai-related-empty"));
+    target.append(section);
+  };
+  const item=(tag,title,meta,symbol)=>{
+    const b=node(tag,"","ai-related-item");if(tag==="button")b.type="button";
+    const body=node("span");body.append(node("strong",title),node("small",meta,"ai-related-meta"));b.append(icon(symbol,true),body);return b;
+  };
+  const quizzes=[];
+  if(linkedDraft?.id){
+    const link=item("a",linkedDraft.title||"Private quiz draft","Linked private draft","quiz");
+    link.href="upload.html?id="+encodeURIComponent(linkedDraft.id);quizzes.push(link);
+  }
+  group("Quizzes",quizzes,"No quiz linked.");
+  const jobItems=relatedJobs.map(j=>{
+    const b=item("button",(MODES[modeFor(j.capability)]||MODES.chat).name,String(j.status||"starting").replaceAll("_"," ")+(j.archived?" · archived":""),"clock");
+    b.onclick=async()=>{
+      b.disabled=true;
+      try{const receipt=await teacherChatHistory("chat.status",{requestId:j.requestId});
+        if(!relatedJobs.some(x=>x.requestId===j.requestId))return;
+        recordRelatedJob({...j,...receipt});
+        if(receipt.status==="completed")await openThread(receipt.threadId);
+        else status("Job · "+receipt.status+" · "+j.requestId);
+      }catch(e){status(safeError(e),true);}finally{b.disabled=false;}
+    };return b;
+  });
+  group("Tasks & AI jobs",jobItems,relatedBusy?"Loading…":"No linked AI jobs.");
+  const docs=new Map(relatedDocs.map(j=>[j.jobId,j]));
+  for(const m of messages)if(m.imageJobId&&!docs.has(m.imageJobId))docs.set(m.imageJobId,{jobId:m.imageJobId,title:"Attached page or image",state:"saved",kind:"single"});
+  group("Documents",[...docs.values()].map(j=>{
+    const b=item("button",j.title||j.displayName||j.fileName||"Attached source",String(j.state||"submitted").replaceAll("_"," "),"doc");
+    b.onclick=()=>void selectJob(j.jobId,j).catch(e=>status(safeError(e),true));return b;
+  }),"No attached documents.");
+  if(relatedError)target.append(node("p","Linked work could not refresh. Existing links are retained.","ai-related-empty"));
+  $("ai-related-refresh").disabled=relatedBusy||!(threadId||relatedPendingThread);
+}
+function recordRelatedJob(job){
+  if(!job?.requestId)return;
+  relatedPendingThread=job.threadId||relatedPendingThread;
+  relatedJobs=[{...relatedJobs.find(j=>j.requestId===job.requestId),...job},...relatedJobs.filter(j=>j.requestId!==job.requestId)];
+  renderRelated();
+}
+async function refreshRelated(){
+  const id=threadId||relatedPendingThread;if(!id||!relatedOpen||!canUseMimoTeacherChat(getSession()))return;
+  const version=++relatedVersion,view=chatViewEpoch;
+  relatedBusy=true;relatedError=false;renderRelated();
+  try{
+    const data=await teacherChatHistory("chat.related",{threadId:id});
+    if(version!==relatedVersion||view!==chatViewEpoch)return;
+    relatedJobs=Array.isArray(data.jobs)?data.jobs:[];
+    relatedDocs=[...new Map([...relatedDocs,...(data.documents||[])].map(j=>[j.jobId,j])).values()];
+  }catch{if(version===relatedVersion)relatedError=true;}
+  finally{if(version===relatedVersion){relatedBusy=false;renderRelated();}}
+}
+function setRelatedOpen(value){
+  relatedOpen=value;if(value)app.classList.remove("show-sidebar");applyStudioLayout();
+  if(value)void refreshRelated();
+}
 function applyStudioLayout(){
   // One document workspace; the old duplicate inspector stays inert.
   inspectorVisible=false;
   app.classList.remove("show-inspector");
   $("shell").style.gridTemplateColumns="";
+  const chat=!app.classList.contains("documents-mode");
+  const shown=chat&&relatedOpen;
+  $("ai-related-panel").hidden=!shown;app.classList.toggle("show-related",shown);
+  $("ai-related-toggle").hidden=!chat;$("ai-related-toggle").setAttribute("aria-expanded",String(shown));
   if(innerWidth>760)app.classList.remove("show-sidebar");
 }
 
@@ -711,7 +778,7 @@ function drawMessages({preserveScroll=false}={}){
   }
   if(!$("ai-find-bar").hidden)findMessage();
   if(!foundMessage)scroller.scrollTop=preserveScroll?Math.max(0,beforeTop+scroller.scrollHeight-beforeHeight):scroller.scrollHeight;
-  studioHead();
+  studioHead();renderRelated();
 }
 async function loadThreads({append=false}={}){
   const epoch=++threadListEpoch;
@@ -756,6 +823,7 @@ async function loadThreads({append=false}={}){
 let threadNavigation=0;
 function detachChat(){
   linkedDraft=null;$("draft-link")?.remove();
+  relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedBusy=false;relatedError=false;
   quizSelection.clear();updateQuizSelection();
   closeFind();
   chatViewEpoch++;
@@ -775,7 +843,7 @@ async function openThread(id){
   if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"},data.linked.issues);
   studioMode=data.linked?"auto":modeFor(messages.at(-1)?.capability);
   history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
-  activeTab("chat");drawThreads();drawMessages();
+  activeTab("chat");drawThreads();drawMessages();void refreshRelated();
 }
 async function loadOlder(){
   if(!threadId||!hasOlder||!messages[0]?.id)return;
@@ -831,7 +899,7 @@ async function sendText(message,context="",chosenMode=studioMode){
     if(available.has(capability)){
       answer=await startCapability({message,context,threadId,requestId,capability,revisionOf:revision,image:sentImage,quizSources});
       if(sentView!==chatViewEpoch)return false;
-      pendingRequest=requestId;
+      pendingRequest=requestId;recordRelatedJob({...answer,requestId,capability});
       if(sentView===chatViewEpoch)drawMessages();
       const until=Date.now()+180000;
       let waitMs=1800;
@@ -842,6 +910,7 @@ async function sendText(message,context="",chosenMode=studioMode){
         if(sentView!==chatViewEpoch)return false;
         answer=await teacherChatHistory("chat.status",{requestId});
         if(sentView!==chatViewEpoch)return false;
+        recordRelatedJob({...answer,requestId,capability});
       }
       if(answer.status!=="completed"){
         if(sentView===chatViewEpoch){
@@ -873,7 +942,7 @@ async function sendText(message,context="",chosenMode=studioMode){
     messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision});
     quizSelection.clear();revisionOf=null;$("pending").replaceChildren();
     threadId=answer.threadId||threadId;
-    pendingReply=false;
+    pendingReply=false;void refreshRelated();
     drawMessages();
     if(answer.saved&&threadId){
       if(!app.classList.contains("documents-mode"))history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
@@ -909,7 +978,7 @@ function showLinkedDraft(target,issues=[]){
   unlink.onclick=async()=>{
     try{
       if(threadId)await teacherChatHistory("draft.link",{threadId,quizId:null});
-      if(bar.isConnected){linkedDraft=null;bar.remove();}
+      if(bar.isConnected){linkedDraft=null;bar.remove();renderRelated();}
     }catch(e){status(safeError(e),true);}
   };
   if(target.undo){
@@ -936,7 +1005,7 @@ function showLinkedDraft(target,issues=[]){
     };
     bar.append(button);
   }
-  $("quiz-sources").before(bar);
+  $("quiz-sources").before(bar);renderRelated();
 }
 async function persistDraft(result,issues=[]){
   const view=chatViewEpoch;
@@ -1056,6 +1125,7 @@ async function sendAttachment(file,prompt,mode){
       if(attachmentEpoch!==getSession().epoch)return;
       originalSources.set(result.jobId,file);
       if(!sameChat())return;
+      relatedDocs=[{...result,title:file.name,kind:"single"},...relatedDocs.filter(j=>j.jobId!==result.jobId)];renderRelated();
       if(sameChat()){$("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();}
       status("Reading your attachment…");
       if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
@@ -1064,6 +1134,7 @@ async function sendAttachment(file,prompt,mode){
       while(sameChat()&&Date.now()<deadline){
         const receipt=await readMimoExtraction(result.jobId);
         if(!sameChat())break;
+        relatedDocs=relatedDocs.map(j=>j.jobId===result.jobId?{...j,state:receipt.state}:j);renderRelated();
         if(receipt.state==="completed"&&receipt.page){
           selectedImage={jobId:result.jobId,assetId:imageAssetId};pendingImageQuestion="";busyChat=false;
           status("");await sendText(attachmentPrompt,"",mode);return;
@@ -2101,9 +2172,9 @@ function wireOriginalChrome(){
   app.addEventListener("click",event=>{
     const target=event.target.closest("[data-act]");if(!target)return;
     const act=target.dataset.act;
-    if(act==="sidebar"){app.classList.add("show-sidebar");}
+    if(act==="sidebar"){if(innerWidth<=1100)setRelatedOpen(false);app.classList.add("show-sidebar");}
     else if(act==="close-drawers"){app.classList.remove("show-sidebar","show-inspector");
-      if(innerWidth<=1180){inspectorVisible=false;applyStudioLayout();}}
+      if(innerWidth<=1180){inspectorVisible=false;setRelatedOpen(false);}}
     else if(act==="open-jobs"){openDocuments();}
     else if(act==="inspector"){
       if(app.classList.contains("documents-mode")){openDocuments();return;}
@@ -2127,6 +2198,11 @@ async function boot(){
     mountShell({showAssistant:false,showBackdrop:false});
     app.hidden=false;gate.hidden=true;
     wireOriginalChrome();
+    listen("ai-related-toggle","click",()=>setRelatedOpen(!relatedOpen));
+    listen("ai-related-close","click",()=>setRelatedOpen(false));
+    listen("ai-related-refresh","click",()=>void refreshRelated());
+    document.addEventListener("keydown",event=>{if(event.key==="Escape"&&relatedOpen&&innerWidth<=1100)setRelatedOpen(false);});
+    renderRelated();
     sourcePreview=mountLocalSourcePreview({
       input:$("ai-job-file"),container:$("ai-local-source-preview"),
       onSourceChange:()=>{$("ai-upload-consent").checked=false;},
