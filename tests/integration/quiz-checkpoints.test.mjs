@@ -120,3 +120,83 @@ test("timeout holds the original charge until its exact receipt is recovered",as
   assert.equal(result.calls,1);
   assert.equal(await store.pending(),null);
 });
+
+import {createAiHub} from "../../functions/src/mimo/ai-hub.js";
+import {chatJobs} from "../../functions/src/mimo/chat-jobs.js";
+import {parseLatex} from "../../shared/latex-parser.js";
+
+test("approved Auto task reloads from 24/30, resumes via scheduler and opens private review",async t=>{
+  const {auth}=await fixture();
+  for(const key of ["QUIZER_MIMO_NEXT","QUIZER_MIMO_QUIZ_BATCH","QUIZER_MIMO_TYPED_CHAT"]){
+    const old=process.env[key];
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+    process.env[key]=String(!key.endsWith("TYPED_CHAT"));
+  }
+  let clock=Date.UTC(2026,11,15,12),turn;
+  const runs=new Map(),batches=[],requests=[];
+  const memoryStore={
+    async saveTurn(row){turn=row;return {threadId:row.threadId,saved:true};},
+    async getThread(uid,threadId){
+      assert.equal(uid,auth.uid);
+      assert.equal(threadId,turn.threadId);
+      return {thread:{id:threadId},messages:[{role:"assistant",requestId:turn.requestId,capability:turn.capability,content:turn.reply}]};
+    },
+  };
+  const fetchImpl=async(url,opts)=>{
+    requests.push(String(url));
+    const json=data=>new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});
+    if(opts.method==="POST"){
+      const body=JSON.parse(opts.body),input=JSON.parse(body.input);
+      const context=input.authorized_context,id=randomUUID();
+      batches.push(JSON.parse(context).slots);
+      runs.set(id,response({context}).reply);
+      return json({id,status:"queued",version:body.version});
+    }
+    const id=String(url).split("/").pop();
+    return json({id,status:"completed",version:1,output:{exports:{reply:runs.get(id)}}});
+  };
+  const opts={db,memoryStore,fetchImpl,projectKey:"server_only_emulator_1234567890",now:()=>clock};
+  const send=(action,data)=>createAiHub(opts)({auth,data:{action,...data}});
+  const message="Generate 30 questions on arithmetic",requestId=randomUUID();
+  const {digest,minimum,maxCalls}=await send("quiz.plan",{message});
+  assert.equal(minimum,5);
+  assert.equal(maxCalls,7);
+  await assert.rejects(send("quiz.start",{message,digest:"wrong",requestId}),/PLAN_CHANGED/);
+  const start=()=>send("quiz.start",{message,digest,requestId});
+  const first=await start();
+  assert.equal((await start()).threadId,first.threadId);
+  assert.deepEqual(requests,[]);
+  const status=()=>send("chat.status",{requestId});
+  for(let i=1;i<=4;i++){
+    const state=await status();
+    assert.equal(state.status,"running",JSON.stringify({state,requests}));
+    assert.equal(batches.length,i);
+  }
+  const held=await status();
+  assert.equal(held.progress.accepted,24);
+  assert.equal((await status()).progress.accepted,24);
+  assert.equal(batches.length,4);
+  clock+=61000;
+  await chatJobs({...opts,store:()=>memoryStore,account:async uid=>({uid,emailVerified:true}),fail:code=>{throw Error(code);}}).sweep();
+  assert.deepEqual(batches[4],[25,26,27,28,29,30]);
+  const done=await status();
+  assert.equal(done.progress.accepted,30);
+  assert.equal(done.status,"completed");
+  assert.equal((await status()).status,"completed");
+  assert.equal(batches.length,5);
+  assert.equal(requests.length,10);
+  assert.ok(requests[0].endsWith("/v1/workflows/qnext_quiz_generate/runs"));
+  assert.ok(!turn.reply.includes("Compute"));
+  const chat=await send("chat.get",{threadId:first.threadId});
+  assert.equal(chat.messages[0].progress.accepted,30);
+  const review={requestId,version:done.progress.version,allowPartial:false};
+  await assert.rejects(send("quiz.review",{...review,version:1}),/JOB_NOT_READY/);
+  const result=await send("quiz.review",review);
+  assert.equal(parseLatex(result.source).quiz.questions.length,30);
+  assert.equal(requests.length,10);
+  const another=randomUUID();
+  await send("quiz.start",{message,digest,requestId:another});
+  assert.equal((await send("chat.cancel",{requestId:another})).status,"cancelled");
+  assert.equal((await send("chat.status",{requestId:another})).status,"cancelled");
+  assert.equal(requests.length,10);
+});

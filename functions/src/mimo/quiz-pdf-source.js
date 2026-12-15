@@ -1,10 +1,10 @@
 // Restricted document generator. This is not an arbitrary TeX execution API.
 // No user-controlled preamble, packages, macros, file paths, or image options.
-const mathCommands=new Set(("frac dfrac tfrac sqrt binom dbinom tbinom sum prod int iint iiint oint lim limsup liminf sup inf min max log ln exp sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh gcd mod bmod pmod det dim ker arg deg hom Pr " +
+const mathCommands=new Set(("frac dfrac tfrac sqrt binom dbinom tbinom sum prod int iint iiint oint lim limsup liminf sup inf min max log ln exp sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh gcd lcm mod bmod pmod det dim ker arg deg hom Pr " +
  "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega " +
- "times cdot div pm mp circ bullet ast star oplus otimes le leq ge geq neq ne approx sim simeq cong equiv propto ll gg in notin ni subset subseteq supset supseteq cup cap setminus emptyset varnothing forall exists nexists neg lnot land lor wedge vee implies iff Rightarrow Leftarrow Leftrightarrow rightarrow leftarrow leftrightarrow to mapsto uparrow downarrow " +
- "infty partial nabla ell hbar imath jmath Re Im aleph angle measuredangle triangle square Box perpendicular perp parallel mid nmid vert Vert langle rangle lceil rceil lfloor rfloor lbrace rbrace dots ldots cdots vdots ddots " +
- "left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr overline underline bar vec hat widehat tilde widetilde dot ddot overbrace underbrace overset underset stackrel text textrm textbf textit mathrm mathbf mathit mathbb mathcal mathsf mathtt operatorname displaystyle textstyle scriptstyle scriptscriptstyle quad qquad enspace thinspace limits nolimits cases ").trim().split(/\s+/));
+ "times cdot div pm mp circ bullet ast star oplus otimes le leq leqslant ge geq geqslant neq ne approx sim simeq cong equiv propto ll gg in notin ni subset subseteq supset supseteq cup cap setminus emptyset varnothing forall exists nexists neg lnot land lor wedge vee implies iff Rightarrow Leftarrow Leftrightarrow rightarrow leftarrow leftrightarrow to mapsto uparrow downarrow " +
+ "infty partial nabla ell hbar imath jmath Re Im aleph angle measuredangle triangle square Box perpendicular perp parallel mid nmid vert Vert lvert rvert lVert rVert langle rangle lceil rceil lfloor rfloor lbrace rbrace dots ldots cdots vdots ddots " +
+ "left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr overline underline bar vec overrightarrow overleftarrow hat widehat tilde widetilde dot ddot overbrace underbrace overset underset stackrel text textrm textbf textit mathrm mathbf mathit mathbb mathcal mathsf mathtt operatorname displaystyle textstyle scriptstyle scriptscriptstyle quad qquad enspace thinspace limits nolimits cases ").trim().split(/\s+/));
 const textCommands=new Set(["textbf","textit","emph","underline","texttt"]);
 const mathEnvs=new Set(["aligned","alignedat","gathered","array","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix","cases","split"]);
 const short=new Set(["\\","{","}","%","_","#","&","$"," ",",",";","!",":","|","(",")","[","]"]);
@@ -64,7 +64,9 @@ function fragment(value,bindings,used,math=false){
           out+="\\"+cmd+"{"+env[1]+"}";i+=env[0].length;continue;
         }
         if((math&&!mathCommands.has(cmd))||(!math&&!textCommands.has(cmd)))invalid("Unsupported LaTeX command: \\"+cmd);
-        out+=word[0];i+=word[0].length;continue;
+        // MathJax accepts these spellings but AMS LaTeX needs the equivalents.
+        out+=cmd==="perpendicular"?"\\perp{}":cmd==="omicron"?"{o}":cmd==="lcm"?"\\operatorname{lcm}":word[0];
+        i+=word[0].length;continue;
       }
       const next=value[i+1];
       if(!next||!short.has(next)||["(",")","[","]"].includes(next))invalid();

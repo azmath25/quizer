@@ -1,16 +1,22 @@
 import {createHash,randomUUID} from "node:crypto";
 import {createMimoClient} from "./client.js";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
+import {quizRunner,generationReceipt} from "./quiz-runner.js";
 import {typedResult} from "./capabilities.js";
 
 const hash=v=>createHash("sha256").update(v).digest("hex");
-export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
+export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,account}){
+  const generation=quizRunner({db,store,projectKey,fetchImpl,fail,now,account});
   const ref=(uid,id)=>db.doc("mimoChatJobs/"+hash(uid+":"+id));
   const client=row=>createMimoClient({useTypedChat:row.transport==="typed-v2",...MIMO_CHAT_CONFIG,...(row.policy?{workflowId:row.policy.workflowId,version:row.policy.version,costLimitUsd:row.policy.costLimitUsd}:{}),projectKey,fetchImpl,timeoutMs:15000});
-  const receipt=row=>({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null,...(row.diagnosticCode==="MIMO_INVALID_RESPONSE"?{diagnosticCode:row.diagnosticCode}:{})});
+  const receipt=row=>row.generation?generationReceipt(row):({requestId:row.requestId,status:row.status,threadId:row.threadId,runId:row.runId||null,...(row.diagnosticCode==="MIMO_INVALID_RESPONSE"?{diagnosticCode:row.diagnosticCode}:{})});
   async function start(turn,send,source={}){
     const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
     const row={...turn,threadId:turn.threadId||randomUUID(),digest,status:"starting",createdAt:now(),nextAt:now()+150000};
+    if(turn.generation){
+      row.status="running";
+      row.nextAt=now();
+    }
     // One active typed generation per account across tabs. The guard points
     // at the durable job rather than a browser timeout or an arbitrary lease.
     // Completed/cancelled jobs do not block subsequent submissions.
@@ -32,6 +38,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       return null;
     });
     if(existing)return receipt(existing);
+    if(row.generation)return receipt(row);
     try{
       const {runId,transport,policy}=await send();
       await doc.update({runId,...(policy?{policy}:{}),...(transport?{transport}:{}),status:"running",nextAt:now()+10000});
@@ -41,9 +48,10 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
       throw error;
     }
   }
-  async function read(uid,requestId,stop=false){
+  async function read(uid,requestId,stop=false,auth=null){
     const doc=ref(uid,requestId),row=(await doc.get()).data();
     if(!row||row.uid!==uid||row.requestId!==requestId)fail("JOB_NOT_FOUND");
+    if(row.generation)return generation.step(doc,row,auth,stop);
     if(row.status==="starting"&&row.nextAt<=now()){
       await db.runTransaction(async tx=>{
         if((await tx.get(doc)).data()?.status==="starting")tx.update(doc,{status:"attention",nextAt:null,message:null});
@@ -102,7 +110,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
           await doc.ref.update({status:"blocked",message:null,nextAt:null});return;
         }
         await read(row.uid,row.requestId);
-      }catch{ /* No new paid runs. Rotate transient failures behind other work. */ }
+      }catch{ /* Rotate transient failures. Reserved quiz calls cannot be submitted twice. */ }
       await db.runTransaction(async tx=>{
         const current=(await tx.get(doc.ref)).data();
         if(["running","waiting_for_review"].includes(current?.status)){
@@ -118,5 +126,5 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
     const previous=(await ref(uid,requestId).get()).data();
     if(previous?.uid===uid&&previous.threadId===threadId&&previous.capability==="quiz.generate")return previous.quizSources;
   }
-  return {start,read,sweep,quizSourcesFor};
+  return {start,read,sweep,quizSourcesFor,review:(auth,id,version,partial)=>generation.review(ref(auth.uid,id),auth,version,partial)};
 }

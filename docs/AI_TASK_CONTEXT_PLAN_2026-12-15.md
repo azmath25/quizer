@@ -67,32 +67,44 @@ The branch is based on 00a6149. The production code, database and Mimo workflows
 - **99–101** — The draft version seen in chat travels separately from the multi-part edit cursor. The server resolves authorized slots and choice aliases, checks pinned revisions, and rejects out-of-scope operations. The existing private draft save verifies the expected version after diff approval. Duplicate warnings cover inspected statements only. Review the mathematics independently.
 - **102–103** — Preserve exact evidence or stop before inference. Use complete recent messages within soft history envelopes of 2600 UTF-8 bytes for general chat, 1400 for quiz generation and 1800 for other modes. Existing input limits still apply. Local reads are excluded before selecting recent history. For short conversations the summary claim can wait for six eligible turns. From three turns onward, 2600 bytes across the bounded segment also qualify. Deferral leaves the watermark unchanged. These thresholds are initial tuning choices.
 
-### Batch contract and storage proposal for 91–95, 97–98 and 104
+### Batch execution and storage for 91–95, 97–98 and 104
 
-The pure transitions in functions/src/mimo/quiz-task.js are exercised offline. They do not enqueue paid work. The normal quiz.generate path still submits one request.
+Batch generation is **off by default**. The same release must configure QUIZER_MIMO_NEXT=true and QUIZER_MIMO_QUIZ_BATCH=true on the hub and the existing scheduled worker. No flags were enabled in production. Auto and explicit Quiz use the shared planner for supported new text requests of 7–100 questions. Short requests, revisions, selected messages and attached sources keep their existing paths. Editing a whole draft still has a separate 60-question limit.
+
+For example, “30 suallıq quiz hazırla: 10 asan cəbr, 12 orta həndəsə, 8 çətin ehtimal” creates three groups requiring 2 + 2 + 2 calls. Explicit counts must add up. Unspecified counts share the remaining slots. The grammar covers selected English and Azerbaijani forms. Review the labels and counts before accepting. This path uses only the current request, with no prior conversation or classifier for recognized commands.
+
+The authenticated quiz.plan action returns groups, minimum and maximum calls, cost ceiling and a digest covering owner, thread, request, quotas, workflow policy and transport. Only quiz.start with the same digest registers a job. One group of 30 needs five calls of six, with at most two recovery calls. At the default USD 0.05 cap per run the task can reserve up to USD 0.35. The hard task ceiling is USD 1.00. This is an implementation choice for this feature. It does not enforce a monthly or account-wide dollar limit.
 
 1. Normalize a teacher-approved request into positive quotas by topic, difficulty and type. Split only an unspecified remainder, rejecting inconsistent totals. Each numbered slot has a stable position, group, attempt count and optional revision digest.
 2. Atomically reserve a call against the expected manifest version, job limit and shared micro-USD ceiling. Send only one group, at most six missing slots, and up to eight short prompts to avoid. Never raise the existing per-run cap. A reservation is a worst-case commitment independent of invoice totals.
 3. Accept a valid prefix, reject duplicate statements and invalid keys, and persist only newly accepted question revisions. Retry gaps only. Two consecutive empty rounds, three attempts at a slot, cancellation, a call limit or a budget stop end ordinary scheduling. Keep an unknown outcome in attention until reconciled. Reject stale completions.
 4. Verify revision digests and merge in slot order for private review. A partial merge requires explicit approval. A full structural count does not verify topic, difficulty or mathematical correctness.
 
-Proposed logical records, pending placement and migration review:
+Server records under mimoChatJobs/{job}/generation/{task} use the existing deny-by-default Firestore rules. The server rechecks owner and teacher access.
 
 | Record | Unique key | Required contents |
 |---|---|---|
 | Generation task | owner + task | Thread, original request, quotas, ordered slots, version, status, shared cap, reservations and counters |
-| Batch receipt | owner + task + call | Expected version, requested slots, idempotency key, external run reference, outcome and measured usage |
+| Batch receipt | owner + task + call | Expected version, requested slots, idempotency key, external run reference, outcome and timestamps for usage matching |
 | Immutable revision | owner + task + slot + digest | Parsed question, validated key, source receipt and fingerprint |
 
 ### Transactional checkpoint adapter for 92, 94, 95 and 104
 
-The server module functions/src/mimo/quiz-checkpoints.js accepts a private Firestore collection supplied by the caller. It has no production default and no public endpoint. The authenticated owner and current teacher role are checked inside every transaction. The winning claim returns a single work item and a stable request ID. Each subsequent delivery for that version returns progress only. A worker must dispatch outside the transaction and bind the provider run ID to the reservation. The completion transaction stores the receipt, new revisions and manifest together. Replaying the same result returns its original receipt. Conflicting content is rejected.
+The server module functions/src/mimo/quiz-checkpoints.js accepts a private Firestore collection supplied by the caller. The job runner supplies the collection and exposes only owner-authorized actions via mimoAiHub. The authenticated owner and current teacher role are checked inside every transaction. The winning claim returns a single work item and a stable request ID. Each subsequent delivery for that version returns progress only. A worker must dispatch outside the transaction and bind the provider run ID to the reservation. The completion transaction stores the receipt, new revisions and manifest together. Replaying the same result returns its original receipt. Conflicting content is rejected.
 
-Call checkReservation from a future scheduler to hold unbound requests after 150 seconds. Only the original request ID can reconcile that hold. Cancellation prevents further claims and local writes from late completions. Stopping an already running provider task and settling actual charges still require integration. Reservations are cap accounting, never proof of provider spend.
+Chat status polling and the existing five-minute sweep advance the same state. Each tick starts at most one new batch per job. The sweep checks the Firebase account and role again. Local quota saturation defers dispatch. The teacher quota transaction remains authoritative. A transport failure with an unknown outcome stops automatic submission. An unbound reservation is held after 150 seconds. Operators still need to reconcile ambiguous receipts. Cancellation stops new claims and requests cancellation of an already bound run. A remote charge can still occur.
 
-The Firestore emulator tests use synthetic data and mock completions. Run node --test tests/integration/quiz-checkpoints.test.mjs with FIRESTORE_EMULATOR_HOST pointing to a loopback emulator. The three scenarios cover contention and recovery, authorization and cancellation, and timeout reconciliation. The 30-slot case creates five receipts and thirty immutable revisions. It also detects a deliberately altered stored revision.
+The transcript stores a short summary. quiz.review checks the owner, thread and version, reads ordered immutable revisions and round-trips generated TeX through the parser. Partial review needs explicit acceptance. Studio passes the result to the existing private upload preview. Publication and linking a saved draft remain teacher actions.
 
-Remaining work includes production storage placement and access rules, retention and deletion, scheduling, the shared account guard, verified Mimo callbacks, cancellation propagation, usage reconciliation and the teacher review UI. No live collection, migration or automatic model call was created.
+Run node --test tests/integration/quiz-checkpoints.test.mjs against a loopback Firestore emulator after npm run prepare:backend. Four scenarios cover concurrency, authorization, cancellation, delayed receipts and the hub-to-scheduler flow using mock Mimo and memory storage. The last test confirms no run before approval, a 24/30 pause after four requests, recovery of slots 25–30 after a simulated minute and private review after exactly five submissions. No live Mimo call was made.
+
+Before enabling the feature, validate the pinned quiz workflow and permissions for both functions, test with real teacher sessions, define retention and deletion for the private checkpoint subcollections, and reconcile real usage. A parent-document deletion alone does not remove Firestore subcollections. Stop new submissions before draining existing jobs or changing policy. A policy change during generation prevents the next dispatch.
+
+### 103 and 105 — Offline usage reconciliation
+
+Run `node scripts/quiz-usage.mjs < private-export.json` locally. Pass one JSON object with `projectId`, `receipts` ordered by numeric call and `pages` containing authorized Mimo /v1/usage responses. Keep these files outside the repository. No credentials or network access are needed. Each receipt supplies call, maxMicros, runId, optional usageRunId for typed jobs, createdAt, settledAt and result.accepted. The script limits matching to the selected project and run IDs, deduplicates overlapping provider request IDs and never outputs the IDs or prompts.
+
+The output reports recorded call costs in millionths of a dollar and input, cached input and output tokens. Cached input is a subset of input. Per-batch elapsed time includes queueing and polling. Exit code 2 flags missing runs, unknown charges or costs above a cap. Exit code 1 indicates malformed or conflicting records. A partial page export can omit calls, and the endpoint excludes invoice-only adjustments from its calls array. Reconcile with the ledger before drawing billing conclusions.
 
 ### 105 — Offline evidence
 

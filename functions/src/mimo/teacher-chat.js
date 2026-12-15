@@ -15,7 +15,7 @@ export const MIMO_CHAT_CONFIG = Object.freeze({
   costLimitUsd: 0.05,
 });
 const REQUEST_ID = /^[a-zA-Z0-9_-]{16,100}$/;
-const MAX_PER_MINUTE = 4;
+export const MAX_PER_MINUTE = 4;
 export const MAX_PER_DAY = 250;
 const LIMITS_COLLECTION = "mimoTeacherChatLimits";
 
@@ -98,6 +98,12 @@ export function createTeacherChat({
     await db.runTransaction(async tx => {
       const snap = await tx.get(quotaRef);
       const old = snap.exists ? snap.data() : {};
+      if(binding?.parent){
+        const owner=(await tx.get(guard)).data(),parent=(await tx.get(binding.parent)).data();
+        if(owner?.requestId!==binding.parentRequest||parent?.uid!==uid||!parent.generation||
+          parent.requestId!==binding.parentRequest||!["running","waiting_for_review"].includes(parent.status))
+          fail("CHAT_BUSY");
+      }
       if(sync){
         const active=(await tx.get(guard)).data();
         if(active?.syncUntil>current)fail("CHAT_BUSY");

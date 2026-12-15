@@ -6,8 +6,9 @@ import {uploadAsset} from "../services/assets.js";
 import {submitMimoExtraction,readMimoExtraction,MAX_MIMO_FILE_BYTES} from "../services/mimo-extraction.js";
 import { getSession } from "../firebase-client.js";
 import {
-  canUseMimoTeacherChat, mimoChatErrorMessage, startCapability, teacherChatHistory,
+  canUseMimoTeacherChat, mimoChatErrorMessage, teacherChatHistory,
 } from "../services/mimo-chat.js";
+import {startTeacherWork} from "../services/quiz-generation.js";
 import {
   prepareFloatingAssistantRequest, isUncertainAssistantError,
 } from "../services/floating-assistant-chat.js";
@@ -364,7 +365,7 @@ async function send({ prompt, files = [] }) {
       }
     }
     if(!current())return;
-    let response=await startCapability({message,context:payload.context,threadId:state.threadId,requestId,capability,image});
+    let response=await startTeacherWork({message,context:payload.context,threadId:state.threadId,requestId,capability,image},current);
     const until=Date.now()+180000;
     let delay=1800;
     while(current()&&["starting","running"].includes(response.status)&&Date.now()<until){
@@ -386,7 +387,7 @@ async function send({ prompt, files = [] }) {
       const link=root.querySelector("[data-ai=open-studio]");
       if(link)link.href="ai.html?thread="+encodeURIComponent(state.threadId);}
     state.messages.push({
-      role:"assistant", text:response.reply, confirmed:true,
+      role:"assistant", text:response.reply+(response.progress?" Open AI Studio to review the questions.":""), confirmed:true,
       runId:response.runId || null,
     });
     if(!response.saved)state.messages.push({role:"assistant",error:true,confirmed:false,text:"Reply received, but saved history could not be confirmed."});

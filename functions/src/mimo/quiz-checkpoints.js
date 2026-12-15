@@ -103,7 +103,7 @@ export function quizCheckpoints({tasks,auth,taskId,now=Date.now}){
         return progress(state);
       });
     },
-    complete({call,requestId,runId,reply}){
+    complete({call,requestId,runId,reply,usageRunId}){
       return existing(async(tx,state)=>{
         requireState(Number.isSafeInteger(call)&&validId(runId)&&typeof reply==="string","INVALID_RECEIPT");
         const doc=receipt(call),item=(await tx.get(doc)).data();
@@ -117,7 +117,8 @@ export function quizCheckpoints({tasks,auth,taskId,now=Date.now}){
         const result=finishBatch(state,item.version,call,reply);
         for(const record of result.revisions)tx.create(revision(record),record);
         const snapshot=save(tx,result.state);
-        tx.update(doc,{status:"settled",digest,result:snapshot,settledAt:now()});
+        tx.update(doc,{status:"settled",digest,result:snapshot,settledAt:now(),
+          ...(validId(usageRunId)?{usageRunId}:{})});
         return snapshot;
       });
     },

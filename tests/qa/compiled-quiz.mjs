@@ -15,6 +15,8 @@ try{
     bindings:{},options:["$-3$","$3$","Hər ikisi"],points:2
   }));
   questions[0].statement+=" \\includegraphics{diagram}";
+  questions[1].statement+=String.raw` $f(x)=\lvert x\rvert\leqslant\lVert x\rVert$`;
+  questions[2].statement+=String.raw` $\overrightarrow{AB}\perpendicular CD,\ \lcm(2,3)\geqslant\omicron$`;
   questions[0].bindings.diagram="image-1.png";
   const images={"image-1.png":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="};
   const doc=makeQuizPdfSource({title,questions,images});

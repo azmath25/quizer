@@ -350,7 +350,7 @@ export const mimoAiMemorySweep=onSchedule({
       store:sharedAiMemoryStore(NEON_URL.value()),
       projectKey:QUIZER_MIMO_PROJECT_KEY.value(),
     });
-    await chatJobs({db,store:()=>sharedAiMemoryStore(NEON_URL.value()),
+    await chatJobs({db,store:()=>sharedAiMemoryStore(NEON_URL.value()),account:uid=>getAuth().getUser(uid),
       projectKey:QUIZER_MIMO_PROJECT_KEY.value(),fail:code=>{throw Error(code);}}).sweep();
     const result=await compact();
     if(result.attention)console.warn("ai_memory_sweep_attention");

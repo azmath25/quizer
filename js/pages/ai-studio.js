@@ -6,7 +6,7 @@ import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact,recoverQuizArtifact} from "../../shared/quiz-artifact.js";
-import {startCapability} from "../services/mimo-chat.js";
+import {startTeacherWork,previewBatch} from "../services/quiz-generation.js";
 import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
 import {initFirebase,getSession,watchSession} from "../firebase-client.js";
 import {loginURL} from "../core/navigation.js";
@@ -41,7 +41,8 @@ let pendingStage="";
 function showJobStage(mode,receipt){
   const stage={starting:"Starting",running:"Running",waiting_for_review:"Waiting for review"}[receipt.status];
   if(!stage)return;
-  pendingStage=MODES[mode].name+" · "+stage;
+  const p=receipt.progress;
+  pendingStage=MODES[mode].name+" · "+stage+(p?" · "+p.accepted+"/"+p.total+" prepared · "+p.calls+" calls reserved":"");
   const label=$("ai-pending-reply")?.querySelector(".ai-reply-progress-label");
   if(label&&label.textContent!==pendingStage)label.textContent=pendingStage;
 }
@@ -63,7 +64,7 @@ const icon=(name,small=false)=>{
 const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",proof:"math.proof_review",quiz:"quiz.generate",designer:"problem.generate",review:"quiz.audit",latex:"latex.check",source:"document.discuss",image:"image.understand"};
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
-let linkedDraft=null,autoAvailable=false,directImage=false;
+let linkedDraft=null,autoAvailable=false,directImage=false,quizBatches=false;
 let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedImports=[],relatedLimited=false,relatedQuizzes=[],relatedBusy=false,relatedError=false;
 const MODES={
   auto:{name:"Auto",icon:"chat",desc:"Chat, choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
@@ -347,6 +348,7 @@ function safeError(err){
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
   if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
   if(reason==="DRAFT_TOO_LONG")return "Include the question numbers and request fewer questions at once.";
+  if(["PLAN_CHANGED","INVALID_DISTRIBUTION","QUIZ_BUDGET_LIMIT"].includes(reason))return mimoChatErrorMessage(err);
   if(reason.startsWith("MIMO_")||reason==="CONTEXT_TOO_LONG"||reason==="RATE_LIMITED")
     return mimoChatErrorMessage(err);
   return String(err?.message||"Action failed").slice(0,250);
@@ -486,6 +488,7 @@ async function showHistory(quiet=false){
       const kind=job.requestId?"Chat":job.kind==="batch"?"Document":"Image or page";
       const detail=node("span","","job-copy");
       detail.append(node("strong",name(job)),node("small",kind+" · "+humanTime(job.createdAt)+
+        (job.total? " · "+job.accepted+"/"+job.total+" questions":"")+
         (job.pageCount?" · "+(job.completed||0)+"/"+job.pageCount+" pages":"")+
         (job.requestId&&Number.isFinite(job.maxUsd)?" · limit $"+job.maxUsd:"")));
       const state=node("span",job.requestId?String(job.status).replaceAll("_"," "):draftLabel(job),"job-status");
@@ -694,7 +697,20 @@ function drawMessages({preserveScroll=false}={}){
       }catch{status("Copy unavailable — select the message text to copy.",true);}
     };
     actions.append(copy);
-    if(threadId&&m.requestId&&m.content&&available.has("quiz.generate")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(m)){
+    if(m.progress&&role==="assistant"){
+      const button=node("button",m.progress.quotaMet?"Preview quiz":"Review partial quiz","mini-btn");
+      button.type="button";
+      button.onclick=async()=>{
+        if(button.disabled)return;
+        const epoch=chatViewEpoch,uid=getSession().user.uid;
+        button.disabled=true;
+        try{await previewBatch(m,threadId,uid,()=>epoch===chatViewEpoch&&uid===getSession().user?.uid);}
+        catch(error){status(safeError(error),true);}
+        finally{button.disabled=false;}
+      };
+      actions.append(button);
+    }
+    if(!m.progress&&threadId&&m.requestId&&m.content&&available.has("quiz.generate")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(m)){
       const select=node("button","","mini-btn");select.type="button";
       select.dataset.quizSource=sourceKey(m);
       select.dataset.label=role==="assistant"&&m.capability==="quiz.generate"&&quizArtifact(m.content)?"Revise quiz":"Use in quiz";
@@ -702,7 +718,7 @@ function drawMessages({preserveScroll=false}={}){
     }
     if(m.revisionOf)meta.append(node("small","Alternative"));
     const source=role==="user"?m:messages.find(x=>x.role==="user"&&x.requestId===m.requestId);
-    if(source?.requestId&&threadId&&available.has(source.capability||"chat.general")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(source)){
+    if(!m.progress&&!messages.some(row=>row.requestId===m.requestId&&row.progress)&&source?.requestId&&threadId&&available.has(source.capability||"chat.general")&&!currentThreadMeta?.archived&&messages.slice(-50).includes(source)){
       const button=node("button",role==="user"?"Edit":"Regenerate","mini-btn");
       button.type="button";
       button.onclick=()=>{
@@ -818,6 +834,7 @@ async function loadThreads({append=false}={}){
     const result=await teacherChatHistory("chat.list",chatManagement?{limit:100,archived:archivedOnly,search,...(append&&threads.length?{before:threads.at(-1).id}:{})}:{limit:100});
     if(epoch!==threadListEpoch)return false;
     const previouslyAutomatic=autoAvailable;
+    quizBatches=result?.quizBatches===true;
     available=new Set(result?.capabilities||[]);autoAvailable=result?.autoRoute===true;directImage=result?.directImage===true;
     if(!revisionOf&&(studioMode==="chat"&&autoAvailable||studioMode==="auto"&&!autoAvailable)){
       studioMode=autoAvailable?"auto":"chat";
@@ -933,7 +950,8 @@ async function sendText(message,context="",chosenMode=studioMode){
   try {
     let answer;
     if(available.has(capability)){
-      answer=await startCapability({message,context,threadId,requestId,capability,revisionOf:revision,image:sentImage,quizSources});
+      answer=await startTeacherWork({message,context,threadId,requestId,capability,revisionOf:revision,image:sentImage,quizSources},
+        ()=>sentView===chatViewEpoch&&sentThreadId===threadId,quizBatches);
       if(sentView!==chatViewEpoch)return false;
       showJobStage(chosenMode,answer);
       pendingRequest=requestId;recordRelatedJob({...answer,requestId,capability});
@@ -977,7 +995,7 @@ async function sendText(message,context="",chosenMode=studioMode){
       status("Your answer is saved in the conversation where you sent it.");
       return true;
     }
-    messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision});
+    messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision,progress:answer.progress});
     quizSelection.clear();revisionOf=null;$("pending").replaceChildren();
     if(studioMode==="chat"&&autoAvailable){studioMode="auto";studioHead();}
     threadId=answer.threadId||threadId;

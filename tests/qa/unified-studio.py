@@ -37,7 +37,19 @@ if(x.action==="chat.route"&&x.message==="Set Q1 to 3 points")return {action:"pla
 if(x.action==="draft.plan")return {version:4,ops:[{op:"edit",number:1,points:3}]};
 if(x.action==="chat.route"&&x.message==="Find Algebra")return {action:"link",title:"Algebra"};
 if(x.action==="chat.route")return {action:"workflow",capability:"math.hint"};
-if(x.action==="chat.list")return {managementVersion:1,autoRoute:true,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
+if(x.action==="quiz.plan")return {total:30,minimum:5,maxCalls:7,budgetMicros:350000,
+ groups:[{count:30,topic:"Algebra",difficulty:"mixed",type:"open"}],digest:"fixture"};
+if(x.action==="quiz.review"&&x.version===16&&!x.allowPartial&&x.requestId===window.approved?.requestId)
+ return {threadId,count:30,source:"\\quiztitle{Algebra}\n"+Array.from({length:30},(_,i)=>
+  "\\begin{problem}Compute "+i+"+1.\\answer{"+(i+1)+"}\\begin{solution}Add.\\end{solution}\\end{problem}").join("\n")};
+if(x.action==="quiz.start"){
+ window.approved=x;
+ return {status:"running",threadId,requestId:x.requestId,progress:{accepted:24,total:30,calls:4}};
+}
+if(x.action==="chat.status"&&window.approved?.requestId===x.requestId)
+ return {status:"completed",threadId,saved:true,reply:"Quiz review · 30 / 30 questions prepared.",
+ progress:{quotaMet:true,accepted:30,total:30,version:16,calls:5}};
+if(x.action==="chat.list")return {quizBatches:sessionStorage.getItem("test-batches")==="on",managementVersion:1,autoRoute:true,capabilities:["chat.general","math.solve","math.hint","math.proof_review","quiz.generate","quiz.audit","problem.generate","latex.check","document.discuss","image.understand"],threads:[{id:threadId,pinned:true,title:"Algebra"},{id:"second",title:"Number theory"}]};
 if(x.action==="chat.jobs")return {jobs:[{requestId:"request_example_1234",threadId,status:"completed",createdAt:Date.now(),capability:"math.solve"}]};
 if(x.action==="chat.get"&&x.threadId.startsWith("2222"))return {thread:{id:x.threadId},linked:{id:"q1",title:"Algebra",version:4},messages:[
  {role:"assistant",capability:"image.understand",content:JSON.stringify({schema:"quizer.diagram.v1",caption:"Radius OA",shapes:[["circle",400,250,150],["line",400,250,550,250],["label",380,260,"O"]]})}
@@ -71,6 +83,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
  for width in [390,1280,320]:
   page=b.new_page(viewport=dict(width=width,height=800))
   page.set_default_timeout(5500)
+  page.set_default_navigation_timeout(30000)
   errors=[]
   page.on("pageerror",lambda e:errors.append(e))
   page.on("console",lambda m:print(m.type,m.text[:150]) if m.type=="error" and not m.text.startswith("Failed to load") else None)
@@ -245,6 +258,30 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.get_by_text("Preview quiz",exact=True).nth(1).wait_for()
   assert not errors, errors
   assert page.evaluate('document.documentElement.scrollWidth')<=width
+  if width==390:
+   page.evaluate('sessionStorage.setItem("test-batches","on")')
+   page.goto(base+"ai.html")
+   page.locator("#ai-choose-mode").click()
+   page.locator("[data-mode=quiz]").click()
+   page.locator("#ai-prompt").fill("Generate 30 questions on algebra")
+   confirmations=[]
+   page.once("dialog",lambda d:(confirmations.append(d.message),d.dismiss()))
+   page.locator("#ai-send").click()
+   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+   assert not page.evaluate("window.approved || window.lastPayload")
+   assert "5 planned calls" in confirmations[0] and "$0.350000" in confirmations[0]
+   page.locator("#ai-prompt").fill("Generate 30 questions on algebra")
+   page.once("dialog",lambda d:d.accept())
+   page.locator("#ai-send").click()
+   page.get_by_text("24/30 prepared",exact=False).first.wait_for()
+   page.get_by_text("Preview quiz",exact=True).wait_for()
+   assert page.evaluate("approved.digest==='fixture' && !window.lastPayload")
+   page.route("**/upload.html?artifact=*",lambda r:r.fulfill(body="<main>Review handoff</main>",content_type="text/html"))
+   page.get_by_text("Preview quiz",exact=True).click()
+   page.wait_for_url("**/upload.html?artifact=*")
+   row=page.evaluate('JSON.parse(sessionStorage.getItem("quizer.artifact."+new URLSearchParams(location.search).get("artifact")))')
+   assert row["uid"]=="tester" and row["threadId"].startswith("11111111") and row["source"].count(r"\begin{problem}")==30
+   assert not errors, errors
   print('PASS',width,page.evaluate('document.documentElement.scrollWidth'))
   page.close()
  b.close()

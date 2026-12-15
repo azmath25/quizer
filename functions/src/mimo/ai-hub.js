@@ -1,3 +1,4 @@
+import {generationPlan,generationEnabled} from "./quiz-generation.js";
 import {taskContext} from "./task-context.js";
 import {createHash} from "node:crypto";
 import {historyPage} from "./job-history.js";
@@ -21,7 +22,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
+  "quiz.plan","quiz.start","quiz.review","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -72,11 +73,28 @@ export function createAiHub({
     // Do not require Neon availability for that deployed-compatible path.
     if (data && typeof data === "object" && data.action === undefined)
       return sendMimo({auth,data});
-    object(data,["action","quizId","importJobId","part","version","expectedVersion","numbers","message","context","history","requestId",
+    object(data,["action","digest","allowPartial","quizId","importJobId","part","version","expectedVersion","numbers","message","context","history","requestId",
       "threadId","documentId","mode","limit","title","text","before","number",
       "imageAssetId","imageJobId","archived","pinned","search","jobId","kind","removed","attachmentKind","source"]);
     if (!ACTIONS.has(data.action)) fail("INVALID_FIELDS");
     const uid=await authorize(db,auth);
+    if(data.action==="quiz.plan"||data.action==="quiz.start"){
+      object(data,["action","message","threadId","requestId","digest"]);
+      const message=string(data.message,3000),threadId=data.threadId?uuid(data.threadId):null;
+      const {plan,transport,policy,preview}=generationPlan({uid,threadId,message},fail);
+      if(data.action==="quiz.plan")return preview;
+      if(data.digest!==preview.digest)fail("PLAN_CHANGED");
+      if(typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,100}$/.test(data.requestId))fail("INVALID_FIELDS");
+      if(threadId&&(await store().getThread(uid,threadId,null,true)).thread?.archived)fail("THREAD_ARCHIVED");
+      return jobs.start({uid,threadId,message,requestId:data.requestId,capability:"quiz.generate",
+        generation:{plan,digest:preview.digest,originalThread:threadId},policy,transport});
+    }
+    if(data.action==="quiz.review"){
+      object(data,["action","requestId","version","allowPartial"]);
+      if(typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,100}$/.test(data.requestId)||
+        !Number.isInteger(data.version)||typeof data.allowPartial!=="boolean")fail("INVALID_FIELDS");
+      return jobs.review(auth,data.requestId,data.version,data.allowPartial);
+    }
     if(data.action==="draft.partial"){
       object(data,["action","jobId","numbers"]);
       if(typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId)||!Array.isArray(data.numbers))fail("INVALID_FIELDS");
@@ -124,8 +142,8 @@ export function createAiHub({
       object(data,["action","before"]);
       const {docs,before}=await historyPage(db,"mimoChatJobs",uid,data.before,30,fail);
       return {...(before?{before}:{}),jobs:docs.map(snapshot=>{
-        const {requestId,threadId,status,createdAt,capability,policy,archived,removed}=snapshot.data();
-        return {requestId,threadId,status,createdAt,capability,archived:archived===true,removed:removed===true,...(policy?{maxUsd:policy.costLimitUsd}:{})};
+        const {requestId,threadId,status,createdAt,capability,policy,archived,removed,generation,progress}=snapshot.data();
+        return {requestId,threadId,status,createdAt,capability,archived:archived===true,removed:removed===true,...(generation?{maxUsd:generation.plan.budgetMicros/1e6,accepted:progress?.accepted||0,total:generation.plan.total}:policy?{maxUsd:policy.costLimitUsd}:{})};
       })};
     }
     if(data.action==="chat.related"){
@@ -166,15 +184,25 @@ export function createAiHub({
     if(["chat.status","chat.cancel"].includes(data.action)){
       object(data,["action","requestId"]);
       if(typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,100}$/.test(data.requestId))fail("INVALID_FIELDS");
-      return jobs.read(uid,data.requestId,data.action==="chat.cancel");
+      return jobs.read(uid,data.requestId,data.action==="chat.cancel",auth);
     }
     if (data.action === "chat.list") {
       object(data,["action","limit","archived","before","search"]);
-      return {managementVersion:1,autoRoute:true,...(storage&&directImagePolicy()?{directImage:true}:{}),capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
+      return {managementVersion:1,autoRoute:true,...(generationEnabled()?{quizBatches:true}:{}),...(storage&&directImagePolicy()?{directImage:true}:{}),capabilities:available,threads:await store().listThreads(uid,data.limit??25,{archived:data.archived??false,before:data.before??null,search:data.search??""})};
     }
     if (data.action === "chat.get") {
       object(data,["action","threadId","before"]);
       const result=await store().getThread(uid,uuid(data.threadId),data.before ? uuid(data.before) : null);
+      const cards=(result.messages||[]).filter(m=>m.capability==="quiz.generate"&&m.role==="assistant"&&
+        m.requestId&&m.content?.startsWith("Quiz review · "));
+      if(cards.length){
+        const jobs=await db.getAll(...cards.map(m=>db.doc("mimoChatJobs/"+createHash("sha256").update(uid+":"+m.requestId).digest("hex"))));
+        jobs.forEach((snap,i)=>{
+          const row=snap.data();
+          if(row?.uid===uid&&row.threadId===data.threadId&&row.generation&&row.status==="completed"&&!row.removed)
+            cards[i].progress=row.progress;
+        });
+      }
       if(!dispatch)return result;
       const linked=(await linkDoc(db,uid,data.threadId).get()).data();
       if(linked?.readFigures?.length)for(const m of result.messages||[]){

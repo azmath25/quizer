@@ -63,7 +63,9 @@ export function typedChat(cfg,request,invalid){
          out.output_id!==ref.output_id||out.validation?.schema_valid!==true||
          out.quality?.needs_review!==false||typeof out.data?.text!=="string"||
          !out.data.text.trim()||out.data.text.length>14000)invalid();
-      return {...result,output:{exports:{reply:out.data.text}}};
+      const usageRunId=out.execution.run_id;
+      return {...result,...(typeof usageRunId==="string"&&uuid.test(usageRunId)?{usageRunId}:{}),
+        output:{exports:{reply:out.data.text}}};
     },
   };
 }

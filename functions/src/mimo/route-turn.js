@@ -1,3 +1,5 @@
+import {batchCount} from "../../shared/quiz-distribution.js";
+import {generationEnabled} from "./quiz-generation.js";
 import {smallTalk} from "./task-context.js";
 import {localEdit,requestedCount} from "../../shared/quiz-intent.js";
 import {registry} from "./capabilities.js";
@@ -153,6 +155,7 @@ export async function routeTurn(auth,data,send,fail,getMetadata=async()=>({})){
     const text=data.message.trim(),edit=localEdit(text);
     if(edit)return {action:"plan",title:"",numbers:[edit.number]};
     if(smallTalk(text))return {action:"workflow",capability:"chat.general"};
+    if(generationEnabled()&&batchCount(text))return {action:"workflow",capability:"quiz.generate"};
     if(requestedCount(text)&&(/^(?:create|generate|write|make)\s+(?:me\s+)?(?:a\s+)?\d+[- ](?:questions?|problems?)(?:\s+quiz)?(?:\s+(?:on|about|for|in|covering)\s+[^.!?]+)?[.!]?$/i.test(text)||
       /^\d+\s+suallıq\s+[^.!?]*?(?:quiz|testi?|sınaq|sınağı)\s+(?:hazırla|yarat|düzəlt)[.!]?$/iu.test(text)))
       return {action:"workflow",capability:"quiz.generate"};

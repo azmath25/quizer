@@ -62,7 +62,7 @@ test("snipping prepares local composer content; it never sends implicitly",()=>{
 test("no provider or student exam bypass is introduced",()=>{
   assert.match(assistant,/const allowed = canUseMimoTeacherChat\(session\);/);
   assert.match(assistant,/if \(!allowed\)/);
-  assert.match(assistant,/await startCapability\(\{message,context:payload\.context,threadId:state\.threadId,requestId,capability,image\}\)/);
+  assert.match(assistant,/await startTeacherWork\(\{message,context:payload\.context,threadId:state\.threadId,requestId,capability,image\},current\)/);
   assert.doesNotMatch(assistant,/await askAssistant\(/);
   assert.match(provider,/export const AI_CONNECTED = false;/);
   assert.match(shell,/import\("\.\/assistant\.js\?v=18"\)/);

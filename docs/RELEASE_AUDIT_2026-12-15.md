@@ -19,9 +19,11 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 ## Son lokal yoxlamalar
 
 - AI Studio lokal serverlə 320, 390 və 1280 px-də keçdi. İş statusu, 1/30 nəticəsi və natamam importdan imtina yoxlanıb.
-- 756 tətbiq testi, 162 Functions testi, 3 Firestore emulator sınağı və 19 route üzrə statik build keçdi.
+- 758 tətbiq testi, 165 Functions testi, 4 Firestore emulator sınağı və 19 route üzrə statik build keçdi.
 - Lokal PostgreSQL-də 9 oxu yaddaş növbəsi yaratmadı. 3 qısa AI növbəsindən sonra xülasə gözlədi, 6 növbədən sonra ilk 4-ü seçildi. Sonrakı uzun mesaj ikinci hissəni aktivləşdirdi.
-- 30 yerlik sınaqda 24 təsdiqlənmiş sualdan sonra yalnız 25–30 seçildi. Nəticə riyazi baxış gözləyir. Avtomatik davam canlı işlərə qoşulmayıb.
+- 30 yerlik sınaqda 24 təsdiqlənmiş sualdan sonra yalnız 25–30 seçildi. Dörd sorğudan sonra iş bir dəqiqəlik limitə görə gözlədi. Emulatorun saatı irəli çəkildikdə arxa plan işçisi 5-ci hissəni götürdü. Mimo və söhbət yaddaşının cavabları imitasiya edildi. Riyazi dəqiqlik ayrıca yoxlanmalıdır.
+- Hissəli generasiya standart olaraq sönülüdür. Aktivləşdirmə üçün həm hub, həm də planlı işçi eyni QUIZER_MIMO_NEXT və QUIZER_MIMO_QUIZ_BATCH parametrlərini tələb edir. Hər ikisi true olmalıdır. Canlı konfiqurasiya dəyişdirilməyib. Əvvəl saxlanma müddəti, silinmə qaydası və real workflow icazələri yoxlanmalıdır.
+- XeLaTeX sınağında 35 sual, Azərbaycan hərfləri, modul, norma, müqayisə işarələri və PNG bir neçə səhifədə yığıldı. Canlı HTTP 400 hələ təsdiqlənməyib.
 
 ## Əvvəlki buraxılışın lokal sübutları
 
@@ -70,7 +72,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 6 | Spinner/thinking | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 7 | Jobs/Documents/Chat list | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 8 | Status və notification | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 9 | CSS cleanup | A | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 9 | CSS cleanup | Q | İstifadə olunmayan 7 AI Studio CSS faylı build-dən çıxarıldı. Paket 86 423 bayt kiçildi. Bütün ekranların vizual baxışı qalır. |
 | 10 | Responsive | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 11 | Profile navigation | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
 | 12 | Home icon və logo ayrı | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
@@ -102,8 +104,8 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 38 | Error recovery | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 39 | Partial refresh | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 40 | Toasts | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 41 | Functions quiz HTTP400 | A | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
-| 42 | PDF-compatible LaTeX/diagram | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 41 | Functions quiz HTTP400 | A | 35 suallıq XeLaTeX sınağı keçib. Functions və Equations quizlərində HTTP 400 cavabını real sessiyada yoxlamaq lazımdır. |
+| 42 | PDF-compatible LaTeX/diagram | K | Modul, norma, müqayisə işarələri və vektorlar əlavə edildi. Məhdud TeX əmrləri və diaqram bağlamaları saxlanılır. |
 | 43 | Xətalı problem nömrəsi | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 44 | Image/TikZ transport | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 45 | Bütün preview items | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
@@ -152,18 +154,18 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |
 | 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
 | 90 | Request Understanding / Task Planner | Q | Salamlaşma, PDF müzakirəsi, sadə generasiya və konkret redaktələr lokal seçilir. Mürəkkəb niyyətlər Router-ə ötürülür. Ümumi planın təkrar istifadəsi qalır. |
-| 91 | Quiz Topic Distribution Planner | Q | Açıq kvotalar və qalıq bölgüsü lokal yoxlanıb. Sərbəst mətndən bütün kvotaları çıxarmaq qalır. |
-| 92 | Batch-based Quiz Generation | Q | Hər hissədə ən çox 6 sual var. Eyni hissəni iki işçi istəyəndə yalnız biri icra hüququ aldı. Mimo növbəsinə qoşulmayıb. |
+| 91 | Quiz Topic Distribution Planner | Q | Azərbaycan və ingilis dillərində dəstəklənən sorğular üçün mövzu, tip və çətinlik üzrə bölgü təsdiqə çıxır. Sərbəst ifadələrin hamısı tanınmır. |
+| 92 | Batch-based Quiz Generation | K | Təsdiqdən sonra hər hissə üçün ən çox 6 sual Mimo adapterinə ötürülür. İcra standart olaraq sönülüdür. Canlı sınaq gözlənilir. |
 | 93 | Duplicate Question Checker | Q | Normallaşdırılmış sual mətnləri yoxlanır. Eyni mətnli fərqli variantlara müəllim baxır. Semantik yaxınlıq açıqdır. |
-| 94 | Question Count Checker / Missing Question Recovery | Q | Çat çatışmayan sayı göstərir. Yalnız boş yerlərin doldurulması lokal yoxlanıb. Avtomatik davam üçün #95 lazımdır. |
-| 95 | Incremental Artifact Storage / Final Merge | Q | Firestore emulatorunda 5 hissə, 30 reviziya və atomik yazma yoxlanıb. Təkrar cavab, ləğv və gecikmə sınaqları keçdi. Canlı saxlanma yeri və tətbiqə qoşulma qalır. |
+| 94 | Question Count Checker / Missing Question Recovery | K | Arxa plan işçisi 24/30-dan yalnız 25–30-cu suallarla davam etdi. Emulator və imitasiya edilmiş Mimo ilə yoxlanıb. |
+| 95 | Incremental Artifact Storage / Final Merge | Q | 5 hissədən 30 reviziya önizləmə üçün yığıldı. Natamam baxış ayrıca təsdiqlənir. Saxlanma müddəti və alt kolleksiyaların təmizlənməsi qalır. |
 | 96 | General Chat + Auto unification | K | Studio və üzən köməkçidə Auto əsas rejimdir. chat.general, qısa əmrlər və köhnə söhbətlər saxlanılır. |
-| 97 | Real Task Progress / Plan details | Q | İşin server statusu və nəticənin sayı görünür. Çoxhissəli işin canlı hadisələri, büdcəsi və təsdiq ekranı qalır. |
+| 97 | Real Task Progress / Plan details | K | Müəllim bölgünü, çağırış sayını və xərc həddini əvvəlcədən görür. Gedişat serverdə qəbul edilən sualları göstərir. |
 | 98 | Final Request Fulfillment Checker | Q | Say, təkrar, sintaksis, cavab strukturu və tip üzrə yoxlamalar var. Mövzu və çətinliyin mənası, riyazi doğruluq insan baxışı tələb edir. |
 | 99 | Context Manager / Efficient Transfer Routing | Q | Məcburi mətn bütöv qalır. Rejimə görə tarixçə və xülasə azalır. Uzun dialoq üçün əlavə mənbə seçimi qalır. |
-| 100 | Versioned Quiz Artifact / Stable Question References | Q | Bağlı draft versiyası və sual reviziyası yoxlanır. Hazırlanan artefaktın daimi reviziya xəritəsi #95-dən asılıdır. |
+| 100 | Versioned Quiz Artifact / Stable Question References | Q | Hissələrdə sıra və reviziya heşi saxlanır. Draft versiyası yoxlanır. İdxaldan sonra ilkin reviziya ilə daimi əlaqə qalır. |
 | 101 | Targeted Quiz Patches | Q | Q29 lokal seçilir, seçimlər ləqəblə gedir. Bal dəyişməsi modelsizdir. Təsdiqdən əvvəl dəyişiklik və seçilmiş suallarda təkrar xəbərdarlığı göstərilir. Bütün bank üzrə yoxlama yoxdur. |
 | 102 | Layered Memory and Context Compaction | Q | Xülasə üçün ölçü və istifadə həddi əlavə edilib. Lokal quiz oxunuşu AI xülasəsi yaratmır. Uzun dialoq üzrə keyfiyyət sınağı qalır. |
-| 103 | Prompt Budget / Caching / Output Reservation | Q | JSON həcmi, rejim və dəqiq mənbə yoxlanır. Provider tokenləri, keş və çıxış ehtiyatının model üzrə idarəsi açıqdır. |
-| 104 | Workflow Context Handoff | Q | Sorğu və icra identifikatorları hissəyə bağlanır. Gecikən cavab yalnız ilkin sorğu ilə bərpa olunur. Mimo-dan avtomatik nəticə qəbulu qalır. |
-| 105 | Context Efficiency Acceptance | Q | Sintetik bayt müqayisəsi, Q29, 24/30 bərpa və xərclə bağlı dayanma sınaqları keçdi. Canlı token, gecikmə və xərc fərqi ölçülməyib. |
+| 103 | Prompt Budget / Caching / Output Reservation | Q | Sorğu həcmi və xərc həddi yoxlanır. Lokal alət keş, giriş və çıxış tokenlərini Mimo ixracından ayırır. Model üzrə çıxış ehtiyatı qalır. |
+| 104 | Workflow Context Handoff | Q | Hissə sorğusu, Mimo işi və mövcud olduqda model icrası ayrılır. Nəticə avtomatik oxunur. Qeyri-müəyyən ödənişli sorğuların uzlaşdırılması qalır. |
+| 105 | Context Efficiency Acceptance | Q | Q29, 24/30 bərpa və xərc qeydlərinin tutuşdurulması sintetik sınaqdan keçdi. Canlı token, vaxt və xərc fərqi ölçülməyib. |

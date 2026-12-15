@@ -19,6 +19,9 @@ export function canUseMimoTeacherChat(session = getSession()) {
 export function mimoChatErrorMessage(error) {
   const reason = String(error?.details?.reason || error?.details?.code || "");
   const code = String(error?.code || "").replace(/^functions\//, "");
+  if(reason==="INVALID_DISTRIBUTION")return "Check the topic counts. Try 30 questions: 10 easy algebra, 20 hard geometry.";
+  if(reason==="QUIZ_BUDGET_LIMIT")return "This plan exceeds the generation budget. Use fewer groups or questions.";
+  if(reason==="PLAN_CHANGED")return "The plan changed. Review it again before starting.";
   if(reason==="CONTEXT_TOO_LONG")return "The selected source exceeds the prompt budget. Choose a shorter excerpt or fewer questions. Nothing was sent to Mimo.";
   if(reason==="CHAT_BUSY")return "Another AI job is running. Inspect Jobs before sending again.";
   if (reason === "RATE_LIMITED") {
@@ -132,12 +135,12 @@ export function mimoHistoryErrorMessage(error) {
 
 /** Owner-scoped, server-authenticated history shared by AI Studio and Ask AI popups. */
 export async function teacherChatHistory(action, options = {}) {
-  if (!["draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.status","chat.cancel","chat.jobs","chat.related","chat.list", "chat.get", "chat.update", "chat.delete", "job.update", "job.cancel","document.source"].includes(action)) throw new Error("Unknown history operation");
+  if (!["quiz.plan","quiz.start","quiz.review","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.status","chat.cancel","chat.jobs","chat.related","chat.list", "chat.get", "chat.update", "chat.delete", "job.update", "job.cancel","document.source"].includes(action)) throw new Error("Unknown history operation");
   const before = getSession();
   if (!canUseMimoTeacherChat(before)) throw new Error("Verified teacher access is required.");
   const services = await getFirebaseServices();
   if(before.epoch!==getSession().epoch||before.user.uid!==getSession().user?.uid)throw new Error("Your session changed.");
-  const fn = services.functionsSDK.httpsCallable(services.functions, "mimoAiHub", {timeout:["draft.plan","chat.route","document.source"].includes(action)?105000:30000});
+  const fn = services.functionsSDK.httpsCallable(services.functions, "mimoAiHub", {timeout:["chat.status","quiz.review","draft.plan","chat.route","document.source"].includes(action)?105000:30000});
   const result = await fn({action,...options});
   const after = getSession();
   if (before.epoch !== after.epoch || before.user.uid !== after.user?.uid ||

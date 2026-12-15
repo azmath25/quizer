@@ -132,3 +132,10 @@ test("workflow pins must be complete and limits may only be reduced",async()=>{
   for(const policy of [{maxMicrousd:50001},{maxMicrousd:0},{workflowId:"x"},{version:2},{origin:"external"}])
     assert.throws(()=>workflowPolicy("chat.general",config,JSON.stringify({"chat.general":policy})),{code:"MIMO_NOT_CONFIGURED"});
 });
+
+test("#103 retain the underlying model run separately from the typed job",async()=>{
+  const {client}=fake({...done,inline_revision:result({execution:{...reply.execution,run_id:output}})});
+  const value=await client.getRun({runId:job});
+  assert.equal(value.runId,job);
+  assert.equal(value.usageRunId,output);
+});
