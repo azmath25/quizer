@@ -51,7 +51,7 @@ npm ci --prefix functions --no-audit --no-fund
 npm run prepare:backend
 npm run verify:static
 npm run build
-for p in js/components/{shell,ui,action-menu,ai-chat-markdown,assistant,job-list}.js js/services/{quiz-pdf,mimo-chat}.js js/pages/{ai-studio,quiz}.js js/core/router.js functions/src/index.js functions/src/mimo/{ai-hub,batch,extraction,chat-jobs,quiz-pdf-source,capabilities,teacher-chat,draft-agent,memory-store}.js functions/src/api/{accounts,quizzes}.js functions/src/jobs/sweeper.js functions/src/prod1/secondary-worker.js; do node --check "$p"; done
+for p in js/components/{shell,ui,action-menu,ai-chat-markdown,assistant,job-list}.js js/services/{quiz-pdf,mimo-chat,mimo-extraction}.js js/pages/{ai-studio,quiz}.js js/core/router.js functions/src/index.js functions/src/mimo/{ai-hub,batch,extraction,chat-jobs,quiz-pdf-source,capabilities,teacher-chat,draft-agent,memory-store,route-turn,quiz-read}.js functions/src/api/{accounts,quizzes}.js functions/src/jobs/sweeper.js functions/src/prod1/secondary-worker.js; do node --check "$p"; done
 test -f dist/ai.html
 test ! -d dist/functions
 test ! -d dist/private
@@ -60,8 +60,10 @@ echo "FINAL_PATCH_PLAN_PASS $QPIN"
 [[ "$MODE" == --apply ]] || exit 0
 stage=functions
 fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; }
-fb deploy --only functions:mathquiz:api,functions:mathquiz:processJob,functions:mathquiz:scheduledMaintenance,functions:mathquiz:mimoTeacherChat,functions:mathquiz:mimoAiHub,functions:mathquiz:mimoAiMemorySweep,functions:mathquiz:mimoQuizPdf
-for fn in api processJob scheduledMaintenance mimoTeacherChat mimoAiHub mimoAiMemorySweep mimoQuizPdf; do
+PATCH_FUNCTIONS=(api processJob scheduledMaintenance mimoTeacherChat mimoAiHub mimoAiMemorySweep mimoQuizPdf mimoBatchStart mimoBatchList mimoBatchStatus mimoBatchReconcile mimoBatchRetryPage mimoBatchRetryDocument mimoBatchResumeBudget mimoBatchSweep)
+ONLY=$(printf "functions:mathquiz:%s," "${PATCH_FUNCTIONS[@]}")
+fb deploy --only "${ONLY%,}"
+for fn in "${PATCH_FUNCTIONS[@]}"; do
   gcloud functions describe "$fn" --gen2 --region "$REGION" --project "$PROJECT" --format=json |
     python3 -c 'import json,sys; d=json.load(sys.stdin); e=d["serviceConfig"]["environmentVariables"]; sys.exit(0 if d["state"]=="ACTIVE" and e.get("QUIZER_MIMO_NEXT")=="true" and e.get("QUIZER_PROD1_ENABLED")=="true" else 1)'
 done
