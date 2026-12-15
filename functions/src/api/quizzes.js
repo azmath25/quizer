@@ -708,6 +708,8 @@ define("getJob", "user", ["jobId"], async (c, r) => {
     bankOnly:job.kind==="import"&&job.input?.bankOnly===true,
     stagedCount:job.status==="staging"?(job.stagedBatches??[]).reduce((n,b)=>n+b.keys.length,0):null,
     status: job.status,
+    archived:job.archived===true,removed:job.removed===true,
+    canCancel:job.status==="failed"||job.status==="queued"&&job.kind.startsWith("export")||job.kind==="import"&&job.status==="staging"&&job.input?.background===true&&!job.manifest,
     progress: job.progress,
     result: job.result,
     error: job.error,
