@@ -11,11 +11,24 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now}){
   async function start(turn,send,source={}){
     const doc=ref(turn.uid,turn.requestId),digest=hash(JSON.stringify([turn,source]));
     const row={...turn,threadId:turn.threadId||randomUUID(),digest,status:"starting",createdAt:now(),nextAt:now()+150000};
+    // One active typed generation per account across tabs. The guard points
+    // at the durable job rather than a browser timeout or an arbitrary lease.
+    // Completed/cancelled jobs do not block subsequent submissions.
+    const guard=db.doc("mimoChatGuards/"+turn.uid);
     const existing=await db.runTransaction(async tx=>{
       const snap=await tx.get(doc);
-      if(!snap.exists){tx.create(doc,row);return null;}
-      if(snap.data().digest!==digest)fail("REQUEST_ID_CONFLICT");
-      return snap.data();
+      if(snap.exists){
+        if(snap.data().digest!==digest)fail("REQUEST_ID_CONFLICT");
+        return snap.data();
+      }
+      const previous=(await tx.get(guard)).data();
+      if(typeof previous?.requestId==="string"&&previous.requestId!==turn.requestId){
+        const other=(await tx.get(ref(turn.uid,previous.requestId))).data();
+        if(other?.uid===turn.uid&&["starting","running"].includes(other.status))fail("CHAT_BUSY");
+      }
+      tx.create(doc,row);
+      tx.set(guard,{requestId:turn.requestId,updatedAt:now()});
+      return null;
     });
     if(existing)return receipt(existing);
     try{
