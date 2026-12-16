@@ -16,6 +16,12 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 - [x] Linked Work sənədləri, batch işlərini və quiz importlarını saxlayır. Ayrı problem yaratma və ümumi söhbət siyahıya düşmür. Aktiv link dəyişəndə əvvəlki işlər saxlanır. Xülasə 100 chat işi, 50 tək sənəd, 20 batch, 20 import və 30 quiz ilə məhdudlaşır. Əvvəllər əlaqəsi yazılmamış işlər avtomatik bərpa edilmir. İlk 100-lük sorğu bütün tarixçənin ən son 100 işi olacağına təminat vermir.
 - [x] Planşet menyusu genişlənəndə ayrıca sətirdə açılır. Kiçik ekranlarda görünüş və hesab düymələri böyüdülüb. Natamam LaTeX sonrakı abzası udmur.
 
+## 16 dekabr 2026 · Şəkil göndəriləndə MIMO_OUTCOME_UNKNOWN
+
+- [ ] **P1 · #83** — `d0d8093` versiyasında birbaşa şəkil göndərməni düzəlt. `mimoAiHub` funksiyası `fetchImpl` vermədən yaradılır. `directImageBinding` həmin dəyəri `createExtractionTransport` funksiyasına ötürür. Şəkli Mimo-ya yükləyərkən `undefined` funksiya kimi çağırılır. Ümumi `catch` bunu `MIMO_OUTCOME_UNKNOWN` kimi göstərir. Bu konkret xəta sorğu Mimo-ya çıxmamış baş verir. Həqiqi şəbəkə xətası da eyni kodu verə bilər.
+- **Lokal sübut** — Firebase-də olduğu kimi `createAiHub` çağırışında `fetchImpl` vermədən, yalnız `globalThis.fetch` üçün imitasiya ilə xəta təkrarlandı. Mövcud şəkil testi `fetchImpl` verdiyi üçün problemi tutmur. Ayrı sınaq nüsxəsində `functions/src/mimo/extraction.js` daxilində `createExtractionTransport(projectKey, fetchImpl = globalThis.fetch)` ilə 91/91 test keçdi. Düzəliş hələ tətbiq edilməyib.
+- **Qəbul sınağı** — Həmin testi saxla. Eyni sorğu identifikatoru ilə yalnız bir yükləmə və bir `qnext_image_direct` icrası başlasın. Cavab söhbətdə saxlanılsın. Həqiqi şəbəkə xətasında ödənişli sorğu avtomatik təkrarlanmasın. AI Studio və üzən köməkçidə PNG/JPEG ilə canlı yoxlama qalır.
+
 ## 16 dekabr 2026 · Auto rejimində mesajın gec görünməsi
 
 - [ ] **P1 · #4, #6, #96** — AI Studio-da Auto rejimində adi mətn göndəriləndə “Thinking…” görünür, amma mətn yazı sahəsində qalır. Gecikmə zamanı yazılan növbəti mesajın silinməsi riski də var.
@@ -173,7 +179,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 80 | Minimum-cost AI acceptance / bugfix | Q | Əvvəlki Router v2 sınağı 1 çağırış, $0.000155. Şəkil, PDF və redaktə qəbulu açıqdır. |
 | 81 | Chat quiz LaTeX renderer | K | Natamam LaTeX düzəldilib. Real riyazi məzmunla son baxış |
 | 82 | Chat Linked Work right panel | Q | Batch və import əlaqələri əlavə edilib. Tam tarixçənin səhifələnməsi qalır |
-| 83 | Image Chat issue | Q | Şəkil marşrutu və göstərilməsi yoxlanıb. İlkin provider xətası açıqdır |
+| 83 | Image Chat issue | Q | Birbaşa şəkil yükləməsində MIMO_OUTCOME_UNKNOWN təkrarlandı. 16 dekabr qeydinə bax. İlkin provider xətası ayrıca açıqdır. |
 | 84 | Quiz retrieval + hybrid Auto | Q | Router v2 yayımlanmışdı. Yeni lokal marşrutların real hesablarla qəbulu qalır. |
 | 85 | Document Input + Results + page selection | K | Seçilmiş səhifələr, sahiblik və heş testləri keçib. Canlı retry və original preview qalır |
 | 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |
