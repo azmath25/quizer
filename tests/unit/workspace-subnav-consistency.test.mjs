@@ -8,7 +8,7 @@ const pages=[
   ["activity","js/pages/activity.js","Activity"],
   ["problems","js/pages/problems.js","Problem bank"],
   ["manage","js/pages/quiz-manage.js","Quiz management"],
-  ["create/edit","js/pages/quiz-editor.js","Creation method"],
+  ["create/edit","frontend/src/quiz-editor.tsx","Creation method"],
   ["admin","js/pages/admin.js","Administration"],
 ];
 
@@ -16,18 +16,18 @@ test("Every public workspace submenu uses the shared anchored class",()=>{
   for(const [name,file,label] of pages){
     const content=read(file);
     assert.match(content,new RegExp(
-      'class="tabs workspace-subnav" role="tablist" aria-label="'+label+'"'),
+      'class(?:Name)?="tabs workspace-subnav" role="tablist" aria-label="'+label+'"'),
       name+" must use the page-level subnav component");
   }
-  assert.match(read("js/pages/quiz-editor.js"),
-    /class="tabs workspace-subnav mobile-editor-tabs" role="tablist" aria-label="Quiz editor"/);
+  assert.match(read("frontend/src/quiz-editor.tsx"),
+    /className="tabs workspace-subnav mobile-editor-tabs" role="tablist" aria-label="Quiz editor"/);
 });
 
 test("Primary menus precede variable-height headings and administration instructions",()=>{
   for(const [name,file,label] of pages){
     const src=read(file);
-    const head=src.indexOf("pageHead(");
-    const tabs=src.indexOf('class="tabs workspace-subnav"');
+    const head=src.indexOf(file.endsWith(".tsx")?'className="page-heading"':"pageHead(");
+    const tabs=src.search(/class(?:Name)?="tabs workspace-subnav"/);
     assert(tabs>=0&&head>tabs,name+" must precede its heading");
     const gap=src.slice(tabs,head);
     assert(!gap.includes('class="admin-intro"'),
@@ -36,11 +36,10 @@ test("Primary menus precede variable-height headings and administration instruct
   const admin=read("js/pages/admin.js");
   assert(admin.indexOf("admin-intro")>
     admin.indexOf('class="tabs workspace-subnav"'));
-  const editor=read("js/pages/quiz-editor.js");
+  const editor=read("frontend/src/quiz-editor.tsx");
   const editIndex=editor.indexOf('aria-label="Quiz editor"');
   assert(editIndex>0);
-  assert(editor.indexOf("<div data-message></div><form id=",
-    editIndex)>editIndex,"Editor keeps its error/status destination after tabs");
+  assert(/<div data-message=""><\/div>\s*<form id=/.test(editor.slice(editIndex)),"Editor keeps its error/status destination after tabs");
 });
 
 test("Only primary menus share normal-flow geometry, nested preview tabs remain independent",()=>{
@@ -49,8 +48,8 @@ test("Only primary menus share normal-flow geometry, nested preview tabs remain 
   assert.match(css,/position: static;/);
   assert.match(css,/min-height: 52px/);
   assert.match(css,/min-height: 44px;\s*flex-shrink: 0;/);
-  const editor=read("js/pages/quiz-editor.js");
-  assert.match(editor,/class="tabs mobile-editor-tabs" role="tablist" aria-label="Import preview"/);
-  assert.doesNotMatch(editor,/class="tabs workspace-subnav mobile-editor-tabs" role="tablist" aria-label="Import preview"/);
+  const editor=read("frontend/src/quiz-editor.tsx");
+  assert.match(editor,/className="tabs mobile-editor-tabs" role="tablist" aria-label="Import preview"/);
+  assert.doesNotMatch(editor,/className="tabs workspace-subnav mobile-editor-tabs" role="tablist" aria-label="Import preview"/);
   assert.match(css,/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
 });

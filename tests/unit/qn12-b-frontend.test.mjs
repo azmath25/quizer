@@ -73,8 +73,10 @@ test("QN12-B fail-closed prefetch bounds and renderer contracts",async()=>{
     Array.from({length:501},(_,i)=>"itm_"+i),async()=>{}),TypeError);
   assert.match(source,/fetchBatch\(ordered\.slice\(i,i\+20\)\)/);
   assert.match(source,/Promise\.allSettled\(ids\.map\(fetchItem\)\)/);
-  assert.match(source,/aria-current="step"/);
-  assert.match(source,/\.focus\(\{preventScroll:true\}\)/);
+  const view=readFileSync(new URL("../../frontend/src/quiz.tsx",import.meta.url),"utf8");
+  assert.match(view,/aria-current=\{i === index \? 'step' : undefined\}/);
+  // React keeps the focused button mounted as the answer changes.
+  assert.match(view,/key=\{id\}\s+type="button"\s+data-index=\{i\}/);
   const warm=source.slice(source.indexOf("async function warmNearby()"),
     source.indexOf("async function showQuestion()"));
   assert.doesNotMatch(warm,/loadImages\(/);
@@ -114,7 +116,7 @@ test("QN12-B keyboard tabset supports arrows, Home, End and one active tab",()=>
 });
 test("QN12-B author/import tabs expose labelled panels and keyboard bindings",()=>{
   const editor=readFileSync(new URL("../../js/pages/quiz-editor.js",
-    import.meta.url),"utf8");
+    import.meta.url),"utf8")+readFileSync(new URL("../../frontend/src/quiz-editor.tsx",import.meta.url),"utf8");
   for(const id of ["create-import-tab","create-blank-tab",
     "import-edit-tab","import-preview-tab","quiz-edit-tab","quiz-preview-tab"])
     assert(editor.includes('id="'+id+'"'));
@@ -122,7 +124,7 @@ test("QN12-B author/import tabs expose labelled panels and keyboard bindings",()
     assert(editor.includes('bindAccessibleTabs(root,"'+selector+'"'));
   assert.match(editor,/aria-controls="import-panel"/);
   assert.match(editor,/id="import-panel" role="tabpanel"/);
-  assert.match(editor,/id="quiz-preview-panel" role="tabpanel"/);
+  assert.match(editor,/id="quiz-preview-panel"\s+role="tabpanel"/);
 });
 
 test("QN12-B global quiz hotkeys leave radio/keyboard controls alone",()=>{

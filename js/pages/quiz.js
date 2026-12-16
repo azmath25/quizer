@@ -20,27 +20,18 @@ import {
 } from "../services/recovery.js";
 import { getSession } from "../firebase-client.js";
 import {
-  pageHead,
-  linkButton,
-  loading,
-  empty,
   e,
-  badge,
-  date,
-  duration,
   points,
-  notice,
   action,
   busy,
   message,
   dialog,
   confirmDialog,
-  icon,
 } from "../components/ui.js";
-import { latexHTML, typeset, clearMath } from "../components/math-content.js";
+import { typeset, clearMath } from "../components/math-content.js";
 import { loginURL } from "../core/navigation.js";
 import { showQuizRules } from "./quiz-rules.js";
-export async function mount(root, session) {
+export async function mount(root, session, ui) {
   const params = new URLSearchParams(location.search),
     attemptId = params.get("attempt"),
     quizId = params.get("id"),
@@ -63,16 +54,10 @@ export async function mount(root, session) {
       } finally { clearTimeout(timer); }
     }
     if (!root.isConnected || getSession().epoch !== session.epoch) return;
-    return runner(root, attempt, session);
+    return runner(root, attempt, session, ui);
   }
   if (!quizId) {
-    root.innerHTML =
-      pageHead("Choose a quiz") +
-      empty(
-        "No quiz selected",
-        "Browse the available quizzes to get started.",
-        linkButton("Browse quizzes", "quizzes.html"),
-      );
+    ui.empty();
     return;
   }
   const q = await api("getQuizOverview", { quizId });
@@ -89,7 +74,8 @@ export async function mount(root, session) {
     ROLE_REQUIRED: "Teacher approval required",
     RESOURCE_UNAVAILABLE: "This quiz is not available for new attempts",
   };
-  root.innerHTML = `<div class="quiz-overview"><div class="page-heading">${linkButton("All quizzes", "quizzes.html", "ghost")}</div><section class="panel flush"><div class="overview-header">${badge(q.subject || "Mathematics", "blue")} ${badge(q.accessMode === "approval" ? "Teacher approval" : "Open access")}<h1>${e(q.title)}</h1><p>${e(q.description)}</p><p>By ${e(q.ownerDisplayName || "Teacher")}</p></div><div class="overview-body"><div class="quiz-facts"><div><strong>${q.questionCount ?? "—"}</strong><span>Problems</span></div><div><strong>${q.totalPoints === null ? "—" : points(q.totalPoints)}</strong><span>Points</span></div><div><strong>${duration(q.durationSeconds)}</strong><span>Time limit</span></div></div>${q.opensAt || q.closesAt ? `<p class="muted small">${q.opensAt ? "Opens " + date(q.opensAt) : ""}${q.closesAt ? " · Closes " + date(q.closesAt) : ""}</p>` : ""}<p class="muted small">${q.maxAttempts === null ? "Unlimited attempts" : `${q.maxAttempts + q.extraAttempts} attempts allowed · ${q.attemptCount} used`}</p>${q.reason ? notice(labels[q.reason] || "You cannot start this quiz right now.", q.reason === "ACCESS_PENDING" ? "info" : "warning") : ""}<div data-message></div><div class="actions">${q.activeAttemptId ? linkButton("Resume attempt", `quiz.html?attempt=${q.activeAttemptId}`, "primary", "arrow") : !session.user ? linkButton("Sign in", loginURL(), "primary") : q.canStart || retrySource ? `<button class="button primary" id="start">${retrySource ? "Review retry rules" : "Start quiz"}</button>` : q.canRequest ? '<button class="button primary" id="request-access">Request access</button>' : q.reason === "EMAIL_UNVERIFIED" ? linkButton("Open profile", "profile.html", "primary") : ""}${session.user ? linkButton("My attempts", "activity.html", "secondary") : ""}${q.canManage ? linkButton("Manage quiz", `quiz-manage.html?id=${quizId}`, "secondary") : ""}</div><hr><p class="muted small">Your answers are saved during the quiz. The quiz’s teacher can see saved responses, results and the times responses were changed. Written responses require teacher marking.</p></div></section></div>`;
+  if(!root.isConnected || getSession().epoch!==session.epoch)return;
+  ui.overview({q,quizId,signedIn:!!session.user,retry:!!retrySource,reason:labels[q.reason]});
   action(root, "#start", () => {
     showQuizRules(root, retrySource ? {...q, retrySourceAttemptId: retrySource} : q, {
       begin: () => api("startAttempt", {
@@ -98,7 +84,7 @@ export async function mount(root, session) {
       }),
       started: async (attempt) => {
         history.replaceState(null, "", `quiz.html?attempt=${encodeURIComponent(attempt.attemptId)}`);
-        await runner(root, attempt, session);
+        await runner(root, attempt, session, ui);
       },
     });
   });
@@ -113,7 +99,7 @@ export async function mount(root, session) {
     location.reload();
   });
 }
-async function runner(root, initial, session) {
+async function runner(root, initial, session, ui) {
   let a = initial;
   if (a.status !== "active") {
     go(`results.html?id=${a.attemptId}`, { replace: true });
@@ -143,7 +129,8 @@ async function runner(root, initial, session) {
   let serverBase = Date.parse(a._serverTime),
     basePerf = performance.now(),
     lastWarning = 0;
-  root.innerHTML = `<div class="runner-top"><div class="runner-title"><h1>${e(a.quizTitle)}</h1><p>Attempt ${a.ordinal}${a.attemptKind === "retry_incorrect" ? " · Retry incorrect problems" : ""}</p></div></div><div class="runner-mobile-bar" aria-label="Quiz time and position"><button type="button" id="mobile-question-position" class="runner-mobile-position" aria-label="Open problem navigator" aria-controls="question-grid">Problem 1 of ${a.order.length}</button><div class="timer" id="timer-mobile" role="timer" aria-label="Time remaining">${icon("clock")}<span>—</span></div></div><div class="progress-track"><span id="quiz-progress"></span></div><div class="sr-only" aria-live="polite" id="timer-announcement"></div><div data-message></div><div class="runner-layout"><div><section class="panel runner-question" id="question-panel">${loading()}</section><div class="runner-footer"><button class="button secondary" id="previous">Previous</button><div class="runner-save-feedback"><span class="save-indicator" id="save-status" role="status" aria-live="polite">Restoring answers…</span><div class="actions" id="save-actions" hidden><button class="button secondary small" id="retry-save">Retry saving</button><button class="button secondary small" id="resolve-conflict" hidden>Review conflicting answer</button></div></div><button class="button primary" id="next">Next problem ${icon("arrow")}</button></div></div><aside class="panel runner-sidebar"><div class="runner-sidebar-timer"><span class="muted small">Time remaining</span><div class="timer" id="timer" role="timer" aria-label="Time remaining">${icon("clock")}<span>—</span></div></div><div class="runner-sidebar-content"><h2>Problems</h2><p id="answered-count"></p><div class="question-grid" id="question-grid"></div><p>Blue: answered · flag icon: flagged</p><p class="kbd-hint"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>1</kbd>–<kbd>4</kbd> choose · <kbd>F</kbd> flag · <kbd>S</kbd> star</p><div class="flag-list" id="flag-list"></div><button class="button primary" id="submit">Submit quiz</button><button class="button ghost" id="abandon">Leave and end attempt</button></div></aside></div>`;
+  root.querySelector(".quiz-rules")?.remove();
+  ui.runner(a);
   const question = root.querySelector("#question-panel"),
     saveStatus = root.querySelector("#save-status");
   // The fixed bottom navigation varies in height with safe-area, zoom and
@@ -196,22 +183,9 @@ async function runner(root, initial, session) {
       position.setAttribute("aria-label", `Problem ${index + 1} of ${a.order.length}. Open problem navigator`);
     }
     const gridNode = root.querySelector("#question-grid");
-    // Rebuilding this grid must not discard keyboard/switch focus.
-    const focused = gridNode.contains(document.activeElement)
-      ? Number(document.activeElement.dataset.index) : null;
-    gridNode.innerHTML = a.order
-      .map(
-        (itemId, i) =>
-          `<button type="button" data-index="${i}" class="${i === index ? "current " : ""}${answers.get(itemId)?.value?.trim() || a.answeredItemIds?.includes(itemId) ? "answered " : ""}${flagged.has(itemId) ? "flagged" : ""}" ${i === index ? 'aria-current="step"' : ""} aria-label="Problem ${i + 1}${flagged.has(itemId) ? ", flagged" : ""}" ${!a.settings.allowBack && i !== a.currentFrontier ? "disabled" : ""}>${i + 1}</button>`,
-      )
-      .join("");
-    if(focused !== null && Number.isInteger(focused))
-      gridNode.querySelectorAll("button")[focused]?.focus({preventScroll:true});
-    const flagList = root.querySelector("#flag-list");
-    flagList.hidden = !flagged.size;
-    flagList.innerHTML = flagged.size
-      ? `<strong>Flagged</strong>${a.order.map((id, i) => (flagged.has(id) ? `<button type="button" class="button ghost small" data-index="${i}" ${!a.settings.allowBack && i !== a.currentFrontier ? "disabled" : ""}>${icon("flag")}Problem ${i + 1}</button>` : "")).join("")}`
-      : "";
+    ui.grid(gridNode,root.querySelector("#flag-list"),a,index,flagged,itemId=>
+      pending.has(itemId) ? !!pending.get(itemId).value.trim()
+        : !!(answers.get(itemId)?.value?.trim() || a.answeredItemIds?.includes(itemId)));
     root
       .querySelectorAll("[data-index]")
       .forEach(
@@ -387,7 +361,7 @@ async function runner(root, initial, session) {
     let diagnostic=false;try{diagnostic=sessionStorage.getItem('quizer:perf')==='1';}catch{}
     const itemId = a.order[index];
     const cacheReady=ready.has(itemId);
-    if (!ready.has(itemId)) question.innerHTML = loading("Loading problem…");
+    if (!ready.has(itemId)) ui.waiting(question);
     const item = await fetchItem(itemId);
     const fetched=performance.now();
     if (stopped || view !== viewSequence || getSession().epoch !== epoch) return;
@@ -410,7 +384,8 @@ async function runner(root, initial, session) {
     );
     if (view !== viewSequence || stopped) return;
     clearMath(question);
-    question.innerHTML = `<div class="question-meta"><strong>PROBLEM ${index + 1} OF ${a.order.length}</strong><div class="actions"><span>${points(item.points)} points</span><button class="button ghost small" id="star" type="button" aria-pressed="${isStarred(itemRef(a.quizId, itemId))}" aria-label="${isStarred(itemRef(a.quizId, itemId)) ? "Remove star from problem" : "Star problem"}">${starLabel(isStarred(itemRef(a.quizId, itemId)))}</button><button class="button ghost small" id="flag" type="button" aria-pressed="${flagged.has(itemId)}" aria-label="${flagged.has(itemId) ? "Remove flag from problem" : "Flag problem"}">${flagLabel(flagged.has(itemId))}</button></div></div><div class="math-content">${latexHTML(item.statementLatex, images)}</div>${item.type === "choice" ? `<fieldset class="choices"><legend class="sr-only">Choose one answer</legend>${options.map((o, i) => `<label class="choice"><input name="answer" type="radio" value="${e(o.id)}" ${current === o.id ? "checked" : ""}><span class="choice-letter">${String.fromCharCode(65 + i)}</span><div class="math-content">${latexHTML(o.textLatex, images)}</div></label>`).join("")}<button class="button ghost small" type="button" id="clear-answer">Clear selection</button></fieldset>` : `<div class="answer-area"><label class="field"><span>${item.answerMode === "manual" ? "Your written response" : "Your answer"}</span>${item.answerMode === "manual" ? `<textarea id="answer-text" maxlength="10000" rows="6" placeholder="Write your answer">${e(current)}</textarea>` : `<input id="answer-text" value="${e(current)}" maxlength="500" autocomplete="off" placeholder="Enter a number, expression or short answer">`}</label><p class="muted small">${item.answerMode === "manual" ? "This response is marked by your teacher." : "Typed answers are automatically graded; handwritten answers are teacher graded."}</p></div>`}`;
+    ui.question(question,view,{item,current,index,count:a.order.length,images,options,
+      star:isStarred(itemRef(a.quizId,itemId)),flag:flagged.has(itemId)});
     for (const img of question.querySelectorAll("img")) {
       img.loading="eager";
       if (img.getAttribute("src") === pendingImageURL)
@@ -459,7 +434,6 @@ async function runner(root, initial, session) {
       on ? flagged.add(itemId) : flagged.delete(itemId);
       flagBtn.setAttribute("aria-pressed", String(on));
       flagBtn.setAttribute("aria-label", on ? "Remove flag from problem" : "Flag problem");
-      flagBtn.innerHTML = flagLabel(on);
       grid();
       queueFlags();
     };
@@ -571,10 +545,6 @@ async function runner(root, initial, session) {
     }
     if (pending.size) return flush();
   }
-  // Keep visible captions constant: active state is conveyed by aria-pressed
-  // and the filled icon, never by changing the button's measured width.
-  const flagLabel = () => icon("flag") + "Flag";
-  const starLabel = () => icon("star") + "Star";
   function sendUiState(){
     clearTimeout(uiTimer);uiTimer=null;
     if(!uiDirty||getSession().epoch!==epoch)return flagChain;
@@ -603,7 +573,6 @@ async function runner(root, initial, session) {
     const on = isStarred(itemRef(a.quizId, a.order[index]));
     b.setAttribute("aria-pressed", String(on));
     b.setAttribute("aria-label", on ? "Remove star from problem" : "Star problem");
-    b.innerHTML = starLabel(on);
   }
   loadStars().catch(() => {});
   let syncChain = Promise.resolve();
@@ -628,7 +597,7 @@ async function runner(root, initial, session) {
       question.querySelector("canvas")?.dispatchEvent(new Event("quizer-finish-ink"));
       index=target;rememberCursor();queueFlags();
       if(pending.size)void flush().catch(()=>{});
-      void showQuestion().catch(error=>{if(!stopped&&index===target){question.innerHTML=notice(error.message||"Could not load problem.","warning")+'<button class="button secondary" id="retry-local-question">Retry</button>';question.querySelector("#retry-local-question").onclick=()=>void showQuestion().catch(err=>saveLabel(err.message,true));}});
+      void showQuestion().catch(error=>{if(!stopped&&index===target){ui.failure(question,error.message||"Could not load problem.",false);question.querySelector("#retry-local-question").onclick=()=>void showQuestion().catch(err=>saveLabel(err.message,true));}});
       question.scrollIntoView({block:"start",behavior:scrollBehavior()});
       return;
     }
@@ -911,11 +880,7 @@ async function runner(root, initial, session) {
     await showQuestion();
   } catch (error) {
     if (!stopped) {
-      question.innerHTML = `<div class="notice warning" role="alert">
-        Could not load the problem. Your attempt is still running.
-        <p>${e(error?.message || "Please check your connection.")}</p>
-        <button type="button" class="button secondary" id="retry-question">Retry loading</button>
-      </div>`;
+      ui.failure(question,error?.message||"Please check your connection.",true);
       question.querySelector("#retry-question")?.addEventListener("click", () => {
         showQuestion().catch((err) => saveLabel(err.message || "Could not load problem.", true));
       });

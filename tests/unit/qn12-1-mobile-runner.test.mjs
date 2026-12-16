@@ -2,13 +2,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const js=readFileSync(new URL("../../js/pages/quiz.js",import.meta.url),"utf8");
+const view=readFileSync(new URL("../../frontend/src/quiz.tsx",import.meta.url),"utf8");
+const js=view+readFileSync(new URL("../../js/pages/quiz.js",import.meta.url),"utf8");
 const css=readFileSync(new URL("../../assets/css/pages/quiz.css",import.meta.url),"utf8");
 const layout=readFileSync(new URL("../../assets/css/layout.css",import.meta.url),"utf8");
 const device=readFileSync(new URL("../../js/core/device.js",import.meta.url),"utf8");
 
 test("QN12.1 saving, errors and retry feedback remain visible on touch",()=>{
-  assert.match(js,/class="runner-save-feedback"/);
+  assert.match(js,/className="runner-save-feedback"/);
   assert.match(js,/id="save-status" role="status" aria-live="polite"/);
   assert.match(js,/id="retry-save"/);
   assert.match(js,/id="resolve-conflict"/);
@@ -43,11 +44,12 @@ test("QN12.1 resize observer measures navbar and removes listeners on teardown",
 });
 
 test("QN12.1 flags keep steady geometry and no-back flagged links are disabled",()=>{
-  assert.match(js,/const flagLabel = \(\) => icon\("flag"\) \+ "Flag";/);
-  assert.match(js,/const starLabel = \(\) => icon\("star"\) \+ "Star";/);
+  assert.match(view,/<Flag className="icon"[^>]*\/>\s*Flag\s*<\/button>/);
+  assert.match(view,/<Star className="icon"[^>]*\/>\s*Star\s*<\/button>/);
   assert.match(css,/\.question-meta #flag,\s*\.question-meta #star\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*84px;[^}]*flex:\s*0 0 auto/s);
   assert.match(js,/flagged\.has\(id\)/);
-  assert.match(js,/\!a\.settings\.allowBack && i !== a\.currentFrontier \? "disabled" : ""/);
+  assert.match(view,/!a\.settings\.allowBack && i !== a\.currentFrontier/);
+  assert.equal(view.match(/disabled=\{locked\(i\)\}/g)?.length,2);
 });
 
 test("QN12.1 timer digits remain fixed width",()=>{

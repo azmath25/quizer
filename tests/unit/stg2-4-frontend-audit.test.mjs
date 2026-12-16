@@ -15,7 +15,7 @@ const data={
     'projectId:"quizer-staging-az26",appId:"1:509423933910:web:bce54427cd2e87af076c77",'+
     'authDomain:"quizer-staging-az26.firebaseapp.com"',
   "js/pages/quiz.js":
-    'const flagLabel = () => icon("flag") + "Flag";flagBtn.setAttribute("aria-pressed","true");',
+    'button({id:"flag","aria-pressed":on,children:[icon(),"Flag"]});button({id:"star","aria-pressed":on,children:[icon(),"Star"]});',
   "assets/css/pages/quiz.css":"#flag { min-width: 84px; }",
 };
 function fixture(callback){

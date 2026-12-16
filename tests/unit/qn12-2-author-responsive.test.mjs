@@ -7,7 +7,7 @@ const root = new URL("../../",import.meta.url);
 const read = p => readFileSync(new URL(p,root),"utf8");
 const editor=read("assets/css/pages/editor.css");
 const bank=read("js/pages/problems.js");
-const quiz=read("js/pages/quiz-editor.js");
+const quiz=read("js/pages/quiz-editor.js")+read("frontend/src/quiz-editor.tsx");
 const form=read("js/components/problem-form.js");
 const device=read("js/core/device.js");
 const layout=read("assets/css/layout.css");

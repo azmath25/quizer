@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const read=(path)=>readFileSync(new URL("../../"+path,import.meta.url),"utf8");
-const runner=read("js/pages/quiz.js");
+const runner=read("js/pages/quiz.js")+read("frontend/src/quiz.tsx");
 const rules=read("js/pages/quiz-rules.js");
 const results=read("js/pages/results.js");
 const quizCSS=read("assets/css/pages/quiz.css");
@@ -11,9 +11,10 @@ const homeCSS=read("assets/css/pages/home.css");
 const manage=read("js/pages/quiz-manage.js");
 
 test("desktop timer is in the Problems rail, and mobile clock has its own sticky header-safe bar",()=>{
-  assert.match(runner,/<aside class="panel runner-sidebar"><div class="runner-sidebar-timer">/);
-  assert.match(runner,/id="timer" role="timer"/);
-  assert.match(runner,/id="timer-mobile" role="timer"/);
+  assert.match(runner,/<aside className="panel runner-sidebar">\s*<div className="runner-sidebar-timer">/);
+  assert.match(runner,/<Timer id="timer" \/>/);
+  assert.match(runner,/<Timer id="timer-mobile" \/>/);
+  assert.match(runner,/id=\{id\} role="timer"/);
   assert.match(runner,/id="mobile-question-position"/);
   assert.match(quizCSS,/@media \(min-width: 901px\)[\s\S]*?\.runner-layout > \.runner-sidebar[\s\S]*?position: sticky;/);
   assert.match(quizCSS,/@media \(max-width: 900px\)[\s\S]*?\.runner-mobile-bar[\s\S]*?position: sticky;/);
@@ -29,7 +30,7 @@ test("timer runs while the first problem loads or a recovery prompt is shown",()
   assert.match(runner.slice(tick,recover),/tick\(\);\s*timer = setInterval\(tick, 1000\);/);
   assert.match(runner,/root\.querySelectorAll\("#timer, #timer-mobile"\)/);
   assert.match(runner,/Could not load the problem\. Your attempt is still running\./);
-  assert.match(runner,/id="retry-question"/);
+  assert.match(runner,/id=\{initial \? 'retry-question' : 'retry-local-question'\}/);
 });
 
 test("question and answer controls no longer block on diagram byte downloads",()=>{

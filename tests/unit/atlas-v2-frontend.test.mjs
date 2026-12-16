@@ -76,7 +76,7 @@ test("Mobile navigation exposes AI Studio and Teaching without bypassing roles",
 
 test("AI Studio retains live history, math snip, T1 figure and PDF jobs", () => {
   const ui = read("js/pages/ai-studio.js");
-  const page = read("ai.html");
+  const page = read("ai.html")+read("frontend/src/ai-studio.tsx");
   const viewer = read("js/components/mimo-png-viewer.js");
   for (const id of ["ai-chat-panel", "ai-jobs-panel", "ai-job-form",
     "ai-threads", "ai-chat-form", "ai-prompt", "ai-job-result",
@@ -98,13 +98,13 @@ test("Quiz runner, problem bank and editor keep operational selector contracts",
   for (const name of [".runner-layout", ".runner-question", ".choice:has(input:checked)",
     ".runner-sidebar", ".bank-layout", ".selection-panel", ".editor-grid",
     ".editor-preview"]) assert.ok(css.includes(name), "Missing "+name);
-  const quiz = read("js/pages/quiz.js");
+  const quiz = read("frontend/src/quiz.tsx");
   assert.match(quiz, /runner-question/);
   assert.match(quiz, /runner-sidebar-timer/);
   const bank = read("js/pages/problems.js");
   assert.match(bank, /bank-layout/);
   assert.match(bank, /selection-panel/);
-  const editor = read("js/pages/quiz-editor.js");
+  const editor = read("js/pages/quiz-editor.js")+read("frontend/src/quiz-editor.tsx");
   assert.match(editor, /editor-preview/);
   assert.match(editor, /mathquiz\.aiImport/);
 });

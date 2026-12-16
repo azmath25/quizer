@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 
 const root = new URL("../../", import.meta.url);
 const read = path => readFileSync(new URL(path,root), "utf8");
-const html = read("ai.html");
+const html = read("ai.html")+read("frontend/src/ai-studio.tsx");
 const ui = read("js/pages/ai-studio.js");
 const styles = read("assets/css/ai-studio-native-m1.css");
 const shell = read("js/components/shell.js");

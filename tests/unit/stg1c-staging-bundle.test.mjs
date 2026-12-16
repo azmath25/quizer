@@ -49,10 +49,10 @@ test("STG1-C explicit offline staging build replaces only distribution config",(
   assert.doesNotMatch(built("index.html"),/fonts\.googleapis|fonts\.gstatic/);
   assert.match(built("assets/css/system.css"),/\.qx-logo/);
   assert.match(built("js/components/shell.js"),/qx-logo/);
-  for(const page of ["home","catalog","login","activity","teaching"]){
+  for(const page of ["home","catalog","login","activity","teaching","quiz","quiz-editor","ai-studio"]){
     const js=built("js/pages/"+page+".js");
     assert.match(js,/\.\.\/interface\//,page);
-    assert.doesNotMatch(js,/@app\//,page);
+    assert.doesNotMatch(js,/@(?:app|controller)\//,page);
   }
   const audit=auditStagingBundle();
   assert.equal(audit.stagingProject,"quizer-staging-az26");

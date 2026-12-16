@@ -3,13 +3,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const js=readFileSync(new URL("../../js/pages/quiz.js",import.meta.url),"utf8");
+const view=readFileSync(new URL("../../frontend/src/quiz.tsx",import.meta.url),"utf8");
+const js=view+readFileSync(new URL("../../js/pages/quiz.js",import.meta.url),"utf8");
 const css=readFileSync(new URL("../../assets/css/pages/quiz.css",import.meta.url),"utf8");
 const layout=readFileSync(new URL("../../assets/css/layout.css",import.meta.url),"utf8");
 
 test("flag and star keep constant visible captions instead of resizing when toggled",()=>{
-  assert.match(js,/const flagLabel\s*=\s*\(\)\s*=>\s*icon\("flag"\)\s*\+\s*"Flag"/);
-  assert.match(js,/const starLabel\s*=\s*\(\)\s*=>\s*icon\("star"\)\s*\+\s*"Star"/);
+  assert.match(view,/<Flag className="icon"[^>]*\/>\s*Flag\s*<\/button>/);
+  assert.match(view,/<Star className="icon"[^>]*\/>\s*Star\s*<\/button>/);
   assert.doesNotMatch(js,/on\s*\?\s*"Flagged"\s*:\s*"Flag"/);
   assert.doesNotMatch(js,/on\s*\?\s*"Starred"\s*:\s*"Star"/);
 });

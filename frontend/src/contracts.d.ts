@@ -89,3 +89,25 @@ declare module '@app/components/job-list.js' {
 declare module '@app/services/mimo-chat.js' {
   export function canUseMimoTeacherChat(): boolean
 }
+declare module '@app/components/math-content.js' {
+  export function latexHTML(text: string, images: Record<string, string>): string
+}
+declare module '@app/core/navigation.js' {
+  export function loginURL(): string
+}
+declare module '@controller/quiz' {
+  export function mount(
+    root: HTMLElement,
+    session: Session,
+    view: ReturnType<typeof import('./quiz').player>,
+  ): Promise<void>
+}
+declare module '@controller/quiz-editor' {
+  export function mount(
+    root: HTMLElement,
+    view: ReturnType<typeof import('./quiz-editor').editor>,
+  ): Promise<void>
+}
+declare module '@controller/ai-studio' {
+  export function start(view: typeof import('./ai-studio').studio): void
+}

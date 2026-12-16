@@ -10,9 +10,16 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 
 React, TypeScript və Vite ilə ümumi menyu, ana səhifə, quiz kataloqu, giriş, müəllim paneli və fəaliyyət səhifəsi yenidən quruldu. Əvvəlki Σ loqosu və rənglər saxlanıldı. Şriftlər saytdan yüklənir. Naviqasiya açıq və ya bağlı vəziyyəti həmin brauzer vərəqində saxlayır. Mövcud sessiya, keş və icazə yoxlamaları işlədilir.
 
-Quiz, redaktor, nəticə, profil, admin, sual bankı və AI ekranları ümumi dizayndan istifadə edir. Onların ayrıca JavaScript modulları qalır. [Yığma və sınaq qaydası](../frontend/README.md) yeni komponentlərin harada dəyişdirildiyini göstərir.
+Quiz, redaktor və AI Studio üçün ayrıca React girişləri əlavə edildi. Sual və cavab forması, taymer, naviqasiya, redaktor, import, önbaxış, çatın yazı sahəsi, mesajlar, sənəd siyahısı və əlaqəli işlər komponentlərə keçirildi. Əlyazma, MathJax, icazə, saxlanma və Mimo əməliyyatları mövcud JavaScript modullarında qalır. AI işlərinin təfərrüatları və səhifə yoxlama alətləri hələ ayrıca DOM elementləri yaradır. [Yığma və sınaq qaydası](../frontend/README.md) yeni komponentlərin harada dəyişdirildiyini göstərir.
 
 Lokal Chromium sınağında qonaq, şagird, müəllim və admin üçün 320–1366 piksel aralığında beş ssenari yoxlanıldı. Naviqasiya və köməkçi 12 ekran enində 100% və 125% mətn ölçüsü ilə yoxlanıldı. MathJax kəsr, inteqral və `\hline` olan cədvəli göstərdi. Sınaqlarda hesablar və API cavabları imitasiya edildi. Canlı giriş, PDF və fayl göndərilməsi, fiziki telefonda Safari yoxlaması qalır. Bu mərhələdə deploy edilmədi.
+
+### Quiz və Studio yoxlaması
+
+- 760 avtomatik test keçdi. Komponentlər üçün əvvəlki HTML yoxlamaları yeni TSX mənbələrinə və yığılmış paketə uyğunlaşdırıldı.
+- 390 və 1280 px ölçülərdə sualın yerini dəyişmək, silmək, başlığı ayrıca saxlamaq, önbaxışda sual seçmək, nümunə importu, quizə başlamaq, bayraq, cavabı təmizləmək və növbəti suala keçmək yoxlanıldı.
+- AI Studio 320, 390 və 1280 px ölçülərdə sınaqdan keçdi. Testlərdə Mimo və Firebase cavabları imitasiya edildi.
+- Yayımdan əvvəl hər iki canlı saytda qonaq kimi iki açıq quiz göründü. Firebase Hosting d0d8093, GitHub Pages 22fb8f4 versiyasını göstərirdi. Yeni versiyanın canlı qəbul testi ayrıca aparılmalıdır.
 
 ## P0 və P1 üzrə nəticələr
 
@@ -107,7 +114,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | № | İş | Status | Qəbul və ya qalan iş |
 |---|---|---|---|
 | 1 | UI framework audit | K | 19 HTML girişi yoxlanıb. React komponentləri və mövcud JS modulları frontend/README.md-də göstərilib |
-| 2 | Vahid design system | K | Ümumi menyu və 5 səhifə React ilə qurulub. Xüsusi səhifələrdə əvvəlki JS modulları qalır |
+| 2 | Vahid design system | K | Ümumi menyu və 8 ekranın React girişləri var. Əməliyyatlar və bəzi xüsusi panellər mövcud JS modullarında qalır |
 | 3 | Ölçü/spacing/font/rəng | K | Yerli DM Sans, əvvəlki rənglər və ortaq ölçülər tətbiq edilib. Fiziki cihazda yoxlama qalır |
 | 4 | Button/input/select/textarea | K | Ortaq formalar, axtarış, düymələr, keçidlər və klaviatura ilə idarə olunan tablar əlavə edilib |
 | 5 | Dropdown/dialog | Q | Menyu, mövzu seçimi və AI pop-up yoxlanıb. Digər dialoqların cihaz yoxlaması qalır |

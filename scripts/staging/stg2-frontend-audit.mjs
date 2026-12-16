@@ -48,8 +48,9 @@ export function auditStagingBundle(root=fileURLToPath(
     fail("staging public app identity mismatch");
   const quiz=readFileSync(join(base,"js/pages/quiz.js"),"utf8");
   const css=readFileSync(join(base,"assets/css/pages/quiz.css"),"utf8");
-  if(!/const flagLabel\s*=\s*\(\)\s*=>\s*icon\("flag"\)\s*\+\s*"Flag"/.test(quiz) ||
-      !/aria-pressed/.test(quiz) ||
+  // Check both compiled React controls in the actual distribution.
+  if(!/id:"flag"[^}]*"aria-pressed"[^}]*children:\[.{0,140},"Flag"\]/.test(quiz) ||
+      !/id:"star"[^}]*"aria-pressed"[^}]*children:\[.{0,140},"Star"\]/.test(quiz) ||
       !/min-width:\s*84px/.test(css))
     fail("mobile flag control stability regression");
   return Object.freeze({stagingProject:PROJECT,filesScanned:scanned.length,
