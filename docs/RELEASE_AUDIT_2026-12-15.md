@@ -20,13 +20,14 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 
 - [x] **P1 · #83** — `d0d8093` versiyasında `mimoAiHub` şəkil yükləmək üçün `fetchImpl` ötürməyəndə sorğu Mimo-ya çıxmadan dayanırdı. `createExtractionTransport` indi bu halda Node.js-in `globalThis.fetch` funksiyasını istifadə edir. Həqiqi şəbəkə xətasında nəticə yenə qeyri-müəyyən ola bilər.
 - [x] **Lokal yoxlama** — Düzəlişdən əvvəl Firebase çağırışına uyğun sınaq xətanı təkrarladı. Düzəlişdən sonra 171 backend testi keçdi. Eyni sorğu identifikatoru ilə yalnız bir yükləmə və bir `qnext_image_direct` icrası başlanır, cavab söhbətdə saxlanılır. Şəbəkə xətasında təkrar yükləmə və əlavə ödənişli çağırış yoxdur. Sınaqlarda xarici xidmətlər imitasiya edilib.
-- [ ] **Canlı yoxlama** — Cloud Shell-də `bash scripts/release/next-cloudshell.sh --hub-only` ilə yalnız `mimoAiHub` funksiyasını yenilə. `HUB_DEPLOY_PASS` funksiyanın aktivliyini və tətbiqin konfiqurasiyasını təsdiqləyir. AI Studio və üzən köməkçidə PNG/JPEG göndərilməsini, cavabın və şəklin söhbət yenidən açılanda qalmasını yoxla.
+- [x] **Canlı yoxlama** — İstifadəçi `1ac1f80` düzəlişindən sonra `mimoAiHub` funksiyasını yayımladığını və şəklin göndərildiyini təsdiqlədi.
+- [ ] AI Studio və üzən köməkçidə PNG/JPEG ilə ayrıca yoxla. Söhbət yenidən açılanda şəkil və cavab qalmalıdır.
 
 ## 16 dekabr 2026 · Auto rejimində mesajın gec görünməsi
 
-- [ ] **P1 · #4, #6, #96** — AI Studio-da Auto rejimində adi mətn göndəriləndə “Thinking…” görünür, amma mətn yazı sahəsində qalır. Gecikmə zamanı yazılan növbəti mesajın silinməsi riski də var.
-- `d0d8093` versiyasında `js/pages/ai-studio.js` daxilində `chatSubmit` gözləmə göstəricisini dərhal açır. `autoTurn` əvvəlcə `chat.route` cavabını gözləyir. Workflow seçiləndən sonra `sendText` həmin an sahədə olan mətni silir və göndərilmiş mesajı göstərir. Üzən köməkçidə bu iki addım sorğudan əvvəl icra olunur (`js/components/assistant.js`).
-- **Qəbul sınağı** — `chat.route` cavabını süni gecikdir. Enter və göndər düyməsi ilə ayrıca yoxla. Lokal yoxlamadan keçən mesaj dərhal söhbətdə bir dəfə görünsün, yazı sahəsi boşalsın və gözləmə göstəricisi söhbətdə qalsın. Cavab gələnədək yazılan yeni mətn uğur, xəta və ləğv zamanı qorunsun. Uğursuz mesajı əl ilə yenidən göndərmək mümkün olsun. Söhbəti dəyişdikdə gecikmiş cavab başqa söhbətə düşməsin.
+- [x] **P1 · #4, #6, #96** — AI Studio mesajı və gözləmə göstəricisini `chat.route` cavabından əvvəl söhbətdə göstərir. Mətn sahəsi dərhal boşalır. İlkin görünüş tarixçəyə və quiz mənbələrinə əlavə edilmir. Eyni mesaj ikinci dəfə göstərilmir.
+- [x] **Mətnin qorunması** — Uğursuz və ya ləğv edilmiş sorğunun mətni boş sahəyə qaytarılır. Yeni mətn yazılıbsa, o qorunur və əvvəlki mətn ayrıca bərpa oluna bilir. Avtomatik təkrar göndərmə yoxdur.
+- **Qəbul sınağı** — `tests/qa/unified-studio.py` brauzerdə `chat.route` cavabını saxlayaraq Enter və göndər düyməsini, gecikməni, təkrar Enter-i, uğurlu cavabı, quiz oxunuşunu, xətaları və ləğvi yoxlayır. Sınaq xarici AI xidmətini çağırmır.
 
 ## 16 dekabr 2026 · Gemini keşinin yoxlanması
 
@@ -102,7 +103,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 3 | Ölçü/spacing/font/rəng | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 4 | Button/input/select/textarea | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 5 | Dropdown/dialog | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 6 | Spinner/thinking | Q | P1 açıqdır. Auto rejimində mesajın dərhal görünməsi üzrə 16 dekabr qeydini yoxla. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 6 | Spinner/thinking | Q | Auto rejimində mesaj və gözləmə göstəricisi dərhal söhbətdə görünür. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 7 | Jobs/Documents/Chat list | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 8 | Status və notification | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 9 | CSS cleanup | Q | İstifadə olunmayan 7 AI Studio CSS faylı build-dən çıxarıldı. Paket 86 423 bayt kiçildi. Bütün ekranların vizual baxışı qalır. |
@@ -179,7 +180,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 80 | Minimum-cost AI acceptance / bugfix | Q | Əvvəlki Router v2 sınağı 1 çağırış, $0.000155. Şəkil, PDF və redaktə qəbulu açıqdır. |
 | 81 | Chat quiz LaTeX renderer | K | Natamam LaTeX düzəldilib. Real riyazi məzmunla son baxış |
 | 82 | Chat Linked Work right panel | Q | Batch və import əlaqələri əlavə edilib. Tam tarixçənin səhifələnməsi qalır |
-| 83 | Image Chat issue | Q | Şəkil yükləmə düzəlişi lokal sınaqdan keçdi. Canlı yoxlama və ilkin provider xətası açıqdır. |
+| 83 | Image Chat issue | Q | İstifadəçi canlı şəkil göndərilməsini təsdiqlədi. Hər iki interfeysdə tarixçə və ilkin provider xətası üzrə yoxlama qalır. |
 | 84 | Quiz retrieval + hybrid Auto | Q | Router v2 yayımlanmışdı. Yeni lokal marşrutların real hesablarla qəbulu qalır. |
 | 85 | Document Input + Results + page selection | K | Seçilmiş səhifələr, sahiblik və heş testləri keçib. Canlı retry və original preview qalır |
 | 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |

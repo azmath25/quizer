@@ -90,7 +90,7 @@ body[data-page="ai"] .skip:focus{top:10px;background:var(--surface);padding:10px
 .axiom-studio .msg-body pre{overflow:auto;white-space:pre-wrap;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;padding:12px;font:13px/1.5 var(--font-mono)}
 .axiom-studio .msg-body mjx-container[display=true]{max-width:100%;overflow-x:auto;overflow-y:hidden;padding:4px 0}
 .axiom-studio .msg-actions{display:flex;gap:4px;justify-content:flex-start;margin-top:4px}
-.axiom-studio .message.user .msg-actions{justify-content:flex-end}
+.axiom-studio .message.user .msg-actions{justify-content:flex-end;align-items:center;flex-wrap:wrap}
 .axiom-studio .ai-copy-msg{min-height:30px;padding:5px;color:var(--muted)}
 .axiom-studio .ai-copy-msg:hover{background:var(--surface-alt)}
 .axiom-studio .ai-reply-progress{display:flex;align-items:center;gap:10px;color:var(--muted);padding:6px 0}

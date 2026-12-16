@@ -33,6 +33,19 @@ const $=id=>document.getElementById(id);
 const app=$("app"),gate=$("ai-access-gate");
 let threads=[],threadId=null,messages=[],jobs=[],selectedJob=null,review=null,hasOlder=false;
 let submissionInFlight=false;
+// Until routing or upload finishes, keep the preview out of history and quiz sources.
+let stagedTurn=null,unsentDraft=null;
+function restoreDraft(text){
+  if(!text)return;
+  const input=$("ai-prompt");
+  if(!input.value)input.value=text;
+  else if(input.value!==text)unsentDraft={role:"user",content:text};
+}
+function finishStage(restore=false){
+  if(!stagedTurn)return;
+  if(restore)restoreDraft(stagedTurn.draft);
+  stagedTurn=null;pendingReply=false;
+}
 let busyChat=false,busyJob=false,imageContext="",pendingImageQuestion="",selectedImage=null;
 // Pending feedback is local presentation state. It never writes chat history,
 // implies model streaming, or starts another provider call.
@@ -672,14 +685,17 @@ function selectQuizSource(m){
   studioMode="quiz";studioHead();status("");updateQuizSelection();
   $("ai-prompt").focus({preventScroll:true});
 }
-function drawMessages({preserveScroll=false}={}){
+function drawMessages({preserveScroll=false,appendPreview=false}={}){
   const scroller=$("conversation");const beforeHeight=scroller.scrollHeight,beforeTop=scroller.scrollTop;
   $("ai-load-older").hidden=!hasOlder;
-  const target=$("ai-messages");target.replaceChildren();
-  const empty=!messages.length&&!pendingReply;
+  const target=$("ai-messages");
+  if(!appendPreview)target.replaceChildren();
+  const empty=!messages.length&&!pendingReply&&!unsentDraft;
   $("ai-chat-panel").classList.toggle("empty-chat",empty);
   $("ai-empty-state").hidden=!empty;
-  for(const m of messages){
+  const preview=stagedTurn||unsentDraft;
+  const rows=appendPreview?[preview]:preview?[...messages,preview]:messages;
+  for(const m of rows){
     const role=m.role==="assistant"?"assistant":"user";
     const article=node("article","","message "+role);
     const avatar=node("span","","msg-icon");avatar.append(icon(role==="user"?"chat":"spark"));
@@ -718,6 +734,16 @@ function drawMessages({preserveScroll=false}={}){
       }catch{status("Copy unavailable — select the message text to copy.",true);}
     };
     actions.append(copy);
+    if(m===unsentDraft){
+      actions.prepend(node("small","Not confirmed","ai-muted"));
+      const restore=node("button","Restore text","mini-btn");restore.type="button";
+      restore.onclick=()=>{
+        const input=$("ai-prompt");
+        if(input.value){status("Keep your current draft or copy the earlier message before retrying.",true);return;}
+        input.value=m.content;unsentDraft=null;drawMessages();input.focus();
+      };
+      actions.append(restore);
+    }
     if(m.previewGone)meta.append(node("small","Preview expired or deleted"));
     if(m.progress&&role==="assistant"){
       if(m.expiresAt)meta.append(node("small","Preview expires "+new Date(m.expiresAt).toLocaleDateString()));
@@ -822,7 +848,6 @@ function drawMessages({preserveScroll=false}={}){
   }
   // One temporary, accessible reply indicator; not part of persisted messages.
   updateQuizSelection();
-  const submitProgress=$("ai-submit-progress");if(submitProgress)submitProgress.hidden=!!(pendingReply&&pendingViewEpoch===chatViewEpoch);
   if(pendingReply&&pendingViewEpoch===chatViewEpoch){
     const pending=node("article","","message assistant ai-reply-pending");
     pending.id="ai-pending-reply";
@@ -834,7 +859,7 @@ function drawMessages({preserveScroll=false}={}){
     const dots=node("span","","ai-reply-dots");
     dots.setAttribute("aria-hidden","true");
     for(let i=0;i<3;i++)dots.append(node("i"));
-    loading.append(dots,node("span",pendingStage||"Sending…","ai-reply-progress-label"));
+    loading.append(dots,pendingStage?node("span",pendingStage,"ai-reply-progress-label"):node("span","Thinking…","ai-reply-progress-label"));
     if(pendingRequest){
       const stop=node("button","Stop","mini-btn");stop.type="button";
       const requestId=pendingRequest;
@@ -902,19 +927,20 @@ function detachChat(){
   relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedImports=[];relatedLimited=false;relatedQuizzes=[];relatedBusy=false;relatedError=false;
   quizSelection.clear();updateQuizSelection();
   closeFind();
-  chatViewEpoch++;
+  chatViewEpoch++;stagedTurn=null;unsentDraft=null;
   pendingRequest=null;pendingReply=false;busyChat=false;
   $("ai-send").disabled=false;
 }
-async function openThread(id){
-  if(submissionInFlight&&busyChat&&id!==threadId){status("A reply is in progress. Stop it or let it finish before changing chats.",true);return;}
+async function openThread(id,{keepDraft=false}={}){
+  if(submissionInFlight&&busyChat){status("A reply is in progress. Stop it or let it finish before changing chats.",true);return;}
   const view=++threadNavigation;
   const data=await teacherChatHistory("chat.get",{threadId:id});
   if(view!==threadNavigation)return;
   detachChat();
   threadId=id;currentThreadMeta=data.thread||null;selectedImage=null;messages=Array.isArray(data?.messages)?data.messages:[];
   hasOlder=data?.hasMore===true;
-  revisionOf=null;imageContext="";$("ai-chat-photo").value="";$("pending").replaceChildren();$("ai-prompt").value="";
+  revisionOf=null;imageContext="";$("ai-chat-photo").value="";$("pending").replaceChildren();
+  if(!keepDraft)$("ai-prompt").value="";
   if(data.pendingDraft)status("This quiz import is still pending. Reopen the chat after the job finishes.");
   if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"},data.linked.issues);
   studioMode=autoAvailable?"auto":modeFor(messages.at(-1)?.capability);
@@ -967,8 +993,9 @@ async function sendText(message,context="",chosenMode=studioMode){
   pendingStage="";pendingReply=true;pendingViewEpoch=chatViewEpoch;
   const snapshot=messages.slice();
   const sentThreadId=threadId, sentImage=selectedImage, sentView=chatViewEpoch;
-  const input=$("ai-prompt"),submittedDraft=input.value;
-  input.value="";
+  const input=$("ai-prompt"),submittedDraft=stagedTurn?.draft??input.value;
+  if(!stagedTurn)input.value="";
+  stagedTurn=null;unsentDraft=null;
   messages.push({role:"user",content:message,requestId,revisionOf:revision,capability,
     imageAssetId:selectedImage?.assetId||null,imageJobId:selectedImage?.jobId||null});
   drawMessages();status("");
@@ -995,11 +1022,12 @@ async function sendText(message,context="",chosenMode=studioMode){
       }
       if(answer.status!=="completed"){
         if(sentView===chatViewEpoch){
-          messages=snapshot;pendingReply=false;drawMessages();
-          if(!input.value&&["cancelled","failed"].includes(answer.status))input.value=message;
+          messages=snapshot;pendingReply=false;
+          if(["cancelled","failed"].includes(answer.status))restoreDraft(submittedDraft||message);
           else if(["waiting_for_review","running","starting"].includes(answer.status)){
             selectedImage=null;revisionOf=null;$("pending").replaceChildren();
           }
+          drawMessages();
         }
         const recovery=answer.progress?.accepted?" Open AI runs → Review saved questions.":"";
         status(quizIssue(answer.diagnosticCode)?quizIssue(answer.diagnosticCode)+recovery:answer.status==="cancelled"?"Generation stopped."+recovery:answer.status==="waiting_for_review"?
@@ -1007,7 +1035,7 @@ async function sendText(message,context="",chosenMode=studioMode){
           "Check AI runs for this request before sending again.",true);return false;
       }
       if(!answer.reply){
-        if(sentView===chatViewEpoch){pendingReply=false;busyChat=false;await openThread(answer.threadId);}
+        if(sentView===chatViewEpoch){pendingReply=false;busyChat=false;await openThread(answer.threadId,{keepDraft:true});}
         await loadThreads();return true;
       }
     }else answer=await sendTeacherChatMessage({
@@ -1022,11 +1050,11 @@ async function sendText(message,context="",chosenMode=studioMode){
       return true;
     }
     messages.push({role:"assistant",content:answer.reply,requestId,capability,revisionOf:revision,progress:answer.progress,expiresAt:answer.expiresAt});
-    quizSelection.clear();revisionOf=null;$("pending").replaceChildren();
+    quizSelection.clear();revisionOf=null;
+    if(!$("ai-chat-photo").files?.length)$("pending").replaceChildren();
     if(studioMode==="chat"&&autoAvailable){studioMode="auto";studioHead();}
     threadId=answer.threadId||threadId;
-    pendingReply=false;void refreshRelated();
-    drawMessages();
+    pendingReply=false;drawMessages();void refreshRelated();
     if(answer.saved&&threadId){
       if(!app.classList.contains("documents-mode"))history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
       void loadThreads().catch(()=>status("Reply saved, but the conversation list could not refresh.",true));
@@ -1037,8 +1065,7 @@ async function sendText(message,context="",chosenMode=studioMode){
     if(sentView!==chatViewEpoch)return false;
     pendingReply=false;
     if(chatViewEpoch===sentView&&threadId===sentThreadId){
-      messages=snapshot;drawMessages();
-      if(!input.value)input.value=submittedDraft;
+      messages=snapshot;restoreDraft(submittedDraft);drawMessages();
     }
     status(safeError(error),true);
     return false;
@@ -1137,7 +1164,7 @@ async function autoTurn(message,file){
       messages.push({role:"user",content:message,requestId,capability:"quiz.read"},{role:"assistant",content:answer.reply,requestId,capability:"quiz.read",figures:answer.figures});
       threadId=answer.threadId;relatedQuizzes=[answer.quiz,...relatedQuizzes.filter(q=>q.id!==answer.quiz.id)];
       history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
-      if($("ai-prompt").value.trim()===message)$("ai-prompt").value="";
+      finishStage();
       drawMessages();renderRelated();void loadThreads();void refreshRelated();status("");return;
     }
     if(file&&plan.action!=="image")throw Error("Describe which question should receive the attached image.");
@@ -1152,8 +1179,8 @@ async function autoTurn(message,file){
     if(!current())return;
     if(!result){status("No changes saved.");return;}
     status("Open the draft to review changes before publishing.");await persistDraft(result);if(!current())return;
-    if($("ai-prompt").value.trim()===message)$("ai-prompt").value="";
-    if(file){$("ai-chat-photo").value="";$("pending").replaceChildren();}
+    finishStage();drawMessages();
+    if(file&&$("ai-chat-photo").files?.[0]===file){$("ai-chat-photo").value="";$("pending").replaceChildren();}
   }catch(error){
     if(current())status(error.code?safeError(error):error.message,true);
   }finally{
@@ -1164,31 +1191,39 @@ async function chatSubmit(event){
   event.preventDefault();
   if(busyChat||submissionInFlight)return;
   submissionInFlight=true;
-  const form=$("ai-chat-form"),send=$("ai-send"),original=send.innerHTML;
+  threadNavigation++; // A pending history read must not overwrite this new turn.
+  const form=$("ai-chat-form"),send=$("ai-send"),view=chatViewEpoch;
   form.setAttribute("aria-busy","true");
   send.disabled=true;
-  const progress=node("div","","ai-reply-progress");
-  progress.id="ai-submit-progress";progress.setAttribute("role","status");
-  const dots=node("span","","ai-reply-dots");dots.setAttribute("aria-hidden","true");
-  for(let i=0;i<3;i++)dots.append(node("i"));
-  progress.append(dots,node("span","Thinking…","ai-reply-progress-label"));
-  form.prepend(progress);
   try{return await submitChatTurn();}finally{
-    submissionInFlight=false;form.removeAttribute("aria-busy");progress.remove();
-    send.innerHTML=original;
+    submissionInFlight=false;form.removeAttribute("aria-busy");
+    if(view===chatViewEpoch&&stagedTurn){
+      finishStage(true);drawMessages();
+    }
     send.disabled=busyChat||!!(threads.find(t=>t.id===threadId)||currentThreadMeta)?.archived;
   }
+}
+function stageTurn(prompt,file){
+  const input=$("ai-prompt");
+  const appendPreview=!unsentDraft;
+  unsentDraft=null;
+  stagedTurn={role:"user",content:prompt||file.name,draft:input.value};
+  input.value="";
+  pendingStage="";pendingReply=true;pendingViewEpoch=chatViewEpoch;
+  if(!$("ai-find-bar").hidden)closeFind();
+  drawMessages({appendPreview});
 }
 async function submitChatTurn(){
   const prompt=$("ai-prompt").value.trim(),file=$("ai-chat-photo").files?.[0];
   if(studioMode==="auto"&&!revisionOf&&!quizSelection.size&&!imageContext&&!selectedImage){
     if(!autoAvailable||currentThreadMeta?.archived)return;
+    if(prompt||file)stageTurn(prompt,file);
     if(!prompt&&file)return await sendAttachment(file,"",file.type==="application/pdf"||/\.pdf$/i.test(file.name)?"source":"image");
     return await autoTurn(prompt,file);
   }
   if(file&&quizSelection.size){status("Clear selected messages before uploading a file.",true);return;}
   const mode=studioMode==="auto"?"chat":studioMode;
-  if(file)return await sendAttachment(file,prompt,mode);
+  if(file){stageTurn(prompt,file);return await sendAttachment(file,prompt,mode);}
   const confirmed=await sendText(prompt||(quizSelection.size?"Create a quiz from the selected messages.":""),imageContext,mode);
   if(confirmed)imageContext="";
 }
@@ -1213,7 +1248,7 @@ async function sendAttachment(file,prompt,mode){
         if(!sameChat())return;
         selectedImage={jobId:null,assetId:imageAssetId};
         pendingImageQuestion="";busyChat=false;
-        $("ai-chat-photo").value="";$("pending").replaceChildren();
+        if($("ai-chat-photo").files?.[0]===file){$("ai-chat-photo").value="";$("pending").replaceChildren();}
         await sendText(attachmentPrompt,"","image");
         return;
       }
@@ -1224,7 +1259,7 @@ async function sendAttachment(file,prompt,mode){
       originalSources.set(result.jobId,file);
       if(!sameChat())return;
       relatedDocs=[{...result,title:file.name,kind:"single"},...relatedDocs.filter(j=>j.jobId!==result.jobId)];renderRelated();
-      if(sameChat()){$("ai-chat-photo").value="";$("ai-prompt").value="";$("pending").replaceChildren();}
+      if($("ai-chat-photo").files?.[0]===file){$("ai-chat-photo").value="";$("pending").replaceChildren();}
       status("Reading your attachment…");
       if(!jobs.some(item=>item.jobId===result.jobId))jobs.unshift({...result,kind:"single",target:"chat",fileName:file.name,createdAt:new Date().toISOString()});
       drawJobs();
@@ -1240,6 +1275,7 @@ async function sendAttachment(file,prompt,mode){
         if(["failed","attention","cancelled"].includes(receipt.state))break;
         await new Promise(resolve=>setTimeout(resolve,5000));
       }
+      if(sameChat()){finishStage();drawMessages();}
       if(attachmentEpoch===getSession().epoch)status("Attachment processing is saved in Documents. You can reopen it without submitting the file again.");
     }catch(error){if(sameChat())status(extractionError(error),true);}
     finally{if(attachmentView===chatViewEpoch){busyChat=false;$("ai-send").disabled=false;}}

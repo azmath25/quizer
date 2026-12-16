@@ -9,7 +9,19 @@ const s={epoch:1,authResolved:true,roleResolved:true,accountStatus:"active",user
 export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{},errorMessage=e=>e.message;
 const threadId="11111111-1111-4111-8111-111111111111";
 const data=async(name,x)=>{
-if(x.action==="chat.route")window.routeRequests=(window.routeRequests||0)+1;
+if(x.action==="chat.route"){
+  window.routeRequests=(window.routeRequests||0)+1;
+  if(window.holdRoute){
+    await new Promise(resolve=>window.releaseRoute=resolve);
+    if(window.holdRoute==="reject")throw Error("Router unavailable");
+  }
+}
+if(x.schema&&window.holdRoute){
+  window.starts=(window.starts||0)+1;
+  if(window.holdRoute==="failed")throw Error("Start failed");
+  return {status:window.holdRoute,threadId,requestId:x.request_id,
+    ...(window.holdRoute==="completed"?{reply:"Reply received",saved:true}:{})};
+}
 if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"}]}};
 if(name==="api"&&x.action==="saveQuizDraft"){
   (window.saves??=[]).push(x);return {data:{draftVersion:4+window.saves.length}};
@@ -108,6 +120,48 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.locator('[data-mode=chat]').is_hidden()
   assert page.locator('[data-mode=auto]').is_visible()
   page.locator('[data-mode=auto]').click()
+  # Pause the network before a workflow has been selected.
+  prompt=page.locator("#ai-prompt")
+  for outcome in ("completed","reject","failed","cancelled","read"):
+   page.evaluate("(v)=>{window.holdRoute=v;window.routeRequests=0;window.starts=0;delete window.releaseRoute}",outcome)
+   text="Show Q18" if outcome=="read" else "Give me a hint"
+   prompt.fill(text)
+   if outcome in ("completed","read"):prompt.press("Enter")
+   else:page.locator("#ai-send").click()
+   page.wait_for_function("typeof window.releaseRoute==='function'")
+   assert prompt.input_value()==""
+   bubble=page.locator("#ai-messages .message.user .msg-body")
+   assert bubble.all_text_contents()==[text]
+   assert page.locator("#ai-messages #ai-pending-reply").is_visible()
+   assert not page.locator("#ai-chat-form .ai-reply-progress").count()
+   assert page.locator("#ai-send").is_disabled()
+   assert page.evaluate("document.documentElement.scrollWidth")<=width
+   next_text=text if outcome=="read" else "My next draft"
+   prompt.fill(next_text)
+   prompt.press("Enter")
+   page.evaluate("releaseRoute()")
+   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+   assert prompt.input_value()==next_text
+   assert page.evaluate("window.routeRequests") == 1
+   assert page.evaluate("window.starts") == (0 if outcome in ("reject","read") else 1)
+   assert bubble.all_text_contents()==[text]
+   assert not page.locator("#ai-pending-reply").count()
+   if outcome in ("reject","failed","cancelled"):
+    prompt.fill("")
+    page.get_by_role("button",name="Restore text",exact=True).click()
+    assert prompt.input_value()==text
+   else:
+    assert page.locator(".message.assistant .msg-body").count()==1
+   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
+  page.evaluate("window.holdRoute='reject';delete window.releaseRoute")
+  prompt.fill("Restore automatically")
+  prompt.press("Enter")
+  page.wait_for_function("typeof window.releaseRoute==='function'")
+  page.evaluate("releaseRoute()")
+  page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+  assert prompt.input_value()=="Restore automatically"
+  assert not page.locator("#ai-messages .message").count()
+  page.evaluate("delete window.holdRoute;delete window.reads")
   for n,text in [(17,"Show published Q17 from Algebra quiz"),(18,"Show Q18")]:
    page.locator('#ai-prompt').fill(text)
    page.locator('#ai-send').click()
