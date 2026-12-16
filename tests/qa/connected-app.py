@@ -66,6 +66,20 @@ with sync_playwright() as p:
     student.goto(BASE+"results.html?id="+os.environ["QA_ATTEMPT"])
     student.locator(".result-summary").wait_for()
     assert student.locator("#quiz-form").count()==0
+    pdf = student.locator("#attempt-pdf")
+    pdf.wait_for()
+    pdf_calls=[]
+    def submitted_pdf(route):
+        pdf_calls.append(route.request.post_data_json["data"])
+        route.fulfill(json={"result":{"contentType":"application/pdf",
+            "base64":base64.b64encode(b"%PDF-1.7\n%%EOF").decode()}},
+            headers={"Access-Control-Allow-Origin":BASE.rstrip("/")})
+    student.route("**/europe-west1/mimoQuizPdf",submitted_pdf)
+    with student.expect_download() as generated:
+        pdf.click()
+    assert generated.value.suggested_filename.endswith(".pdf")
+    assert pdf_calls==[{"attemptId":os.environ["QA_ATTEMPT"]}]
+    print("PASS submitted attempt PDF download with mocked compiler",flush=True)
     denial=student.evaluate("""async quizId=>{
       try{await (await import('/js/services/api.js')).api('getQuizDraft',{quizId})}
       catch(e){return e.details?.reason||e.code}
@@ -80,6 +94,9 @@ with sync_playwright() as p:
         rpc(admin,"setAiAccess",targetUid="qa_teacher",enabled=enabled,expectedVersion=info["version"],reason="Local browser verification")
         teacher.wait_for_function("""expected=>window.readSession().capabilities.ai===expected""",arg=enabled)
         assert title.input_value()=="Unsaved title"
+        menu = teacher.locator("#qx-menu")
+        if menu.is_visible() and menu.get_attribute("aria-expanded") == "false":
+            menu.click()
         assert bool(teacher.locator('a[href="ai.html"]:visible').count())==enabled
     teacher.evaluate("""async()=>{window.readSession=(await import("/js/firebase-client.js")).getSession;}""")
     title.fill("Unsaved title")

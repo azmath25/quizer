@@ -48,3 +48,17 @@ test("guide printing is routed and not dependent on a CDN script",()=>{
   assert.match(read("js/pages/guide.js"),/window\.print\(\)/);
   assert.doesNotMatch(read("guide.html"),/html2pdf|download-guide/);
 });
+
+test("immediate quiz checkpoint replaces pending snapshot and reports lost storage",()=>{
+  let timer, value;
+  const local={setItem:(key,v)=>{value=JSON.parse(v).value}};
+  const factory=new Function("getSession","localStorage","setTimeout","clearTimeout",draftSource+"\nreturn drafts;");
+  const store=factory(()=>({user:{uid:"a"}}),local,fn=>{timer=fn;return 1;},()=>{timer=null;})("quiz.example");
+  store.save(()=>({removed:["committed","remaining"]}));
+  assert.equal(store.save(()=>({removed:["remaining"],revision:"copy"}),{immediate:true}),true);
+  assert.equal(timer,null);
+  assert.deepEqual(value,{removed:["remaining"],revision:"copy"});
+  local.setItem=()=>{throw new Error("quota")};
+  assert.equal(store.save(()=>({removed:[]}),{immediate:true}),false);
+  assert.equal(store.flush(),false);
+});

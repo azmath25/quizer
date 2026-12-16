@@ -14,7 +14,7 @@ import {
   planImportBatches, missingImportRecords, sourceDigest, fileDigests,
   readImportRecovery, saveImportRecovery, clearImportRecovery, recoveryMatches,
 } from "../services/import-resume.js";
-import { buildFinalQuizSaveRequest, changedQuizSlots, rememberSavedQuizSlots } from "./quiz-save-diff.js";
+import { slotSignature, restoreQuizChanges, buildFinalQuizSaveRequest, changedQuizSlots, rememberSavedQuizSlots } from "./quiz-save-diff.js";
 import { uploadAsset, resolveImages
 } from "../services/assets.js";
 import { parseLatex } from "../../shared/latex-parser.js";
@@ -578,45 +578,73 @@ async function edit(root, quizId, ui) {
       const result=await api("createProblem",copy,entry.requestId);
       slot.problemId=result.problemId;slot.problemRevisionId=result.revisionId;
       discardReplacements(id);
-      dirty=true;store.save(snapshot());
+      dirty=true;checkpoint();
     }
   }
-  const store = drafts(`quiz.${quizId}`),
-    snapshot = () => ({
-      fields: Object.fromEntries(
-        [...form.elements]
-          .filter((n) => n.name)
-          .map((n) => [n.name, n.type === "checkbox" ? n.checked : n.value]),
-      ),
-      order,
-      slots,
-      removed: [...removed],
-    }),
-    markDirty = () => {
-      dirty = true;
-      saveState.textContent = "Unsaved changes (draft kept on this device)";
-      store.save(snapshot);
+  const store = drafts(`quiz.${quizId}`);
+  const readFields = () => Object.fromEntries(
+    [...form.elements].filter(n => n.name)
+      .map(n => [n.name, n.type === "checkbox" ? n.checked : n.value])
+  );
+  let baselineFields = readFields();
+  const baseline = () => ({
+    version: draft.version,
+    fields: baselineFields,
+    structure: slotSignature(draft.itemOrder, data.items),
+  });
+  const snapshot = () => ({
+    base: baseline(), fields: readFields(), order, slots, removed: [...removed],
+  });
+  const localWarning = "Device backup unavailable. Keep this page open and retry saving.";
+  let backupFailed = false;
+  function checkpoint() {
+    backupFailed = !store.save(snapshot, {immediate:true});
+    if (backupFailed) saveState.textContent = localWarning;
+  }
+  function markDirty() {
+    dirty = true;
+    saveState.textContent = "Unsaved changes";
+    const onWrite = ok => {
+      backupFailed = !ok;
+      if (dirty && !savingDraft)
+        saveState.textContent = ok ? "Unsaved changes (draft kept on this device)" : localWarning;
     };
+    if (!store.save(snapshot, {onWrite})) onWrite(false);
+  }
   const saved = store.read();
   if (saved)
     draftBanner(root.querySelector("[data-message]") ?? root, saved, {
       onDiscard: () => store.clear(),
-      onRestore: (v) => {
-        for (const [name, value] of Object.entries(v.fields)) {
-          const n = form.elements[name];
-          if (!n) continue;
-          if (n.type === "checkbox") n.checked = value;
-          else n.value = value;
+      onRestore: v => {
+        try {
+          const changes = restoreQuizChanges(v, {...baseline(), fields:readFields(), structure:slotSignature(order,slots)});
+          for (const [key,value] of Object.entries(changes.fields)) {
+            const n = form.elements.namedItem(key);
+            if (n.type === "checkbox") n.checked = value;
+            else n.value = value;
+          }
+          if (changes.useLocal) {
+            order = [...v.order];
+            slots = v.slots.map(item => ({...item}));
+            removed = new Set(v.removed);
+          }
+          rows();
+          markDirty();
+          checkpoint();
+          saveState.textContent = backupFailed ? localWarning : "Local changes restored. Save to update the draft.";
+        } catch (error) {
+          saveState.textContent = error.message;
+          return false;
         }
-        order = v.order.filter((id) => v.slots.some((x) => x.itemId === id));
-        slots = v.slots;
-        removed = new Set(v.removed);
-        markDirty();
-        rows();
       },
     });
-  form.addEventListener("input", markDirty);
-  form.addEventListener("change", markDirty);
+  // Preview navigation and bulk controls do not edit draft fields. Slot
+  // handlers call markDirty only after they have updated the backing model.
+  const fieldChanged = event => { if (event.target.name) markDirty(); };
+  form.addEventListener("input", fieldChanged);
+  form.addEventListener("change", fieldChanged);
+  window.addEventListener("pagehide", store.flush);
+  onLeave(() => { window.removeEventListener("pagehide", store.flush); store.flush(); });
   const unload = (event) => {
     if (dirty || savingDraft || replacements.size) {
       event.preventDefault();
@@ -785,6 +813,7 @@ async function edit(root, quizId, ui) {
         currentOrder = [...draft.itemOrder],
         touched = false;
       const current = values();
+      if (dirty) checkpoint();
       await prepareReplacements();
       const gone = [...removed];
       for (let i = 0; i < gone.length; i += 20) {
@@ -807,6 +836,7 @@ async function edit(root, quizId, ui) {
         data.items = data.items.filter((item) => !removedNow.has(item.itemId));
         slots = slots.filter((item) => !removedNow.has(item.itemId));
         batch.forEach((id) => removed.delete(id));
+        checkpoint();
         touched = true;
       }
       const changed = changedQuizSlots(slots, data.items, order);
@@ -838,6 +868,7 @@ async function edit(root, quizId, ui) {
         // The batch is committed; advance our comparison baseline even if a
         // later batch or the final draft refresh fails.
         rememberSavedQuizSlots(data.items, changed.slice(i, i + 20));
+        checkpoint();
         touched = true;
       }
       const finalRequest = buildFinalQuizSaveRequest({
@@ -877,6 +908,7 @@ async function edit(root, quizId, ui) {
       data.items = data.items.filter((item) => retainedIds.has(item.itemId));
       data.draft = draft;
       data.quiz = quiz;
+      baselineFields = readFields();
       slots = data.items.map((item) => ({ ...item }));
       order = [...draft.itemOrder];
       dirty = false;
@@ -889,7 +921,8 @@ async function edit(root, quizId, ui) {
       }
       return true;
     } catch (error) {
-      saveState.textContent = "Save incomplete — retry to continue";
+      if (dirty) checkpoint();
+      saveState.textContent = backupFailed ? localWarning : "Save incomplete — retry to continue";
       throw error;
     }
   }

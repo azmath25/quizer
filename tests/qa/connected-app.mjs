@@ -23,6 +23,20 @@ backend.use(express.json({limit:"2mb"}));
 // client polls a new asset job in this isolated, disposable demo project.
 const {runJob}=await import("../../functions/src/jobs/worker.js");
 const {getFirestore}=await import("../../functions/node_modules/firebase-admin/lib/esm/firestore/index.js");
+// Exercise actual pinned result reads separately from browser download plumbing.
+// No Cloud Run credentials or paid requests are needed.
+const {assembleAttempt}=await import("../../functions/src/mimo/saved-quiz.js");
+const {makeQuizPdfSource}=await import("../../functions/src/mimo/quiz-pdf-source.js");
+const {dispatch}=await import("../../functions/src/router.js");
+const {bucket}=await import("../../functions/src/api/assets.js");
+const db=getFirestore();
+const attemptPdf=await assembleAttempt({attemptId:data.attemptId},{
+  auth:{uid:"qa_student",token:{email:"student@example.test",email_verified:true}},
+  db,bucket,dispatch:(auth,request)=>dispatch(db,auth,request),
+});
+assert.ok(attemptPdf.questions.length);
+assert.ok(makeQuizPdfSource(attemptPdf).source.includes(attemptPdf.title));
+console.log("PASS assemble submitted attempt using emulator result pages");
 const processed=new Set();
 backend.all("/"+project+"/europe-west1/api",async(req,res,next)=>{
   const {action,jobId}=req.body?.data||{};

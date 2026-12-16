@@ -8,9 +8,22 @@ const inflightReads = new Map();
 const cache = new Map();
 const TTL = 60000;
 let cacheGeneration = 0;
-function invalidate() {
+// Only retain lists known to be independent of this write. Unknown writes
+// (including role, publication and access changes) invalidate everything.
+const attemptLists = new Set(["getHomeSummary","getDashboard","listMyAttempts",
+  "listTeacherAttempts","listAvailableQuizzes","listMyQuizzes"]);
+const draftLists = new Set(["getHomeSummary","getDashboard","listMyQuizzes"]);
+const scopedWrites = new Map([
+  ["saveAnswers",attemptLists], ["navigateAttempt",attemptLists],
+  ["saveQuizDraft",draftLists],
+]);
+function invalidate(action) {
   ++cacheGeneration;
-  cache.clear();
+  const affected = scopedWrites.get(action);
+  if (affected) {
+    for (const [key, entry] of cache)
+      if (affected.has(entry.action)) cache.delete(key);
+  } else cache.clear();
   // Outstanding reads may complete, but new reads cannot join an old flight.
 }
 document.addEventListener("session-cleared", () => {
@@ -36,7 +49,7 @@ export function warm(action, data = {}) {
   const generation = cacheGeneration, epoch = getSession().epoch;
   api(action, data).then((value) => {
     if (generation === cacheGeneration && getSession().epoch === epoch)
-      cache.set(key, { at: Date.now(), value });
+      cache.set(key, { action, at: Date.now(), value });
   }).catch(() => {});
 }
 export function apiSWR(action, data, onData) {
@@ -59,7 +72,7 @@ export function apiSWR(action, data, onData) {
     // obsolete cache entry, or repaint a newer view using its old response.
     if (generation !== cacheGeneration || getSession().epoch !== epoch)
       return value;
-    cache.set(key, { at: Date.now(), value });
+    cache.set(key, { action, at: Date.now(), value });
     if (!hit || JSON.stringify(hit.value) !== JSON.stringify(value))
       onData(value, false);
     return value;
@@ -67,11 +80,18 @@ export function apiSWR(action, data, onData) {
 }
 export function api(action, data = {}, requestId) {
   const read = isReadAction(action);
-  if (!read) invalidate();
+  if (!read) {
+    const epoch = getSession().epoch;
+    invalidate(action);
+    // A read started during a write may have fetched pre-commit state.
+    return call(action,data,requestId).finally(() => {
+      if (getSession().epoch === epoch) invalidate(action);
+    });
+  }
   // Only verified read-only actions may share an in-flight HTTP request.
   // Two identical writes are independent intents; server idempotency is keyed
   // to the explicit request ID, never to action/payload coincidence.
-  if (!read || requestId) return call(action, data, requestId);
+  if (requestId) return call(action, data, requestId);
   const key = JSON.stringify([cacheGeneration, requestKey(action,data)]);
   if (inflightReads.has(key)) return inflightReads.get(key);
   const p = call(action, data).finally(() => {

@@ -1,4 +1,4 @@
-import {assembleQuiz} from "./saved-quiz.js";
+import {assembleQuiz,assembleAttempt} from "./saved-quiz.js";
 import {HttpsError} from "firebase-functions/v2/https";
 import {authorizeExtractionRole} from "./extraction.js";
 import {makeQuizPdfSource} from "./quiz-pdf-source.js";
@@ -36,12 +36,17 @@ export async function compileAdminDocument(db,{auth,data}){
   return compileTrustedDocument(db,{auth,kind,source,engine,dpi,images:{}});
 }
 
-// Teacher-only structured quiz export: raw arbitrary TeX remains admin-only.
+// Students may only select a finished attempt. Draft and structured exports remain teacher-only.
 export async function compileQuizPdf(db,{auth,data},dispatch,bucket){
-  try{await authorizeExtractionRole(db,auth,{requireAI:false});}catch{throw new HttpsError("permission-denied","Verified teacher access required.");}
-  if(data?.quizId!==undefined){
-    try{data=await assembleQuiz(data,{auth,dispatch,db,bucket});}
-    catch{throw new HttpsError("failed-precondition","Saved quiz or diagram unavailable. Reopen the latest draft.");}
+  if(data && Object.hasOwn(data,"attemptId")){
+    try{data=await assembleAttempt(data,{auth,dispatch,db,bucket});}
+    catch{throw new HttpsError("failed-precondition","This submitted quiz or its diagrams are unavailable.");}
+  }else{
+    try{await authorizeExtractionRole(db,auth,{requireAI:false});}catch{throw new HttpsError("permission-denied","Verified teacher access required.");}
+    if(data?.quizId!==undefined){
+      try{data=await assembleQuiz(data,{auth,dispatch,db,bucket});}
+      catch{throw new HttpsError("failed-precondition","Saved quiz or diagram unavailable. Reopen the latest draft.");}
+    }
   }
   let doc;
   try{doc=makeQuizPdfSource(data);}catch(error){throw new HttpsError("invalid-argument",error.message);}

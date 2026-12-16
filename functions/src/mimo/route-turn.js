@@ -154,6 +154,12 @@ export async function routeTurn(auth,data,send,fail,getMetadata=async()=>({})){
   if(!data.attachmentKind){
     const text=data.message.trim(),edit=localEdit(text);
     if(edit)return {action:"plan",title:"",numbers:[edit.number]};
+    // Route only unambiguous, single-purpose messages locally. Mixed
+    // requests and references to stored work still need the full router.
+    if (/^(?:give me (?:a |another )?hint|hint only|ipucu ver|bir ipucu ver|yalnız ipucu|köməkçi ipucu ver)[.!?]*$/iu.test(text))
+      return {action:"workflow",capability:"math.hint"};
+    if (/^(?:solve|həll et|hesabla|calculate)\s*:?\s*[-+*/=().,0-9^ xyz]{3,}$/iu.test(text) && /[0-9]/.test(text))
+      return {action:"workflow",capability:"math.solve"};
     if(smallTalk(text))return {action:"workflow",capability:"chat.general"};
     if(generationEnabled()&&batchCount(text))return {action:"workflow",capability:"quiz.generate"};
     if(requestedCount(text)&&(/^(?:create|generate|write|make)\s+(?:me\s+)?(?:a\s+)?\d+[- ](?:questions?|problems?)(?:\s+quiz)?(?:\s+(?:on|about|for|in|covering)\s+[^.!?]+)?[.!]?$/i.test(text)||

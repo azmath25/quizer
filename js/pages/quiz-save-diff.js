@@ -54,3 +54,35 @@ export function rememberSavedQuizSlots(savedItems, committedSlots) {
   }
   return savedItems;
 }
+
+// A version alone cannot distinguish a remote-only change from a local edit.
+// Record the server baseline and reconcile fields separately from quiz structure.
+export function slotSignature(order, slots) {
+  const byId = new Map(slots.map(s => [s.itemId, s]));
+  return JSON.stringify(order.map(id => {
+    const s = byId.get(id);
+    return [id, s?.problemId, s?.problemRevisionId, s?.points];
+  }));
+}
+
+export function restoreQuizChanges(saved, current) {
+  const base = saved?.base;
+  if (!base?.fields || !Number.isSafeInteger(base.version) ||
+      base.version > current.version || typeof base.structure !== "string" ||
+      !saved.fields || !Array.isArray(saved.order) || !Array.isArray(saved.slots) ||
+      !Array.isArray(saved.removed))
+    throw Error("This local draft has no compatible version. Review the saved copy before discarding it.");
+  const fields = {};
+  for (const [key, remote] of Object.entries(current.fields)) {
+    const local = saved.fields[key], before = base.fields[key];
+    if (local === before || local === remote) continue;
+    if (remote !== before || typeof local !== typeof remote)
+      throw Error("Conflicting edit to " + key + ". The latest version is still open. Review your local copy.");
+    fields[key] = local;
+  }
+  const local = slotSignature(saved.order, saved.slots);
+  const useLocal = local !== base.structure && local !== current.structure;
+  if (useLocal && current.structure !== base.structure)
+    throw Error("Questions changed in both versions. Review the local copy before applying changes.");
+  return { fields, useLocal };
+}

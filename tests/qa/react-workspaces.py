@@ -7,13 +7,20 @@ from playwright.sync_api import sync_playwright
 qa = Path(__file__).parent
 ui = runpy.run_path(str(qa / 'interface.py'))
 fixture = """
-const itemOrder=['slot1','slot2','slot3']
+const itemOrder=location.search.includes('partial')
+ ?Array.from({length:22},(_,i)=>'slot'+(i+1)).slice(sessionStorage.committed?20:0)
+ :['slot1','slot2','slot3']
+if(location.search.includes('partial')&&x.action==='saveQuizDraft'){
+ if(!sessionStorage.committed)sessionStorage.committed='1'
+ else if(!sessionStorage.failed){sessionStorage.failed='1';throw Error('Simulated outage')}
+}
 const fields={title:'Practice',description:'',difficulty:'',subject:'Algebra',settings:{
   durationSeconds:1800,allowBack:true,shuffleQuestions:false,shuffleOptions:false,penalty:0,
   passFailEnabled:false,passPercentage:50,scoreRelease:'immediate',solutionRelease:'never'}}
-const items=itemOrder.map((itemId,i)=>({itemId,problemRevisionId:'rev'+i,problemId:'problem'+i,points:2}))
+if(sessionStorage.newer)fields.description='New remote description'
+const items=itemOrder.map((itemId,i)=>({itemId,problemRevisionId:'rev'+itemId,problemId:'problem'+itemId,points:2}))
 const questions=items.map((x,i)=>({...x,content:{type:'open',answerMode:'auto',statementLatex:'Find $x='+i+'$.',questionAssetBindings:{}},grading:{acceptedAnswers:[''+i],solutionAssetBindings:{}}}))
-if(x.action==='getQuizDraft')data={quiz:{title:'Practice',version:1},draft:{...fields,itemOrder,version:1},items,questions}
+if(x.action==='getQuizDraft')data={quiz:{title:'Practice',version:1},draft:{...fields,itemOrder,version:sessionStorage.committed||sessionStorage.newer?2:1},items,questions}
 if(x.action==='getQuizDraftItems')data={items:x.itemIds.map(id=>questions.find(row=>row.itemId===id))}
 if(x.action==='saveQuizDraft')data={version:x.expectedDraftVersion+1,draftVersion:x.expectedDraftVersion+1,itemOrder:x.itemOrder||itemOrder}
 if(x.action==='startAttempt')data={attemptId:'try',quizId:'a',quizRevisionId:'r1',quizTitle:'Demo',status:'active',ordinal:1,
@@ -38,8 +45,10 @@ with sync_playwright() as pw:
             page.click('#quiz-preview-tab')
         page.locator('.preview-question mjx-container').first.wait_for()
         assert page.locator('.preview-question').count()==3
+        before = page.inner_text('#save-state')
         page.select_option('#preview-jump',index=2)
         page.wait_for_function("document.activeElement.dataset.position==='2'")
+        assert page.inner_text('#save-state') == before
         if width<900:
             page.click('#quiz-edit-tab')
         page.click('[data-down="slot1"]')
@@ -76,4 +85,33 @@ with sync_playwright() as pw:
         assert not errors,errors
         print('PASS',width,'draft save, removal, preview, start, flag, clear, next')
         page.close()
+    page=browser.new_page(viewport={'width':1280,'height':900},service_workers='block')
+    page.set_default_timeout(12000)
+    page.route('**/*',ui['intercept'])
+    page.add_init_script("window.role='teacher';window.reads=[];localStorage.setItem('mathquiz.tour.v1.tester','1')")
+    submit='#quiz-form button[type=submit]'
+    page.goto(ui['base']+'upload.html?id=partial')
+    for j in range(1,22):
+        page.click('[data-remove=slot'+str(j)+']')
+    page.click(submit)
+    page.wait_for_function("document.querySelector('#save-state').textContent.includes('Save incomplete')")
+    page.reload()
+    page.click('[data-restore]')
+    page.click(submit)
+    page.wait_for_function("document.querySelector('#save-state').textContent.includes('Draft saved')")
+    writes=page.evaluate("reads.filter(x=>x.action==='saveQuizDraft')")
+    assert len(writes)==1 and writes[0]['removeItemIds']==['slot21'] and writes[0]['expectedDraftVersion']==2,writes
+    page.evaluate('sessionStorage.removeItem("committed")')
+    page.goto(ui['base']+'upload.html?id=remote')
+    page.fill('[name=title]','My local title')
+    page.wait_for_function("document.querySelector('#save-state').textContent.includes('kept on this device')")
+    page.evaluate("sessionStorage.newer='1'")
+    page.reload()
+    page.click('[data-restore]')
+    assert page.input_value('textarea[name=description]')=='New remote description'
+    page.click(submit)
+    page.wait_for_function("document.querySelector('#save-state').textContent.includes('Draft saved')")
+    writes=page.evaluate("reads.filter(x=>x.action==='saveQuizDraft')")
+    assert writes[0]['patch']=={'title':'My local title'},writes
+    print('PASS interrupted 21 deletions and newer metadata on restore')
     browser.close()

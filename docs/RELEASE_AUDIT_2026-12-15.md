@@ -6,6 +6,13 @@
 
 Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [6151a30](https://github.com/azmath25/mimo-backend/commit/6151a305c880de27076e5c8ca541ffdc362dbd45) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
 
+## 16 dekabr 2026 · Auditdən sonrakı düzəlişlər
+
+- [x] #29, #32, #38, #45, #95, #100. Redaktor hər təsdiqlənən paketdən sonra növbəti versiyanı, qalan əməliyyatları və şəkil nüsxəsinin ID-sini cihazda saxlayır. 21 silinmə sınağında ilk 20 təsdiqdən sonra bağlantı kəsildi. Restore yalnız sonuncunu göndərdi. Başqa tabda dəyişmiş təsvir lokal başlıqla birlikdə qorundu. Eyni sahənin iki fərqli redaktəsi, paralel struktur dəyişikliyi və versiyasız köhnə nüsxələr üçün xəbərdarlıq göstərilir.
+- [x] #41–47. Şagirdin nəticə səhifəsində şəxsi, təqdim edilmiş və ya vaxtı başa çatmış cəhd üçün maksimum 100 suallıq PDF var. Server saxlanmış sual və variant sırasından istifadə edir. Cavab, qiymət və izah ixrac edilmir. Aktiv, tərk edilmiş və başqasına aid cəhdlər rədd edilir. Yoxlama üçün emulyatorun nəticə məlumatları və brauzerdə sınaq PDF cavabı istifadə olunub.
+- [x] #51, #52, #74, #90. Cavab və draft yazıları əlaqəsiz siyahıların keşini saxlayır. İcazə dəyişiklikləri və tanınmayan yazılar tam təmizləmə aparır. Aydın ipucu və sadə tənlik sorğuları model ilə əlavə təsnifat tələb etmir. Mobil rol sınağı menyunu açaraq yoxlayır.
+- [ ] #60, #75–80, #103, #105. Yeni versiya hələ yayımlanmayıb. Canlı PDF, hesablar, Gemini üzrə real qənaət və açıq rezervlər ayrıca yoxlanmalıdır. Yeni versiyanın backend hissəsində mimoQuizPdf və AI marşrutlaşdırma dəyişib. Pages workflow-u main-də əvvəlki commit-ə bağlıdır. Təsdiqlənmiş buraxılış üçün commit və Firebase markerini birlikdə yoxlayın.
+
 ## 16 dekabr 2026 · Quizer interfeysi
 
 React, TypeScript və Vite ilə ümumi menyu, ana səhifə, quiz kataloqu, giriş, müəllim paneli və fəaliyyət səhifəsi yenidən quruldu. Əvvəlki Σ loqosu və rənglər saxlanıldı. Şriftlər saytdan yüklənir. Naviqasiya açıq və ya bağlı vəziyyəti həmin brauzer vərəqində saxlayır. Mövcud sessiya, keş və icazə yoxlamaları işlədilir.
@@ -141,16 +148,16 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 26 | Rename/Cancel/Archive/Delete icons | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 27 | Red Delete | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 28 | Mobile menus | K | Mobil menyu soldan açılır. Köməkçi düymələri başlığa keçirilib |
-| 29 | Deleting feedback | Q | Önizləmənin silinməsi və imtina brauzerdə yoxlanıb. Söhbətin təmizlənməsi yarımçıq qalarsa növbə barədə bildiriş çıxır. |
+| 29 | Deleting feedback | Q | Təsdiqlənmiş silinmələr lokal nüsxədən çıxarılır. 21-ci silinmə bərpa sınağından keçdi. |
 | 30 | Archiving/restoring feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 31 | Cancelling feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 32 | Saving feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 32 | Saving feedback | Q | Lokal yazı uğursuz olduqda xəbərdarlıq görünür. Sual nömrəsinə keçid saxlanmamış dəyişiklik yaratmır. |
 | 33 | Retrying feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 34 | Generating PDF feedback | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 35 | Double-click lock | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 36 | Yalnız aid item blocked | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 37 | Soft transition | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 38 | Error recovery | Q | Müvəqqəti status xətalarından sonra eyni icra yoxlanır. Cavabı qeyri-müəyyən yaratma sorğusu təkrarlanmır. |
+| 38 | Error recovery | Q | Yarımçıq silmə və başqa tabda dəyişmiş təsvir Chromium-da sınaqdan keçdi. AI nəticəsi naməlum qalanda eyni işi yenidən göndərmirik. |
 | 39 | Partial refresh | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 40 | Toasts | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 41 | Functions quiz HTTP400 | Q | Windows sətir sonları və 11-ci sualda cədvəl əmri üzrə rədd cavabı lokal düzəldilib. Orijinal Functions və Equations quizlərində canlı yoxlama qalır. |
@@ -159,11 +166,11 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 44 | Image/TikZ transport | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 45 | Bütün preview items | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 46 | Detailed errors | K | 400 və 422 cavabları imitasiya edildi. 2-ci sualın B variantı düzgün tapıldı. Kompilyatorun daxili jurnalı qaytarılmadı. |
-| 47 | Mimo PDF download | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
+| 47 | Mimo PDF download | Q | Müəllim draftı və təqdim edilmiş şəxsi cəhd üçün ayrı PDF yolları var. Canlı compiler sınağı qalır. |
 | 48 | Quiz speed | Q | [Lokal ölçmələr](QUIZER_SPEED_AUDIT_2026-12-16.md) tamamlandı. Real ilk açılış və davam etdirmə qalır |
 | 49 | Prefetch next question | K | Sərbəst keçid və geri keçid qadağası lokal sınaqdan keçdi. Mobil şəbəkədə yoxlama qalır |
 | 50 | Image cache | K | Şəkil paketləri dəyişməyib. Real şəkilli quizdə keş yoxlanmalıdır |
-| 51 | API calls | Q | 100 sualda 18 → 6 sorğu. Eyni cəhddə tam keş və sıfır cavab versiyası ilə 0 sual sorğusu. Canlı ölçmə qalır |
+| 51 | API calls | Q | 100 sualda 6 sorğu. Cavab, naviqasiya və draft yazıları əlaqəsiz siyahıları keşdən silmir. Canlı ölçmə qalır. |
 | 52 | Auth repetition | Q | Etibarlı profil keşində 0 əlavə getSessionInfo. 31 günlük lokal SDK sınağı keçdi. Canlı sessiya yoxlaması qalır |
 | 53 | 18 AI workflows | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 54 | Chat find quiz və edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
@@ -188,8 +195,8 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 73 | Mimo shared UI principles | Q | Tam vizual baxış qalır |
 | 74 | Minimal code checks | Q | Lokal build və testlər keçib |
 | 75 | Changed Firebase functions deploy | V | c8746bf üçün 25 funksiya aktiv idi. Bu branch yayımlanmayıb. |
-| 76 | Firebase Hosting / release marker | V | Firebase Hosting c8746bf təsdiqlənmişdi. Yeni dəyişikliklər branch-dədir. |
-| 77 | Quizer Pages | V | Pages c8746bf təsdiqlənmişdi. Əl ilə buraxılış rejimi bərpa olunub. |
+| 76 | Firebase Hosting / release marker | V | Son müşahidə olunan Firebase Hosting versiyası d0d8093. Düzəlişlər hələ branch-dədir. |
+| 77 | Quizer Pages | V | Son müşahidə olunan Pages versiyası 22fb8f4. Main workflow-u 85dd1a6 seçir və d0d8093 Firebase markerini gözləyir. |
 | 78 | Mimo frontend Pages | V | Mimo Pages 7d1e92b təsdiqlənmişdi. |
 | 79 | Real teacher/student tests | A | İki rol ilə canlı qəbul qalır |
 | 80 | Minimum-cost AI acceptance / bugfix | Q | Əvvəlki Router v2 sınağı 1 çağırış, $0.000155. Şəkil, PDF və redaktə qəbulu açıqdır. |
@@ -202,7 +209,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 87 | Bütün logo/icon/button redesign | Q | Σ loqosu saxlanıb. Yeni ikonlar, kartlar və mövzu illüstrasiyaları tətbiq edilib. Xüsusi səhifələrdə köhnə ikonlar da qalır |
 | 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |
 | 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
-| 90 | Request Understanding / Task Planner | Q | Salamlaşma, PDF müzakirəsi, sadə generasiya və konkret redaktələr lokal seçilir. Mürəkkəb niyyətlər Router-ə ötürülür. Ümumi planın təkrar istifadəsi qalır. |
+| 90 | Request Understanding / Task Planner | Q | İpucu, aydın tənlik, salamlaşma və konkret redaktələr lokal seçilir. Qeyri-müəyyən sorğular Router-ə ötürülür. |
 | 91 | Quiz Topic Distribution Planner | Q | Azərbaycan və ingilis dillərində dəstəklənən sorğular üçün mövzu, tip və çətinlik üzrə bölgü təsdiqə çıxır. Sərbəst ifadələrin hamısı tanınmır. |
 | 92 | Batch-based Quiz Generation | K | Təsdiqdən sonra hər hissə üçün ən çox 6 sual Mimo adapterinə ötürülür. İcra standart olaraq sönülüdür. Canlı sınaq gözlənilir. |
 | 93 | Duplicate Question Checker | Q | Normallaşdırılmış sual mətnləri yoxlanır. Eyni mətnli fərqli variantlara müəllim baxır. Semantik yaxınlıq açıqdır. |
@@ -212,7 +219,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 97 | Real Task Progress / Plan details | K | Müəllim bölgünü, çağırış sayını və xərc həddini əvvəlcədən görür. Gedişat serverdə qəbul edilən sualları göstərir. |
 | 98 | Final Request Fulfillment Checker | Q | Say, təkrar, sintaksis, cavab strukturu və tip üzrə yoxlamalar var. Mövzu və çətinliyin mənası, riyazi doğruluq insan baxışı tələb edir. |
 | 99 | Context Manager / Efficient Transfer Routing | Q | Məcburi mətn bütöv qalır. Rejimə görə tarixçə və xülasə azalır. Uzun dialoq üçün əlavə mənbə seçimi qalır. |
-| 100 | Versioned Quiz Artifact / Stable Question References | Q | Hissələrdə sıra və reviziya heşi saxlanır. Draft versiyası yoxlanır. İdxaldan sonra ilkin reviziya ilə daimi əlaqə qalır. |
+| 100 | Versioned Quiz Artifact / Stable Question References | Q | Draftın baza versiyası, sahələri və sual sırası lokal nüsxədə saxlanır. Üst-üstə düşən redaktələr avtomatik tətbiq olunmur. |
 | 101 | Targeted Quiz Patches | Q | Q29 lokal seçilir, seçimlər ləqəblə gedir. Bal dəyişməsi modelsizdir. Təsdiqdən əvvəl dəyişiklik və seçilmiş suallarda təkrar xəbərdarlığı göstərilir. Bütün bank üzrə yoxlama yoxdur. |
 | 102 | Layered Memory and Context Compaction | Q | Xülasə üçün ölçü və istifadə həddi əlavə edilib. Lokal quiz oxunuşu AI xülasəsi yaratmır. Uzun dialoq üzrə keyfiyyət sınağı qalır. |
 | 103 | Prompt Budget / Caching / Output Reservation | Q | Sabit kontekst əvvəldədir. Keş istifadəsi və təxmini qənaət ayrıca hesablanır. Model üzrə çıxış ehtiyatı qalır. |

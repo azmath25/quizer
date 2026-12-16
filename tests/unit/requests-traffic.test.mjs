@@ -154,3 +154,19 @@ test("job status polling slows gradually and preserves terminal result",async()=
   assert.equal(h.timers.length,26);
   assert(h.timers.some(x=>x>=5000));
 });
+
+test("answer and draft writes retain unrelated catalogue and bank lists",async()=>{
+  const h=harness(), read=action=>h.apiSWR(action,{},()=>{});
+  for(const action of ["listPublicQuizzes","listProblems","listMyAttempts"])await read(action);
+  await h.api("saveAnswers",{attemptId:"a",changes:[]});
+  await read("listMyAttempts");
+  await h.api("saveQuizDraft",{quizId:"q"});
+  for(const action of ["listPublicQuizzes","listProblems","listMyAttempts"])await read(action);
+  const count=action=>h.requests.filter(x=>x.action===action).length;
+  assert.equal(count("listPublicQuizzes"),1);
+  assert.equal(count("listProblems"),1);
+  assert.equal(count("listMyAttempts"),2);
+  await h.api("changeRole",{});
+  await read("listProblems");
+  assert.equal(count("listProblems"),2);
+});

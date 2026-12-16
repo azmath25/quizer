@@ -6,9 +6,9 @@ import {buildApprovedImportRecords} from "../shared/ai-reviewed-import-core.js";
 import {editFromChat} from "../../js/services/chat-draft.js";
 const fail=code=>{throw Error(code);};
 test("model chooses from a bounded list without authority to publish or query arbitrary records",async()=>{
-  const plan=await routeTurn({}, {message:"give me a hint",requestId:"route_request_12345"},async(req,binding)=>{
+  const plan=await routeTurn({}, {message:"help me think through this example",requestId:"route_request_12345"},async(req,binding)=>{
     assert.equal(binding.costLimitUsd,.003);
-    assert.equal(JSON.parse(req.data.context).request,"give me a hint");
+    assert.equal(JSON.parse(req.data.context).request,"help me think through this example");
     return {reply:'{"action":"workflow","capability":"math.hint"}'};
   },fail);
   assert.equal(plan.capability,"math.hint");

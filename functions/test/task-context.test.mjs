@@ -11,6 +11,8 @@ const forbidden=()=>assert.fail("No model, metadata or write allowed");
 
 test("#90 #96 explicit local routes and attachment priority",async()=>{
   for(const [message,expected] of [
+    ["Bir ipucu ver!",{action:"workflow",capability:"math.hint"}],
+    ["Solve: 3x+2=14",{action:"workflow",capability:"math.solve"}],
     ["Salam!",{action:"workflow",capability:"chat.general"}],
     ["Create a 30-question quiz on algebra",{action:"workflow",capability:"quiz.generate"}],
     ["30 suallıq riyaziyyat testi hazırla",{action:"workflow",capability:"quiz.generate"}],

@@ -76,15 +76,8 @@ export async function openQuizPdf(quizId){
       downloading=true;print.disabled=true;preview.disabled=true;print.textContent="Generating PDF…";print.setAttribute("aria-busy","true");
       try{
         state.textContent="Generating PDF with Mimo…";
-        const services=await getFirebaseServices();
-        if(!current())return;
-        const call=services.functionsSDK.httpsCallable(services.functions,"mimoQuizPdf",{timeout:115000});
-        const data=(await call({quizId,draftVersion:draft.version})).data;
-        if(!current())return;
-        if(data?.contentType!=="application/pdf"||typeof data.base64!=="string"||data.base64.length>22000000)throw Error("Invalid PDF response.");
-        const decoded=atob(data.base64);if(!decoded.startsWith("%PDF-"))throw Error("Invalid PDF response.");
-        const raw=new Uint8Array(decoded.length);for(let i=0;i<raw.length;i++)raw[i]=decoded.charCodeAt(i);
-        const url=URL.createObjectURL(new Blob([raw],{type:"application/pdf"}));
+        const url=await compiledPdfUrl({quizId,draftVersion:draft.version},current);
+        if(!url)return;
         const link=document.createElement("a");link.href=url;link.download=(draft.title||"Quiz").replace(/[\\/:*?"<>|]/g,"_").slice(0,120)+".pdf";
         pdfUrl=url;
         document.body.append(link);link.click();link.remove();
@@ -100,4 +93,29 @@ export async function openQuizPdf(quizId){
     };
     await preview.onclick();
   }catch(error){if(current())state.textContent=error.message||"Could not prepare the PDF.";}
+}
+
+async function compiledPdfUrl(payload,current){
+  const services=await getFirebaseServices();
+  if(!current())return;
+  const call=services.functionsSDK.httpsCallable(services.functions,"mimoQuizPdf",{timeout:115000});
+  const {data}=await call(payload);
+  if(!current())return;
+  if(data?.contentType!=="application/pdf"||typeof data.base64!=="string"||data.base64.length>22000000)
+    throw Error("Invalid PDF response.");
+  const decoded=atob(data.base64);
+  if(!decoded.startsWith("%PDF-"))throw Error("Invalid PDF response.");
+  const raw=Uint8Array.from(decoded,c=>c.charCodeAt(0));
+  return URL.createObjectURL(new Blob([raw],{type:"application/pdf"}));
+}
+
+export async function downloadAttemptPdf(attemptId,title,current){
+  const url=await compiledPdfUrl({attemptId},current);
+  if(!url)return;
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=(title||"Quiz").replace(/[\\/:*?"<>|]/g,"_").slice(0,120)+".pdf";
+  document.body.append(link);
+  try{link.click();}
+  finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 }
