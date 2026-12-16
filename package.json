@@ -8,8 +8,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "node scripts/serve.mjs",
-    "start": "node scripts/serve.mjs",
+    "dev": "npm run build && node scripts/serve.mjs --dist",
+    "start": "npm run build && node scripts/serve.mjs --dist",
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs tests/unit/*.test.mjs",
     "prepare:backend": "node scripts/sync-functions-shared.mjs",

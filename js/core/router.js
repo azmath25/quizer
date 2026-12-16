@@ -105,7 +105,7 @@ async function show(file, t) {
   await ensureCSS(styles, t);
   if (isStale(t)) return;
   document.body.dataset.page = page;
-  document.title = `${title} · Math Quiz`;
+  document.title = `${title} · Quizer`;
   document.dispatchEvent(new Event("route-changed"));
   await render(page, file, t);
 }

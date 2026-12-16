@@ -7,7 +7,7 @@ from threading import Thread
 import os
 class Handler(SimpleHTTPRequestHandler):
  def log_message(self,*args): pass
-with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__file__).resolve().parents[2] / "dist"))) as srv,sync_playwright() as pw:
+with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(os.environ.get("QUIZER_DIST",Path(__file__).resolve().parents[2] / "dist"))))) as srv,sync_playwright() as pw:
  Thread(target=srv.serve_forever,daemon=True).start()
  base=f"http://127.0.0.1:{srv.server_port}/"
  b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
@@ -41,8 +41,8 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__fi
   r.continue_()
  pg.route("**/*",serve)
  pg.goto(base+"index.html")
- pg.wait_for_selector(".brand-icon svg",timeout=12000)
- pg.wait_for_function("Array.from(document.styleSheets).some(s=>s.href?.includes('math.css'))",timeout=8000)
+ pg.wait_for_selector(".qx-logo img",timeout=12000)
+ pg.wait_for_function("Array.from(document.styleSheets).some(s=>s.href?.includes('system.css'))",timeout=8000)
  pg.locator(".ai-dock").wait_for()
  pg.locator(".ai-dock .ai-fab").first.click()
  pg.wait_for_function("Array.from(document.styleSheets).some(s=>s.href?.includes('assistant.css'))")
@@ -50,19 +50,24 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__fi
  for width in [320,360,375,380,390,412,460,461,760,768,1024,1280]:
   pg.set_viewport_size({"width":width,"height":650})
   for scale in [1,1.25]:
+   pg.evaluate("scale=>document.documentElement.style.setProperty('--text-scale',scale)",scale)
+   trigger=pg.locator("#qx-menu" if width<=800 else "#qx-more")
+   for expanded in [False,True]:
+    if trigger.get_attribute("aria-expanded")!=str(expanded).lower():
+     trigger.click()
+    nav=pg.locator("#desktop-nav a[href='activity.html']")
+    assert nav.is_visible()==expanded,(width,scale,expanded)
+    if expanded:
+     assert pg.locator("#desktop-nav a[href='index.html']").is_visible()
+     assert pg.locator("#desktop-nav a[href='quizzes.html']").is_visible()
+    assert pg.evaluate("""()=>{
+      const bounds=s=>document.querySelector(s).getBoundingClientRect()
+      const brand=bounds('.qx-logo'),tools=bounds('.qx-tools')
+      return bounds('.qx-logo img').width>=20&&brand.right<=tools.left+1&&
+        Math.abs(brand.y+brand.height/2-tools.y-tools.height/2)<=8&&document.documentElement.scrollWidth<=innerWidth
+    }"""),(width,scale,expanded)
    issue=pg.evaluate("""scale=>{
-    document.documentElement.style.setProperty('--text-scale',scale);
-    const get=s=>document.querySelector(s), rect=s=>get(s).getBoundingClientRect();
-    const toggle=get(innerWidth<=760?".q-mobile-toggle":".q-nav-toggle");
-    for(const expanded of [false,true]){
-     if(expanded)toggle.click();
-     const b=rect('.brand'),q=rect('.q-nav-primary a:nth-child(2)'),ctrl=rect('.header-controls'),home=rect('.q-nav-primary a');
-     if(rect('.brand-icon svg').width<20||ctrl.x<q.right-.1||home.x<b.right-.1||
-       Math.abs(b.y+b.height/2-ctrl.y-ctrl.height/2)>8||document.documentElement.scrollWidth>innerWidth||
-       innerWidth>=380&&!rect('.logo-face').width)return 'header';
-     if(get('.q-nav-extra').hidden===expanded)return 'menu';
-     if(expanded)toggle.click();
-    }
+    const rect=s=>document.querySelector(s).getBoundingClientRect();
     const panel=rect('.ai-panel'),close=rect('[data-ai=close]'),send=rect('.ai-row button[type=submit]');
     if(panel.x<0||panel.right>innerWidth||panel.bottom>innerHeight||panel.y<0||
       close.right>panel.right||send.right>panel.right||rect('.ai-log').height<70||
@@ -71,16 +76,15 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__fi
    assert not issue,(width,scale,issue)
   if os.getenv("QUIZER_SCREENSHOTS") and width in [320,390,1280]:
    pg.screenshot(path=f"../panel{width}.png")
- pg.locator(".q-nav-toggle").click()
  assert pg.locator('#desktop-nav [href*="#jobs"]').count()==0
  pg.locator('#desktop-nav a[href="activity.html"]').click()
  pg.wait_for_url(base+"activity.html")
- pg.locator('.q-nav-extra a[aria-current="page"]').wait_for()
- assert pg.locator('.q-nav-toggle').get_attribute("aria-expanded")=="true"
- pg.locator(".q-nav-toggle").click()
+ pg.locator('#desktop-nav a[aria-current="page"]').wait_for()
+ assert pg.locator('#qx-more').get_attribute("aria-expanded")=="true"
+ pg.locator("#qx-more").click()
  pg.reload()
- pg.locator(".q-nav-toggle").wait_for()
- assert pg.locator('.q-nav-extra').is_hidden()
+ pg.locator("#qx-more").wait_for()
+ assert pg.locator('#desktop-nav a[href="activity.html"]').is_hidden()
  field=pg.locator(".ai-row textarea")
  field.fill("Hold this reply")
  pg.evaluate("window.hold=true")
@@ -90,10 +94,10 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(__fi
  field.fill("My next question")
  field.press("Escape")
  assert pg.locator(".ai-panel").is_hidden()
- pg.locator(".q-nav-toggle").focus()
+ pg.locator("#qx-more").focus()
  pg.evaluate("window.finish()")
  pg.wait_for_function("!document.querySelector('.ai-composer').hasAttribute('aria-busy')")
- assert pg.evaluate("document.activeElement.matches('.q-nav-toggle')")
+ assert pg.evaluate("document.activeElement.matches('#qx-more')")
  pg.locator(".ai-dock .ai-fab").first.click()
  assert field.input_value()=="My next question"
  assert "thread=1111" in pg.locator("[data-ai=open-studio]").get_attribute("href")

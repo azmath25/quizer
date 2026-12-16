@@ -33,7 +33,8 @@ test("STG1-C production source remains unchanged; no staging config in default b
 test("STG1-C explicit offline staging build replaces only distribution config",()=>{
   const before=readFileSync(source,"utf8");
   const output=execFileSync(process.execPath,[buildScript],{
-    cwd:root,encoding:"utf8",timeout:15000,
+    // The staging build now includes TypeScript and the Vite release bundle.
+    cwd:root,encoding:"utf8",timeout:120000,
   });
   assert.match(output,/NOT deployed/);
   const distConfig=readFileSync(new URL(
@@ -43,6 +44,16 @@ test("STG1-C explicit offline staging build replaces only distribution config",(
   assert.equal(readFileSync(source,"utf8"),before);
   assert.equal(readFileSync(new URL(
     "../../dist/index.html",import.meta.url),"utf8").includes("js/app.js"),true);
+  const built=path=>readFileSync(new URL("../../dist/"+path,import.meta.url),"utf8");
+  assert.match(built("index.html"),/assets\/css\/system\.css/);
+  assert.doesNotMatch(built("index.html"),/fonts\.googleapis|fonts\.gstatic/);
+  assert.match(built("assets/css/system.css"),/\.qx-logo/);
+  assert.match(built("js/components/shell.js"),/qx-logo/);
+  for(const page of ["home","catalog","login","activity","teaching"]){
+    const js=built("js/pages/"+page+".js");
+    assert.match(js,/\.\.\/interface\//,page);
+    assert.doesNotMatch(js,/@app\//,page);
+  }
   const audit=auditStagingBundle();
   assert.equal(audit.stagingProject,"quizer-staging-az26");
   assert.equal(audit.generatedBundleAudited,true);

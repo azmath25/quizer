@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { basename } from "node:path";
 import { cp, mkdir, rm, readdir, readFile, writeFile } from "node:fs/promises";
 const root = new URL("../", import.meta.url),
@@ -14,13 +17,29 @@ const retiredStyles = new Set([
 for (const name of (await readdir(root)).filter((n) => n.endsWith(".html"))) {
   const html = await readFile(new URL(name, root), "utf8");
   for (const css of retiredStyles) if (html.includes(css)) retiredStyles.delete(css);
-  await cp(new URL(name, root), new URL(name, dist));
+  // Static auth / quiz paths and deep links are unchanged. Load the complete
+  // design before first paint and serve fonts from the same origin.
+  const output = html.replace(/<link[^>]*https:\/\/fonts\.g(?:oogleapis|static)\.com[^>]*>/g, "")
+    .replace(/<title>([^<]*) · Math Quiz<\/title>/, "<title>$1 · Quizer</title>")
+    .replace("</head>", '<link rel="stylesheet" href="assets/css/system.css?v=1">\n</head>');
+  await writeFile(new URL(name, dist), output);
 }
 for (const name of ["assets", "js", "shared", "examples"])
   await cp(new URL(name + "/", root), new URL(name + "/", dist), {
     recursive: true,
     filter: (source) => !source.endsWith(".local.js") && !retiredStyles.has(basename(source)),
   });
+// A clean checkout (including the manual Pages build) needs only Node.
+const frontend = new URL("frontend/", root);
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+const options = {cwd:fileURLToPath(frontend),stdio:"inherit"};
+if (!existsSync(new URL("node_modules/vite/package.json",frontend)))
+  execFileSync(npm,["ci","--ignore-scripts","--no-audit","--no-fund"],options);
+execFileSync(npm,["run","build"],options);
+await cp(new URL("node_modules/@fontsource-variable/dm-sans/LICENSE",frontend),new URL("assets/fonts/DM-Sans-LICENSE.txt",dist));
+for (const pkg of ["react", "react-dom", "scheduler", "lucide-react"]) {
+  await cp(new URL(`node_modules/${pkg}/LICENSE`, frontend), new URL(`assets/${pkg}-LICENSE.txt`, dist));
+}
 // Old /ai/ bookmarks and invitations keep their query string and fragment.
 // A fixed, known destination prevents a query parameter from changing the host.
 await mkdir(new URL("ai/",dist),{recursive:true});

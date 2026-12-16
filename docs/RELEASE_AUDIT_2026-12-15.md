@@ -6,6 +6,14 @@
 
 Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [6151a30](https://github.com/azmath25/mimo-backend/commit/6151a305c880de27076e5c8ca541ffdc362dbd45) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
 
+## 16 dekabr 2026 · Quizer interfeysi
+
+React, TypeScript və Vite ilə ümumi menyu, ana səhifə, quiz kataloqu, giriş, müəllim paneli və fəaliyyət səhifəsi yenidən quruldu. Əvvəlki Σ loqosu və rənglər saxlanıldı. Şriftlər saytdan yüklənir. Naviqasiya açıq və ya bağlı vəziyyəti həmin brauzer vərəqində saxlayır. Mövcud sessiya, keş və icazə yoxlamaları işlədilir.
+
+Quiz, redaktor, nəticə, profil, admin, sual bankı və AI ekranları ümumi dizayndan istifadə edir. Onların ayrıca JavaScript modulları qalır. [Yığma və sınaq qaydası](../frontend/README.md) yeni komponentlərin harada dəyişdirildiyini göstərir.
+
+Lokal Chromium sınağında qonaq, şagird, müəllim və admin üçün 320–1366 piksel aralığında beş ssenari yoxlanıldı. Naviqasiya və köməkçi 12 ekran enində 100% və 125% mətn ölçüsü ilə yoxlanıldı. MathJax kəsr, inteqral və `\hline` olan cədvəli göstərdi. Sınaqlarda hesablar və API cavabları imitasiya edildi. Canlı giriş, PDF və fayl göndərilməsi, fiziki telefonda Safari yoxlaması qalır. Bu mərhələdə deploy edilmədi.
+
 ## P0 və P1 üzrə nəticələr
 
 - [x] Quiz oxunuşu ayrıca söhbət kontekstində saxlanır. Adla tapılan quizdən Q17 → Q18 keçidi aktiv redaktə hədəfini dəyişmir. Eyni adlı nəticə olduqda seçim tələb olunur. Draft və yayımlanmış versiya ayrıca yoxlanır. Yayımlanmış versiya yoxdursa drafta səssiz keçid edilmir.
@@ -98,16 +106,16 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 
 | № | İş | Status | Qəbul və ya qalan iş |
 |---|---|---|---|
-| 1 | UI framework audit | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 2 | Vahid design system | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 3 | Ölçü/spacing/font/rəng | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 4 | Button/input/select/textarea | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 5 | Dropdown/dialog | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 1 | UI framework audit | K | 19 HTML girişi yoxlanıb. React komponentləri və mövcud JS modulları frontend/README.md-də göstərilib |
+| 2 | Vahid design system | K | Ümumi menyu və 5 səhifə React ilə qurulub. Xüsusi səhifələrdə əvvəlki JS modulları qalır |
+| 3 | Ölçü/spacing/font/rəng | K | Yerli DM Sans, əvvəlki rənglər və ortaq ölçülər tətbiq edilib. Fiziki cihazda yoxlama qalır |
+| 4 | Button/input/select/textarea | K | Ortaq formalar, axtarış, düymələr, keçidlər və klaviatura ilə idarə olunan tablar əlavə edilib |
+| 5 | Dropdown/dialog | Q | Menyu, mövzu seçimi və AI pop-up yoxlanıb. Digər dialoqların cihaz yoxlaması qalır |
 | 6 | Spinner/thinking | Q | Auto rejimində mesaj və gözləmə göstəricisi dərhal söhbətdə görünür. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 7 | Jobs/Documents/Chat list | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 8 | Status və notification | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 9 | CSS cleanup | Q | İstifadə olunmayan 7 AI Studio CSS faylı build-dən çıxarıldı. Paket 86 423 bayt kiçildi. Bütün ekranların vizual baxışı qalır. |
-| 10 | Responsive | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 10 | Responsive | K | Əsas səhifələr 320–1366 px, menyu və köməkçi 12 endə iki mətn ölçüsü ilə yoxlanıb |
 | 11 | Profile navigation | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
 | 12 | Home icon və logo ayrı | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
 | 13 | Logo və Quizzes bir yerdə | K | Rol və mobil menyu lokal yoxlanıb. Real cihazda son baxış qalır |
@@ -120,12 +128,12 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 20 | SVG icons | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 21 | Action menu trigger yanında | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 22 | Scroll position | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 23 | Yalnız bir menu | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 23 | Yalnız bir menu | K | Ortaq menyu rol üzrə süzülür və sessiya yenilənəndə açıq qalır |
 | 24 | Outside click | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 25 | Refresh behavior | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 26 | Rename/Cancel/Archive/Delete icons | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 27 | Red Delete | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
-| 28 | Mobile menus | K | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
+| 28 | Mobile menus | K | Mobil menyu soldan açılır. Köməkçi düymələri başlığa keçirilib |
 | 29 | Deleting feedback | Q | Önizləmənin silinməsi və imtina brauzerdə yoxlanıb. Söhbətin təmizlənməsi yarımçıq qalarsa növbə barədə bildiriş çıxır. |
 | 30 | Archiving/restoring feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
 | 31 | Cancelling feedback | Q | Menyu və əməliyyatların bütün səhifələrdə uğurlu və xətalı halları yoxlanmalıdır |
@@ -184,7 +192,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 84 | Quiz retrieval + hybrid Auto | Q | Router v2 yayımlanmışdı. Yeni lokal marşrutların real hesablarla qəbulu qalır. |
 | 85 | Document Input + Results + page selection | K | Seçilmiş səhifələr, sahiblik və heş testləri keçib. Canlı retry və original preview qalır |
 | 86 | Linked Work yalnız quiz/document | Q | Quiz və sənəd filtri yenilənib. Köhnə əlaqəsiz işlər bərpa edilməyib |
-| 87 | Bütün logo/icon/button redesign | Q | Əvvəlki Σ loqosu və favicon bərpa olunub. Tam ikon və marka auditi qalır |
+| 87 | Bütün logo/icon/button redesign | Q | Σ loqosu saxlanıb. Yeni ikonlar, kartlar və mövzu illüstrasiyaları tətbiq edilib. Xüsusi səhifələrdə köhnə ikonlar da qalır |
 | 88 | Domain almaq və bağlamaq | A | Domain seçimi, alış və DNS ayrıca qərardır |
 | 89 | Chat quiz output recovery checker | K | Son etibarlı `\end{problem}` sərhədinə qədər ciddi parser yoxlaması ilə bərpa; yarımçıq nəticə işarələnir, original saxlanılır, import təsdiq tələb edir. 30/24 suallıq sintetik test keçib; canlı MathJax və generation testi qalır. |
 | 90 | Request Understanding / Task Planner | Q | Salamlaşma, PDF müzakirəsi, sadə generasiya və konkret redaktələr lokal seçilir. Mürəkkəb niyyətlər Router-ə ötürülür. Ümumi planın təkrar istifadəsi qalır. |
