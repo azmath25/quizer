@@ -58,8 +58,8 @@ function appendBackdropStyle(href) {
 
 // The home page does not need MathJax to draw decorative equations.
 // Fetch its pinned local bundle only AFTER the backdrop styles are ready.
-// Other entry pages retain their normal MathJax setup for question rendering.
-function loadHomeMathJax() {
+// Sign-in waits for the first in-app navigation away from the form.
+function loadDeferredMathJax() {
   if (window.MathJax?.startup?.promise) return window.MathJax.startup.promise;
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
@@ -97,8 +97,19 @@ function mountBackdrop() {
     // Capture readiness synchronously so SPA navigation and render.typeset()
     // can await it even if a user opens a quiz immediately.
     window.mathQuizMathJaxReady = Promise.allSettled(stylesheetLoads)
-      .then(loadHomeMathJax) // Never block quiz math on a failed decoration CSS.
+      .then(loadDeferredMathJax) // Never block quiz math on a failed decoration CSS.
       .catch(() => null);
+  } else if (document.body.dataset.page === "quiz") {
+    // Start Firebase and the page controller without waiting for MathJax.
+    // The question renderer awaits this same promise before typesetting.
+    window.mathQuizMathJaxReady = loadDeferredMathJax().catch(() => null);
+  } else if (document.body.dataset.page === "login") {
+    const afterLogin = () => {
+      if (document.body.dataset.page === "login") return;
+      document.removeEventListener("route-changed", afterLogin);
+      window.mathQuizMathJaxReady = loadDeferredMathJax().catch(() => null);
+    };
+    document.addEventListener("route-changed", afterLogin);
   }
 }
 export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {

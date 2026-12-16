@@ -335,7 +335,14 @@ async function runner(root, initial, session) {
       for(let i=0;i<ordered.length;i+=5){
         if(stopped||getSession().epoch!==epoch)return;
         const ids=ordered.slice(i,i+5);
-        fetchBatch(ordered.slice(i,i+20));
+        // The text API accepts 20 items. Advancing that window with every
+        // 5-image group produced a separate RPC for each five new items.
+        // Start at most two disjoint text batches per wave. Images still
+        // advance five at a time and foreground reads reuse these promises.
+        if(i%40===0){
+          fetchBatch(ordered.slice(i,i+20));
+          if(i+20<ordered.length)fetchBatch(ordered.slice(i+20,i+40));
+        }
         const items=await Promise.allSettled(ids.map(fetchItem));
         const bindings={};
         for(const entry of items)if(entry.status==="fulfilled")

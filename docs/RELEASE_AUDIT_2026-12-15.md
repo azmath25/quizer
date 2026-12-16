@@ -145,11 +145,11 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 45 | Bütün preview items | K | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
 | 46 | Detailed errors | K | 400 və 422 cavabları imitasiya edildi. 2-ci sualın B variantı düzgün tapıldı. Kompilyatorun daxili jurnalı qaytarılmadı. |
 | 47 | Mimo PDF download | Q | Sintetik PDF keçib. Hər iki real quiz və compiler cavabı yoxlanmalıdır |
-| 48 | Quiz speed | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
-| 49 | Prefetch next question | K | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
-| 50 | Image cache | K | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
-| 51 | API calls | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
-| 52 | Auth repetition | Q | Real şəbəkədə ilk və təkrar açılışın vaxtı ölçülməlidir |
+| 48 | Quiz speed | Q | [Lokal ölçmələr](QUIZER_SPEED_AUDIT_2026-12-16.md) tamamlandı. Real ilk açılış və davam etdirmə qalır |
+| 49 | Prefetch next question | K | Sərbəst keçid və geri keçid qadağası lokal sınaqdan keçdi. Mobil şəbəkədə yoxlama qalır |
+| 50 | Image cache | K | Şəkil paketləri dəyişməyib. Real şəkilli quizdə keş yoxlanmalıdır |
+| 51 | API calls | Q | 100 suallıq cəhdə qayıdışda sual sorğuları 18-dən 6-ya düşdü. Canlı ölçmə qalır |
+| 52 | Auth repetition | Q | Sintetik sessiyada hər açılışda bir yoxlama oldu. Canlı sessiya ölçülməlidir |
 | 53 | 18 AI workflows | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 54 | Chat find quiz və edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 55 | 60-question draft edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |

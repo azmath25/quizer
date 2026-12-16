@@ -36,6 +36,10 @@ function fixture(page="home") {
     },
   };
   const window = { MathJax: { startup: { typeset: false } } };
+  const events = new EventTarget();
+  document.addEventListener = events.addEventListener.bind(events);
+  document.removeEventListener = events.removeEventListener.bind(events);
+  document.dispatchEvent = events.dispatchEvent.bind(events);
   const mountBackdrop = new Function(
     "document", "window", functionSource + "\nreturn mountBackdrop;",
   )(document, window);
@@ -97,12 +101,30 @@ test("failed decorative CSS never flashes equations and never blocks quiz MathJa
   await f.window.mathQuizMathJaxReady;
 });
 
-test("non-Home direct entries use the existing MathJax script, without duplication",async()=>{
+test("quiz preloads MathJax and starts it independently of styles",async()=>{
   const f = fixture("quiz");
   f.mountBackdrop();
+  assert.match(read("quiz.html"),/<link rel="preload" as="script" href="assets\/mathjax\.js"/);
+  assert.doesNotMatch(read("quiz.html"),/<script[^>]+src="assets\/mathjax\.js"/);
+  assert.equal(f.scripts.length,1);
+  f.window.MathJax.startup.promise=Promise.resolve();
+  f.scripts[0].onload();
+  await f.window.mathQuizMathJaxReady;
   f.styles.forEach(style=>style.onload());
   await settle();
+  assert.equal(f.scripts.length,1);
+});
+test("login skips MathJax until the first in-app navigation away",async()=>{
+  const f=fixture("login");
+  assert.doesNotMatch(read("login.html"),/assets\/mathjax\.js/);
+  f.mountBackdrop();
+  f.document.dispatchEvent(new Event("route-changed"));
   assert.equal(f.scripts.length,0);
-  assert.equal(f.window.mathQuizMathJaxReady,undefined);
-  assert.match(read("quiz.html"),/<script defer src="assets\/mathjax\.js"><\/script>/);
+  f.document.body.dataset.page="quiz";
+  f.document.dispatchEvent(new Event("route-changed"));
+  f.document.dispatchEvent(new Event("route-changed"));
+  assert.equal(f.scripts.length,1);
+  f.window.MathJax.startup.promise=Promise.resolve();
+  f.scripts[0].onload();
+  await f.window.mathQuizMathJaxReady;
 });

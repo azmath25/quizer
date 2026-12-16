@@ -75,8 +75,9 @@ export function showQuizRules(root, quiz, { begin, started }) {
   // new Firebase call. The server authorizes content only after Begin.
   Promise.all([
     document.fonts?.ready ?? Promise.resolve(),
-    window.MathJax?.startup?.promise ?? Promise.resolve(),
+    window.mathQuizMathJaxReady ?? window.MathJax?.startup?.promise ?? Promise.resolve(),
   ]).then(() => {
+    if (!window.MathJax?.startup?.promise) throw Error("Math display unavailable");
     if (panel.isConnected) status.textContent =
       "Math display ready. Your timer is still stopped.";
   }).catch(() => {
