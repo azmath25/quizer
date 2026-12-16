@@ -16,6 +16,12 @@ Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backe
 - [x] Linked Work sənədləri, batch işlərini və quiz importlarını saxlayır. Ayrı problem yaratma və ümumi söhbət siyahıya düşmür. Aktiv link dəyişəndə əvvəlki işlər saxlanır. Xülasə 100 chat işi, 50 tək sənəd, 20 batch, 20 import və 30 quiz ilə məhdudlaşır. Əvvəllər əlaqəsi yazılmamış işlər avtomatik bərpa edilmir. İlk 100-lük sorğu bütün tarixçənin ən son 100 işi olacağına təminat vermir.
 - [x] Planşet menyusu genişlənəndə ayrıca sətirdə açılır. Kiçik ekranlarda görünüş və hesab düymələri böyüdülüb. Natamam LaTeX sonrakı abzası udmur.
 
+## 16 dekabr 2026 · Auto rejimində mesajın gec görünməsi
+
+- [ ] **P1 · #4, #6, #96** — AI Studio-da Auto rejimində adi mətn göndəriləndə “Thinking…” görünür, amma mətn yazı sahəsində qalır. Gecikmə zamanı yazılan növbəti mesajın silinməsi riski də var.
+- `d0d8093` versiyasında `js/pages/ai-studio.js` daxilində `chatSubmit` gözləmə göstəricisini dərhal açır. `autoTurn` əvvəlcə `chat.route` cavabını gözləyir. Workflow seçiləndən sonra `sendText` həmin an sahədə olan mətni silir və göndərilmiş mesajı göstərir. Üzən köməkçidə bu iki addım sorğudan əvvəl icra olunur (`js/components/assistant.js`).
+- **Qəbul sınağı** — `chat.route` cavabını süni gecikdir. Enter və göndər düyməsi ilə ayrıca yoxla. Lokal yoxlamadan keçən mesaj dərhal söhbətdə bir dəfə görünsün, yazı sahəsi boşalsın və gözləmə göstəricisi söhbətdə qalsın. Cavab gələnədək yazılan yeni mətn uğur, xəta və ləğv zamanı qorunsun. Uğursuz mesajı əl ilə yenidən göndərmək mümkün olsun. Söhbəti dəyişdikdə gecikmiş cavab başqa söhbətə düşməsin.
+
 ## 16 dekabr 2026 · Gemini keşinin yoxlanması
 
 - #103, #105. Adi suallarda səlahiyyətli kontekst və seçilmiş dialoq yeni sualdan əvvəl ötürülür. Hissəli quiz generasiyasında sabit tapşırıq əvvəlki yerində qalır. Yeni saxlanma xidməti, əlavə model çağırışı və ya pullu keş yaradılmır.
@@ -90,7 +96,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 3 | Ölçü/spacing/font/rəng | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 4 | Button/input/select/textarea | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 5 | Dropdown/dialog | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
-| 6 | Spinner/thinking | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
+| 6 | Spinner/thinking | Q | P1 açıqdır. Auto rejimində mesajın dərhal görünməsi üzrə 16 dekabr qeydini yoxla. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 7 | Jobs/Documents/Chat list | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 8 | Status və notification | Q | Əsas ekranlar sınaqdan keçib. Bütün səhifələr üzrə vizual baxış və CSS təmizliyi qalır |
 | 9 | CSS cleanup | Q | İstifadə olunmayan 7 AI Studio CSS faylı build-dən çıxarıldı. Paket 86 423 bayt kiçildi. Bütün ekranların vizual baxışı qalır. |
