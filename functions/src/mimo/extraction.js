@@ -122,7 +122,7 @@ async function boundedResponse(response, limit, binary = false) {
   try { return JSON.parse(data.toString("utf8")); }
   catch { fail("MIMO_INVALID_RESPONSE"); }
 }
-export function createExtractionTransport(projectKey, fetchImpl) {
+export function createExtractionTransport(projectKey, fetchImpl = globalThis.fetch) {
   checkConfig(projectKey);
   async function call(path, {method="GET",body,binary=false,header={},limit=MAX_JSON,timeout=null}={}) {
     let response;

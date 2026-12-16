@@ -152,7 +152,8 @@ test("selected quiz sources come from the owner thread in selection order and su
   assert.deepEqual(calls.map(([,opts])=>opts.method),["POST","GET","POST"]);
 });
 
-test("direct image chat binds only a verified private asset to the new image workflow",async t=>{
+for(const transport of ["injected","runtime","network failure"]){
+test("direct image chat verifies the asset and sends only once with "+transport+" fetch",async t=>{
   const old=process.env.QUIZER_MIMO_POLICIES;
   t.after(()=>{if(old===undefined)delete process.env.QUIZER_MIMO_POLICIES;else process.env.QUIZER_MIMO_POLICIES=old;});
   const {deps,docs,saved,calls}=setup();
@@ -162,14 +163,19 @@ test("direct image chat binds only a verified private asset to the new image wor
     storagePath:"assets/"+uid+"/img/image.png",sizeBytes:bytes.length};
   docs.set("assets/img",asset);
   let uploads=0;
-  const handler=createAiHub({...deps,storage:()=>({file:(path,opts)=>{
+  const storage=()=>({file:(path,opts)=>{
     assert.equal(path,asset.storagePath);assert.equal(opts.generation,"12");return {download:async()=>[bytes]};
-  }}),fetchImpl:async(url,opts)=>{
+  }});
+  const fetchImage=async(url,opts)=>{
     if(!url.endsWith("/integrations/artifacts"))return deps.fetchImpl(url,opts);
     uploads++;
+    if(transport==="network failure")throw new TypeError("Connection lost");
     assert.deepEqual(Buffer.from(await opts.body.get("file").arrayBuffer()),bytes);
     return Response.json({id:runId,checksum_sha256:sha256});
-  }});
+  };
+  if(transport!=="injected")t.mock.method(globalThis,"fetch",fetchImage);
+  const handler=createAiHub({db:deps.db,projectKey:deps.projectKey,memoryStore:deps.memoryStore,storage,
+    ...(transport==="injected"?{fetchImpl:fetchImage}:{})});
   const data={...request,capability:"image.understand",inputs:[{name:"message",type:"text",value:"What is drawn?"},
     {name:"diagram",type:"image",asset_id:"img",job_id:null}]};
   delete process.env.QUIZER_MIMO_POLICIES;
@@ -178,6 +184,13 @@ test("direct image chat binds only a verified private asset to the new image wor
   asset.ownerId="other";
   await assert.rejects(handler({auth,data}),{code:"INVALID_IMAGE_ASSET"});
   assert.equal(uploads,0);asset.ownerId=uid;
+  if(transport==="network failure"){
+    await assert.rejects(handler({auth,data}),{code:"MIMO_OUTCOME_UNKNOWN"});
+    assert.equal((await handler({auth,data})).status,"attention");
+    assert.equal(uploads,1);
+    assert.equal(calls.length,0);
+    return;
+  }
   const result=await handler({auth,data});
   assert.deepEqual(await handler({auth,data}),result);
   assert.equal(uploads,1);assert.equal(calls.length,1);
@@ -187,3 +200,4 @@ test("direct image chat binds only a verified private asset to the new image wor
   await handler({auth,data:{action:"chat.status",requestId}});
   assert.equal(saved[0].imageAssetId,"img");
 });
+}

@@ -5,7 +5,7 @@ umask 077
 MODE=${1:---plan}
 retry=()
 case "$MODE" in
-  --plan|--apply) (( $# <= 1 )) || exit 2 ;;
+  --plan|--apply|--hub-only) (( $# <= 1 )) || exit 2 ;;
   --resume-functions)
     (( $# >= 3 )) || { echo "Usage: --resume-functions ORIGINAL_SHA FUNCTION [FUNCTION ...]" >&2; exit 2; }
     original=$2
@@ -47,7 +47,9 @@ if [[ $(node -p 'parseInt(process.versions.node)') -lt 22 ]]; then
   nvm install 22
 fi
 [[ $(gcloud projects describe "$PROJECT" --format='value(projectNumber)') == 476816329871 ]] || fail "Quizer project"
-[[ $(gcloud projects describe "$MIMO_PROJECT" --format='value(projectNumber)') == 993130348924 ]] || fail "Mimo project"
+if [[ $MODE != --hub-only ]]; then
+  [[ $(gcloud projects describe "$MIMO_PROJECT" --format='value(projectNumber)') == 993130348924 ]] || fail "Mimo project"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git archive "$QPIN" | tar -x -C "$work"
@@ -60,7 +62,7 @@ mimo_release(){
   (cd private; export CLOUDSDK_CORE_PROJECT=$MIMO_PROJECT CLOUDSDK_BILLING_QUOTA_PROJECT=$MIMO_PROJECT GOOGLE_CLOUD_QUOTA_PROJECT=$MIMO_PROJECT
    python3 deployment/quizer-simple-release-cloudshell.py "$1")
 }
-if [[ $MODE != --resume-functions ]]; then
+if [[ $MODE == --plan || $MODE == --apply ]]; then
   stage=private-repository
   if command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
     gh repo clone azmath25/mimo-backend "$work/private" -- --depth=1 --single-branch --branch "$MIMO_BRANCH"
@@ -74,13 +76,16 @@ fi
 stage=quizer-configuration
 gcloud functions describe api --gen2 --region "$REGION" --project "$PROJECT" --format=json >api.json
 gcloud functions describe mimoAiHub --gen2 --region "$REGION" --project "$PROJECT" --format=json >hub.json
-node --input-type=commonjs <<'NODE'
+RELEASE_MODE="$MODE" node --input-type=commonjs <<'NODE'
 const fs=require("fs");
 const env=p=>JSON.parse(fs.readFileSync(p)).serviceConfig.environmentVariables||{};
 const api=env("api.json"),hub=env("hub.json");
+const hubOnly=process.env.RELEASE_MODE==="--hub-only";
 if(api.QUIZER_PROD1_ENABLED!=="true")throw Error("Production backend not enabled");
+if(hubOnly&&(hub.QUIZER_PROD1_ENABLED!=="true"||hub.QUIZER_MIMO_NEXT!=="true"))
+  throw Error("Expected the existing production Mimo release");
 const settings={};
-for(const source of [api,hub])for(const [k,v] of Object.entries(source)){
+for(const source of (hubOnly?[hub]:[api,hub]))for(const [k,v] of Object.entries(source)){
   if(!/^(QUIZER_[A-Z0-9_]+|ENFORCE_APP_CHECK|FUNCTIONS_REGION)$/.test(k))continue;
   if(k==="QUIZER_MIMO_POLICIES"){
     if(Object.keys(JSON.parse(v||"{}")).length)throw Error("Review existing custom Mimo pricing and routes before replacing them");
@@ -90,10 +95,32 @@ for(const source of [api,hub])for(const [k,v] of Object.entries(source)){
   if(settings[k]!=null&&settings[k]!==v)throw Error("Conflicting configuration "+k);
   settings[k]=v;
 }
-for(const flag of ["NEXT","TYPED_CHAT","TYPED_INTERACTIVE","BATCH_OUTPUTS"])settings["QUIZER_MIMO_"+flag]="true";
+if(!hubOnly)for(const flag of ["NEXT","TYPED_CHAT","TYPED_INTERACTIVE","BATCH_OUTPUTS"])settings["QUIZER_MIMO_"+flag]="true";
 fs.writeFileSync("functions/.env.sat-quiz-fd317",Object.entries(settings).map(([k,v])=>k+"="+v+"\n").join(""),{mode:0o600});
 NODE
 rm api.json hub.json
+fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; }
+prepare_backend(){
+  npm ci --no-audit --no-fund
+  npm ci --prefix functions --no-audit --no-fund
+  npm run prepare:backend
+}
+if [[ $MODE == --hub-only ]]; then
+  stage=hub-build
+  prepare_backend
+  node --test --test-name-pattern="direct image chat" functions/test/unified-revision.test.mjs
+  stage=hub-deploy
+  fb deploy --only functions:mathquiz:mimoAiHub
+  stage=hub-verify
+  gcloud functions describe mimoAiHub --gen2 --region "$REGION" --project "$PROJECT" --format=json |
+    node --input-type=commonjs -e '
+      const fs=require("fs"), live=JSON.parse(fs.readFileSync(0,"utf8"));
+      const expected=require("node:util").parseEnv(fs.readFileSync("functions/.env.sat-quiz-fd317","utf8"));
+      if(live.state!=="ACTIVE"||Object.entries(expected).some(([k,v])=>live.serviceConfig.environmentVariables[k]!==v))
+        throw Error("Verify mimoAiHub state and configuration");'
+  echo "HUB_DEPLOY_PASS mimoAiHub $QPIN"
+  exit 0
+fi
 for service in mimo-compiler mimo-pdf-compiler; do
   gcloud run services get-iam-policy "$service" --project "$MIMO_PROJECT" --region "$REGION" --format=json >iam.json
   gcloud run services describe "$service" --project "$MIMO_PROJECT" --region "$REGION" --format=json >svc.json
@@ -108,15 +135,12 @@ NODE
 done
 rm svc.json iam.json
 stage=build
-npm ci --no-audit --no-fund
-npm ci --prefix functions --no-audit --no-fund
-npm run prepare:backend
+prepare_backend
 npm run verify:static
 npm run build
 test -f dist/ai.html && test -f dist/ai/quiz.html && test -f dist/js/components/chat-diagram.js || fail "Missing frontend files"
 [[ ! -e dist/functions && ! -e dist/private ]] || fail "Unexpected build content"
 echo "$QPIN" >dist/release.txt
-fb(){ ./node_modules/.bin/firebase "$@" --project "$PROJECT" --non-interactive; }
 fb hosting:sites:list >/dev/null
 fb functions:list >/dev/null
 echo "NEXT_PLAN_PASS quizer=$QPIN mimo=$MIMO_PIN"
