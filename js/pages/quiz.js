@@ -50,7 +50,20 @@ export async function mount(root, session) {
       go(loginURL(), { replace: true });
       return;
     }
-    return runner(root, await api("getAttempt", { attemptId }), session);
+    // Start the local read alongside authorization. No cached content can
+    // reach the runner until getAttempt confirms access and pins the revision.
+    const localRead = quizCache(attemptId).catch(()=>null);
+    const attempt = await api("getAttempt", { attemptId });
+    if (attempt.status === "active" && attempt.settings.allowBack) {
+      // Give a nearly finished storage read a short head start over another
+      // network round trip. Blocked storage must never hold up the quiz.
+      let timer;
+      try {
+        await Promise.race([localRead, new Promise(resolve=>{timer=setTimeout(resolve,80);})]);
+      } finally { clearTimeout(timer); }
+    }
+    if (!root.isConnected || getSession().epoch !== session.epoch) return;
+    return runner(root, attempt, session);
   }
   if (!quizId) {
     root.innerHTML =
@@ -300,6 +313,22 @@ async function runner(root, initial, session) {
   function fetchBatch(ids) {
     ids = [...new Set(ids)].filter(id => !itemCache.has(id));
     if (!ids.length) return;
+    // Only a fresh version-zero attempt guarantees that every answer
+    // revision is zero. Later versions include answers that were cleared.
+    // Recheck each batch because IndexedDB may finish after the first RPC.
+    if (a.settings.allowBack === true && a.quizRevisionId &&
+        local.revision === a.quizRevisionId && a.answerVersion === 0 &&
+        a.answeredCount === 0 && a.answeredItemIds?.length === 0) {
+      ids = ids.filter(id=>{
+        const content = local.items.get(id);
+        if (!content || content.itemId !== id || typeof content.statementLatex !== "string" ||
+            !Array.isArray(content.options)) return true;
+        itemCache.set(id, Promise.resolve({...content, answer:{value:"",revision:0,updatedAt:null}}));
+        ready.add(id);
+        return false;
+      });
+      if (!ids.length) return;
+    }
     const hints=a.settings.allowBack?cacheHints(local,ids):{};
     const batch=api("getAttemptQuestions",{attemptId,itemIds:ids,...hints}).catch(error=>{
       if(!hints.cachedRevisionId||!/invalid.argument/i.test(error.code||""))throw error;
@@ -313,7 +342,7 @@ async function runner(root, initial, session) {
         if (stopped || getSession().epoch !== epoch)
           throw new Error("Quiz session changed.");
         const full=restoreQuestion(local,item);
-        if(a.settings.allowBack)storeQuestion(local,full);
+        if(a.settings.allowBack&&!item.contentCached)storeQuestion(local,full);
         ready.add(id);
         return full;
       });

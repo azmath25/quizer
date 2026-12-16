@@ -148,8 +148,8 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | 48 | Quiz speed | Q | [Lokal ölçmələr](QUIZER_SPEED_AUDIT_2026-12-16.md) tamamlandı. Real ilk açılış və davam etdirmə qalır |
 | 49 | Prefetch next question | K | Sərbəst keçid və geri keçid qadağası lokal sınaqdan keçdi. Mobil şəbəkədə yoxlama qalır |
 | 50 | Image cache | K | Şəkil paketləri dəyişməyib. Real şəkilli quizdə keş yoxlanmalıdır |
-| 51 | API calls | Q | 100 suallıq cəhdə qayıdışda sual sorğuları 18-dən 6-ya düşdü. Canlı ölçmə qalır |
-| 52 | Auth repetition | Q | Sintetik sessiyada hər açılışda bir yoxlama oldu. Canlı sessiya ölçülməlidir |
+| 51 | API calls | Q | 100 sualda 18 → 6 sorğu. Eyni cəhddə tam keş və sıfır cavab versiyası ilə 0 sual sorğusu. Canlı ölçmə qalır |
+| 52 | Auth repetition | Q | Etibarlı profil keşində 0 əlavə getSessionInfo. 31 günlük lokal SDK sınağı keçdi. Canlı sessiya yoxlaması qalır |
 | 53 | 18 AI workflows | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 54 | Chat find quiz və edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |
 | 55 | 60-question draft edit | Q | Lokal müqavilələr yoxlanıb. Canlı workflow və istifadəçi qəbulu qalır |

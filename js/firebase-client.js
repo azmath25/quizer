@@ -28,10 +28,19 @@ function update(patch) {
 }
 const CACHE_KEY = "mathquiz.session.";
 const CACHE_TTL = 5 * 60 * 1000;
-function readCache(uid) {
+function readCache(user) {
   try {
-    const hit = JSON.parse(sessionStorage.getItem(CACHE_KEY + uid));
-    return hit && Date.now() - hit.at < CACHE_TTL ? hit.data : null;
+    const hit = JSON.parse(sessionStorage.getItem(CACHE_KEY + user.uid));
+    const data = hit?.data, age = Date.now() - hit?.at;
+    // A profile snapshot never establishes identity. Only reuse one after
+    // Firebase has restored the same account, verification state and project.
+    if (hit?.project !== firebaseConfig.projectId || !Number.isFinite(age) ||
+        age < 0 || age >= CACHE_TTL || data?.profile?.uid !== user.uid ||
+        data.profile.email !== user.email || data.profile.emailVerified !== user.emailVerified ||
+        !Number.isInteger(data.roleVersion) || data.roleVersion < 1 ||
+        data.accountStatus !== "active" || !data.capabilities ||
+        !["student","teacher","admin"].includes(data.role)) return null;
+    return data;
   } catch {
     return null;
   }
@@ -90,7 +99,7 @@ async function readSession(uid,epoch,flight){
     try {
       sessionStorage.setItem(
         CACHE_KEY + uid,
-        JSON.stringify({ at: Date.now(), data }),
+        JSON.stringify({ project: firebaseConfig.projectId, at: Date.now(), data }),
       );
     } catch {}
     update({
@@ -215,7 +224,7 @@ export function initFirebase() {
               error: "",
             });
             if (user) {
-              const cached = readCache(user.uid);
+              const cached = readCache(user);
               if (cached)
                 update({
                   status: "ready",
@@ -232,23 +241,25 @@ export function initFirebase() {
                     emailVerified: user.emailVerified,
                   },
                 });
-              const refreshed = refreshSession();
-              if (!cached) await refreshed;
+              // The live role listener below still runs on every page. A
+              // cache hit must not extend the original five-minute lifetime.
+              if (!cached) await refreshSession();
               if (auth.currentUser?.uid === user.uid) {
                 unsubscribeRole = firestoreSDK.onSnapshot(
                   firestoreSDK.doc(db, "roles", user.uid),
                   (snap) => {
                     if(auth.currentUser?.uid!==user.uid)return;
                     const role = snap.data();
+                    if (!role && snap.metadata?.fromCache) return;
                     // An administrator can revoke AI without changing the teaching role.
                     // Refresh the shared session in place so unsaved quiz edits survive.
                     if(role&&role.role===state.role&&(role.accountStatus??"active")===state.accountStatus&&
-                       Number.isInteger(role.version)&&role.version>(state.roleVersion??0)){
+                       Number.isInteger(role.version)&&role.version!==(state.roleVersion??0)){
                       void refreshSession({force:true});
                       return;
                     }
                     if (
-                      role &&
+                      !role ||
                       (role.role !== state.role ||
                         (role.accountStatus ?? "active") !==
                           state.accountStatus)

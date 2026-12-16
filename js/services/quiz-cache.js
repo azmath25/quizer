@@ -57,8 +57,17 @@ export async function quizCache(attemptId,revision=null,{immediate=false,hydrate
   // Hydration only fills missing immutable content; it cannot overwrite a
   // question already returned by the server while the local read was pending.
   if(immediate&&revision){rememberScope(scope);if(!hydrate)return scope;}
+  // Reuse a pending resume read if authorization arrived before IndexedDB.
+  const preload=revision&&scopeFlights.get(JSON.stringify([scope.key,null,epoch,generation]));
   const task=(async()=>{
     try{
+      if(preload){
+        const cached=await preload;
+        if(valid(scope)&&cached.revision===revision){
+          for(const [id,item] of cached.items)if(!scope.items.has(id))scope.items.set(id,item);
+          return scope;
+        }
+      }
       const d=await db();if(!d||!valid(scope))return scope;
       const rows=await read(d.transaction("questions").objectStore("questions").index("scope").getAll(scope.key));
       if(!valid(scope))return scope;
@@ -69,7 +78,10 @@ export async function quizCache(attemptId,revision=null,{immediate=false,hydrate
     return scope;
   })();
   scopeFlights.set(flightKey,task);
-  task.then(value=>{if(!immediate||!revision)rememberScope(value);}).finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
+  task.then(value=>{
+    // A late speculative read must not replace a newer pinned runner.
+    if ((!immediate || !revision) && scopes.get(scope.key) === prior) rememberScope(value);
+  }).finally(()=>{if(scopeFlights.get(flightKey)===task)scopeFlights.delete(flightKey);});
   return immediate&&revision?scope:task;
 }
 export function pinCache(scope,revision){
