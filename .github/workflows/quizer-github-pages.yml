@@ -1,9 +1,6 @@
 name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/quizer-github-pages.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'e2d5cd22d31ea93902c28ef8560f060c02d2b0f3')
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -59,16 +56,3 @@ jobs:
       - name: Publish GitHub Pages
         id: pages
         uses: actions/deploy-pages@v4
-      - name: Verify the live Pages release
-        env:
-          PAGE_URL: ${{ steps.pages.outputs.page_url }}
-        run: |
-          set -euo pipefail
-          for attempt in {1..12}; do
-            if [[ "$(curl -fsS --max-time 12 "${PAGE_URL%/}/release.txt?v=22fb8f4d5e4908c922a2bb7f9337cadf291fe42e&check=$attempt")" == "22fb8f4d5e4908c922a2bb7f9337cadf291fe42e" ]]; then
-              echo "PAGES_RELEASE_PASS 22fb8f4d5e4908c922a2bb7f9337cadf291fe42e"
-              exit 0
-            fi
-            sleep 5
-          done
-          exit 1
