@@ -1,6 +1,9 @@
 name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/quizer-github-pages.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,14 +11,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref_name == 'main'
+    if: github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || github.event.before == 'e2d5cd22d31ea93902c28ef8560f060c02d2b0f3')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           # Immutable unified frontend release; no application merge required.
-          ref: 'c8746bfca48fe1e7d36c55702dd85f47e5d537ec'
+          ref: '22fb8f4d5e4908c922a2bb7f9337cadf291fe42e'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -23,9 +26,9 @@ jobs:
       - name: Verify the single public build and compatibility links
         run: |
           set -euo pipefail
-          # Publish the matching client only after Firebase rollout has completed.
-          live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=c8746bfca48fe1e7d36c55702dd85f47e5d537ec")
-          [[ "$live" == 'c8746bfca48fe1e7d36c55702dd85f47e5d537ec' ]] || { echo 'Firebase release is not ready'; exit 1; }
+          # Pages has a frontend-only patch on top of this Firebase Hosting release.
+          live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=d0d8093d932b1d5a82f761ac9834c7674a55cab7")
+          [[ "$live" == 'd0d8093d932b1d5a82f761ac9834c7674a55cab7' ]] || { echo 'Firebase release is not ready'; exit 1; }
           npm run prepare:backend
           npm run verify:static
           npm run build
@@ -36,7 +39,7 @@ jobs:
           test -f dist/ai/quiz.html
           test ! -d dist/functions
           test ! -d dist/.git
-          test "$(git rev-parse HEAD)" = 'c8746bfca48fe1e7d36c55702dd85f47e5d537ec'
+          test "$(git rev-parse HEAD)" = '22fb8f4d5e4908c922a2bb7f9337cadf291fe42e'
           git rev-parse HEAD > dist/release.txt
       - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
@@ -56,3 +59,16 @@ jobs:
       - name: Publish GitHub Pages
         id: pages
         uses: actions/deploy-pages@v4
+      - name: Verify the live Pages release
+        env:
+          PAGE_URL: ${{ steps.pages.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          for attempt in {1..12}; do
+            if [[ "$(curl -fsS --max-time 12 "${PAGE_URL%/}/release.txt?v=22fb8f4d5e4908c922a2bb7f9337cadf291fe42e&check=$attempt")" == "22fb8f4d5e4908c922a2bb7f9337cadf291fe42e" ]]; then
+              echo "PAGES_RELEASE_PASS 22fb8f4d5e4908c922a2bb7f9337cadf291fe42e"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
