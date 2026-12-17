@@ -13,6 +13,17 @@ const content={type:"open",answerMode:"auto",statementLatex:"Solve $2x=6$.",opti
 const grading={acceptedAnswers:["3"],solutionAssetBindings:{},explanationLatex:"Divide by two."};
 if(x.action==="resolveJoinLink")data=rows[0];
 if(x.action==="requestQuizAccess")data={accessStatus:"pending"};
+if(x.action==="updateProfile"){
+ if(x.expectedVersion!==s.profile.version)throw Error("Stale profile");
+ if(window.failSave)throw Error("Test outage");
+ data={...s.profile,version:s.profile.version+1};
+ if(x.displayName)data.displayName=x.displayName;
+ if(x.preferences)data.preferences=x.preferences;
+ s.profile=data;
+}
+if(x.action==="listStars" && teacher)data={items:Array.from({length:6},(_,i)=>({
+ ref:"p:"+i,title:"Problem "+(i+1),subject:"Algebra",href:"problems.html?id="+i
+}))};
 if(x.action==="getUploadUsage")data={finalizedBytes:0,limitBytes:10485760};
 if(x.action==="listProblems")data={items:x.lifecycle==="trashed"?[]:[problem]};
 if(x.action==="getProblem")data={problemId:"p1",revisionId:"rev1",problem,content,grading};
@@ -47,7 +58,7 @@ if(["getAdminAttempt","getAttemptResult"].includes(x.action)){
 """
 ui["intercept"].__globals__["stub"] = ui["stub"].replace(
     "let data={items:[]};", "let data={items:[]};"+fixture
-).replace('profile:{displayName:', 'profile:{uid:"tester",email:"test@example.invalid",emailVerified:true,displayName:')
+).replace('profile:{displayName:', 'profile:{version:1,uid:"tester",email:"test@example.invalid",emailVerified:true,displayName:')
 
 
 def check(browser, width, role):
@@ -85,7 +96,11 @@ def check(browser, width, role):
         capture(key)
 
     try:
+        visit("profile.html", "#logout")
+        assert page.locator("main #logout").count() == 1
         if role == 'student':
+            page.get_by_text("Star a problem during a quiz to save it here.").wait_for()
+            assert not page.locator('main a[href="problems.html"], #usage, main a[href="admin.html"]').count()
             visit("access.html?token=fixture", 'main textarea[name=message]')
             page.fill('main textarea[name=message]', 'Please add me')
             page.click('main form button')
@@ -102,11 +117,55 @@ def check(browser, width, role):
             assert "100%" not in page.inner_text(".result-summary")
             print("PASS", width, "access, student actions, score visibility and refresh")
             return
+        page.locator("#usage-meter").wait_for()
+        assert page.locator('main a[href="admin.html"],main a[href="ai.html"]').count() == 2
+        assert page.locator("#star-count").inner_text() == "6"
+        assert page.locator("#profile-stars li").count() == 4
+        page.click("[data-expand-stars]")
+        assert page.locator("#profile-stars li").count() == 6
+        page.locator("[data-unstar]").last.click()
+        assert page.locator("#star-count").inner_text() == "5"
+        page.click("[data-expand-stars]")
+        assert actions().count("listStars") == actions().count("setStar") == 1
+        assert not page.locator("#profile-form").is_visible()
+        page.click("#edit-name")
+        name = page.locator('#profile-form [name=displayName]')
+        name.fill("Not saved")
+        name.press("Escape")
+        page.click("#edit-name")
+        assert name.input_value() == "Taylor Demo"
+        name.fill("Sam Lee")
+        page.click("#profile-form [type=submit]")
+        page.locator("#profile-form").wait_for(state="hidden")
+        assert page.inner_text("#profile-display-name") == "Sam Lee"
+        choices = page.locator('input[name=textScale]')
+        preview = page.locator(".appearance-preview p")
+        save = page.locator("#appearance-form button")
+        assert choices.count() == 3 and choices.first.is_checked() and save.is_disabled()
+        choices.first.press("ArrowRight")
+        assert choices.nth(1).is_checked() and preview.evaluate("p=>getComputedStyle(p).fontSize") == "18px"
+        choices.last.check()
+        assert preview.evaluate("p=>getComputedStyle(p).fontSize") == "20px"
+        assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == "16px"
+        assert actions().count("updateProfile") == 1
+        if width == 320:
+            page.evaluate("window.failSave=true")
+            save.click()
+            page.locator("#appearance-form .notice.error").wait_for()
+            assert save.is_enabled() and choices.last.is_checked()
+            assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == "16px"
+            page.evaluate("window.failSave=false")
+        save.click()
+        page.get_by_text("Text size saved.").wait_for()
+        assert page.evaluate("reads.filter(x=>x.action==='updateProfile').at(-1).preferences.textScale") == 1.25
+        assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == "20px"
+        assert save.is_disabled()
+        capture("profile-large")
+        choices.first.check()
+        assert preview.evaluate("p=>getComputedStyle(p).fontSize") == "16px"
+        assert page.evaluate("getComputedStyle(document.documentElement).fontSize") == "20px"
         visit("guide.html", "#print-guide")
         assert page.locator("main pre").count() >= 2
-        visit("profile.html", "#logout")
-        assert page.locator("main #logout").count() == 1
-        assert page.locator("#appearance-form select").input_value() == "1"
         visit("admin.html", "#users-list")
         page.locator('main [data-tab="users"]').press('ArrowRight')
         page.locator("#admin-panel .history-feed").wait_for()

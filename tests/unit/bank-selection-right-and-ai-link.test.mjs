@@ -28,5 +28,5 @@ test("AI Studio one-page workspace is discoverable to teachers and admins",()=>{
   assert.match(ai,/AI Studio/);
   assert.match(shell,/\["ai", "ai\.html", "AI Studio"\]/);
   assert.match(shell,/key !== "ai" \|\| s\.capabilities\.teach \|\| s\.capabilities\.admin/);
-  assert.match(profile,/href="ai\.html">\s*AI Studio\s*<\/a>/);
+  assert.match(profile,/<WorkspaceLink [^>]*href="ai\.html">\s*AI Studio\s*<\/WorkspaceLink>/);
 });

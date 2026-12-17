@@ -39,132 +39,430 @@
   font-size: 1.1rem;
   color: var(--brand);
 }
-.profile-summary {
+
+/* Profile */
+.qx-profile .workspace-grid {
+  grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.qx-profile .stack {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.qx-profile .panel {
+  container-type: inline-size;
+  padding: clamp(16px, 2vw, 24px);
+}
+.qx-profile .panel h2 {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin-bottom: 24px;
+  gap: 10px;
+  font-size: 1.18rem;
+  letter-spacing: -.025em;
 }
-.profile-summary .avatar {
+.qx-profile .panel h2 .lucide {
+  color: var(--action);
+  width: 20px;
+  height: 20px;
+}
+.qx-profile .panel button.qx-btn {
+  min-height: 42px;
+  padding: 9px 16px;
+  font-size: .9rem;
+}
+.qx-profile .panel .notice {
+  margin: 12px 0 0;
+}
+.qx-profile .profile-summary {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  margin: 4px 0 28px;
+}
+.qx-profile .profile-summary .avatar {
   width: 60px;
   height: 60px;
-  font-size: 1.4rem;
+  font-size: 1.45rem;
+  background: var(--action);
+  color: var(--on-brand);
+  border: none;
+  box-shadow: 0 0 0 4px var(--surface), 0 0 0 5px var(--border);
 }
-.profile-summary h2 {
-  font-size: 1.3rem;
+.qx-profile .profile-name,
+.qx-profile .profile-email,
+.qx-profile .profile-id,
+.qx-profile .profile-actions,
+.qx-profile .profile-verification {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
-.profile-summary p {
-  color: var(--muted);
-  font-size: 0.88rem;
+.qx-profile #profile-display-name {
+  font-size: clamp(1.55rem, 3vw, 2rem);
+  line-height: 1.22;
   overflow-wrap: anywhere;
 }
-.profile-tags {
+.qx-profile .profile-role,
+.qx-profile #star-count {
+  font-size: .78rem;
+  color: var(--action);
+  background: var(--brand-tint);
+  border-radius: 20px;
+  padding: 2px 10px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.qx-profile .profile-email {
+  font-size: .93rem;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+  color: var(--dim);
+}
+.qx-profile .profile-email span + span,
+.qx-profile #copy-uid {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .83rem;
+  font-weight: 600;
+}
+.qx-profile .profile-email .lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--success);
+}
+.qx-profile .profile-account .qx-btn {
+  font-size: .9rem;
+  padding: 9px 14px;
+  min-height: 44px;
+}
+.qx-profile #edit-name[aria-expanded="true"] {
+  color: var(--action);
+  border-color: currentColor;
+}
+.qx-profile #logout {
+  background: transparent;
+  box-shadow: none;
+  color: var(--dim);
+}
+.qx-profile #logout:hover {
+  color: var(--danger);
+  background: var(--surface);
+}
+.qx-profile #profile-form:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  align-items: end;
+  gap: 16px;
 }
-.uid-block {
-  padding: 12px;
-  border-radius: var(--radius-sm);
-  background: var(--bg);
+.qx-profile .profile-account > :not(.profile-summary):not(:empty) {
+  margin-bottom: 20px;
+}
+.qx-profile #profile-form label {
+  flex: 1 1 250px;
+}
+.qx-profile #profile-form [data-message]:empty {
+  display: none;
+}
+.qx-profile .profile-id {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--dim);
+  font-size: .85rem;
   overflow-wrap: anywhere;
-  font-family: monospace;
-  font-size: 0.8rem;
 }
-.appearance-preview {
-  border: 1px solid var(--border);
-  background: var(--surface-blue);
-  padding: 20px;
-  border-radius: var(--radius);
+.qx-profile #copy-uid {
+  min-height: 40px;
 }
-.appearance-preview h3 {
-  margin-bottom: 8px;
+.qx-profile .profile-storage p,
+.qx-profile .size-actions [role="status"] {
+  color: var(--dim);
+  font-size: .88rem;
 }
 
-/* Page-aware account layout. Sign out is beside identity, not isolated in
-   a distant sidebar card. Only the profile route uses these selectors. */
-body[data-page="profile"] .profile-summary {
+/* Text size */
+.qx-profile #appearance {
+  scroll-margin-top: var(--bar);
+}
+.qx-profile .size-options {
   display: grid;
-  grid-template-columns: 60px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 18px 0 14px;
+}
+.qx-profile .size-options label {
+  position: relative;
+  cursor: pointer;
+}
+.qx-profile .size-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.qx-profile .size-choice {
+  display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 60px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
 }
-body[data-page="profile"] .profile-summary > div {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.qx-profile .size-choice span {
+  font-weight: 550;
+  letter-spacing: -.05em;
+  line-height: 1;
+}
+.qx-profile .size-choice .lucide {
+  display: none;
+  background: var(--action);
+  color: var(--on-brand);
+  border-radius: 50%;
+  padding: 3px;
+  stroke-width: 3;
+}
+.qx-profile .size-options input:hover + span {
+  border-color: var(--brand);
+}
+.qx-profile .size-options input:checked + span {
+  color: var(--action);
+  background: color-mix(in srgb, var(--brand-tint) 60%, var(--surface));
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.qx-profile .size-options input:checked + span .lucide {
+  display: block;
+}
+.qx-profile .size-options input:focus-visible + span {
+  outline: 2px solid var(--action);
+  outline-offset: 3px;
+}
+.qx-profile .appearance-preview {
+  display: flex;
   align-items: center;
-  column-gap: 22px;
+  justify-content: space-between;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
 }
-body[data-page="profile"] .profile-summary > div > :not(.profile-session) {
-  grid-column: 1;
+.qx-profile .appearance-preview > div {
+  padding: 18px 22px;
+}
+.qx-profile .appearance-preview span {
+  font-size: .72rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--dim);
+  font-weight: 700;
+}
+.qx-profile .appearance-preview p {
+  margin-top: 6px;
+  font-weight: 500;
+}
+.qx-profile .appearance-preview var {
+  font-family: Georgia, serif;
+  font-size: 1.12em;
+}
+.qx-profile .appearance-preview svg {
+  width: 172px;
+  color: var(--brand);
+  margin-right: 18px;
+  background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1px);
+  background-size: 12px 12px;
+  background-position: 8px 4px;
+}
+.qx-profile .size-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.qx-profile .size-actions button {
+  flex: none;
+}
+.qx-profile .size-actions button:disabled {
+  background: var(--paper);
+  color: var(--dim);
+  box-shadow: none;
+  cursor: default;
+  opacity: 1;
+}
+
+/* Workspace and saved items */
+.qx-profile .profile-workspace h2 {
+  margin-bottom: 10px;
+}
+.qx-profile .profile-workspace .workspace-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+  padding: 10px;
+  min-height: 46px;
+  text-align: start;
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+  font-size: .92rem;
+  font-weight: 550;
+}
+.qx-profile .workspace-link .lucide {
+  color: var(--action);
+  flex: none;
+}
+.qx-profile a.workspace-link .lucide:last-child {
+  margin-inline-start: auto;
+  width: 16px;
+  color: var(--muted);
+}
+.qx-profile .profile-workspace .workspace-link:hover {
+  color: var(--action);
+  background: var(--brand-tint);
+}
+.qx-profile #profile-tour {
+  margin-bottom: -10px;
+}
+.qx-profile .workspace-group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.qx-profile .profile-storage progress {
+  width: 100%;
+  height: 7px;
+  margin: 18px 0 10px;
+  display: block;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--border);
+  accent-color: var(--brand);
+  appearance: none;
+}
+.qx-profile progress::-webkit-progress-bar { background: var(--border); }
+.qx-profile progress::-webkit-progress-value { background: var(--brand); }
+.qx-profile progress::-moz-progress-bar { background: var(--brand); }
+.qx-profile #profile-stars {
+  margin-top: 12px;
+}
+.qx-profile #profile-stars ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.qx-profile #profile-stars li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+}
+.qx-profile #profile-stars a {
+  flex: 1;
   min-width: 0;
+  padding: 14px 0;
+  color: var(--ink);
+  font-weight: 650;
+  font-size: .97rem;
+  overflow-wrap: anywhere;
 }
-body[data-page="profile"] .profile-session {
-  grid-column: 2;
-  grid-row: 1 / 4;
+.qx-profile #profile-stars a:hover {
+  color: var(--action);
+  text-decoration: underline;
+}
+.qx-profile #profile-stars small {
+  display: block;
+  color: var(--dim);
+  font-weight: 450;
+  margin-top: 2px;
+}
+.qx-profile #profile-stars button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.qx-profile #profile-stars [data-unstar] {
   display: grid;
-  gap: 6px;
-  justify-items: end;
-  align-self: center;
-  text-align: right;
+  place-items: center;
+  color: color-mix(in srgb, var(--accent) 76%, var(--ink));
+  border-radius: 50%;
 }
-body[data-page="profile"] .profile-session #logout {
-  min-width: 112px;
+.qx-profile #profile-stars [data-unstar]:hover {
+  background: var(--accent-tint);
 }
-body[data-page="profile"] .workspace-grid > aside > .panel .stack > .button {
-  justify-content: flex-start;
-}
-@media (min-width: 761px) {
-  body[data-page="profile"] .workspace-grid {
-    grid-template-columns: minmax(0, 1.7fr) minmax(258px, .8fr);
-    gap: 22px;
-  }
-  body[data-page="profile"] .workspace-grid > aside {
-    position: sticky;
-    top: 92px;
-    align-self: start;
-  }
+.qx-profile #profile-stars [data-unstar] svg {
+  width: 19px;
+  height: 19px;
+  fill: var(--accent);
 }
 @media (max-width: 760px) {
-  body[data-page="profile"] .workspace-grid {
+  .qx-profile .profile-summary {
+    grid-template-columns: 46px minmax(0, 1fr);
     gap: 16px;
+    margin: 4px 0 18px;
   }
-  body[data-page="profile"] .profile-summary {
-    grid-template-columns: 52px minmax(0, 1fr);
-    align-items: start;
-    gap: 12px;
+  .qx-profile .profile-summary .avatar {
+    width: 46px;
+    height: 46px;
+    font-size: 1.1rem;
   }
-  body[data-page="profile"] .profile-summary .avatar {
-    width: 52px;
-    height: 52px;
+  .qx-profile .profile-actions {
+    grid-column: 1 / -1;
+    gap: 4px;
   }
-  body[data-page="profile"] .profile-summary > div {
+  .qx-profile .profile-actions .qx-btn {
+    padding-inline: 12px;
+  }
+  .qx-profile .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 5px;
   }
-  body[data-page="profile"] .profile-session {
-    grid-column: 1;
-    grid-row: auto;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    text-align: left;
-    justify-items: start;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 12px;
-  }
-  body[data-page="profile"] #profile-form > div > .button,
-  body[data-page="profile"] #appearance-form > div > .button {
-    min-height: 44px;
-  }
-  body[data-page="profile"] .workspace-grid > aside {
-    position: static;
+  .qx-profile .workspace-grid,
+  .qx-profile .stack {
+    gap: 14px;
   }
 }
-@media (max-width: 380px) {
-  body[data-page="profile"] .profile-summary { grid-template-columns: minmax(0, 1fr); }
-  body[data-page="profile"] .profile-session { justify-content: flex-start; }
+@container (max-width: 34rem) {
+  .qx-profile .size-choice {
+    flex-direction: column;
+    min-height: 82px;
+    gap: 8px;
+    font-size: .8rem;
+  }
+  .qx-profile .size-choice .lucide {
+    position: absolute;
+    inset: 6px 6px auto auto;
+    width: 15px;
+    height: 15px;
+  }
+}
+@container (max-width: 26rem) {
+  .qx-profile .size-options {
+    gap: 6px;
+  }
+  .qx-profile .size-choice {
+    font-size: clamp(.75rem, 4.8cqi, .85rem);
+  }
+  .qx-profile .appearance-preview > div {
+    padding: 14px;
+  }
+  .qx-profile .appearance-preview svg {
+    width: 28%;
+    flex-shrink: 0;
+    margin-right: 10px;
+    background-size: 8px 8px;
+  }
+}
+@container (max-width: 300px) {
+  .qx-profile .appearance-preview svg {
+    display: none;
+  }
 }

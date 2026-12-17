@@ -28,9 +28,12 @@ test("theme selection is browser-local and does not call Firebase",()=>{
   assert.match(shell,/document\.documentElement\.dataset\.theme = theme/);
 });
 test("profile retains text size but no longer duplicates theme chooser",()=>{
-  const template=profile.slice(profile.indexOf('id="appearance"'),profile.indexOf('bindForm(root.querySelector("#profile-form")'));
+  const template=profile.slice(profile.indexOf('id="appearance"'),profile.indexOf('</section>',profile.indexOf('id="appearance"')));
   assert.match(template,/Text size/);
-  assert.match(template,/appearance menu in the navigation bar/);
+  assert.match(template,/role="radiogroup" aria-labelledby="size-heading"/);
+  assert.match(template,/type="radio" name="textScale"/);
+  assert.match(template,/className="appearance-preview"/);
+  assert.doesNotMatch(template,/<Select|appearance menu in the navigation bar/);
   assert.doesNotMatch(template,/name="theme"|\["light", "Light"\]/);
   assert.match(profile,/theme: getPreferredTheme\(profile\.preferences\)/);
 });
