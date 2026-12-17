@@ -198,7 +198,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     applyAppearance(s.profile?.preferences || localAppearance());
     if (AI_INTERFACE_ENABLED && showAssistant && s.roleResolved && s.user?.emailVerified &&
         (s.capabilities.teach||s.capabilities.admin) && s.accountStatus==="active" && page!=="quiz")
-      import("./assistant.js?v=18").then(m=>{assistantModule=m;const now=getSession();if(document.body.dataset.page!=="quiz")m.mountAssistant(now);}).catch(()=>{});
+      import("./assistant.js?v=19").then(m=>{assistantModule=m;const now=getSession();if(document.body.dataset.page!=="quiz")m.mountAssistant(now);}).catch(()=>{});
     else if(assistantModule)assistantModule.mountAssistant({...s,capabilities:{teach:false,admin:false}});
   };
   document.querySelector("#site-header").addEventListener("click", (event) => {

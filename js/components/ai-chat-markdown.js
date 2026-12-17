@@ -173,10 +173,13 @@ function standaloneMath(raw,env){
   math.textContent=("\\["+normalized+"\\]").replace(UNSAFE_TEX,"\\text");math.qaOriginalTex=raw;return math;
 }
 
-export function renderChatMarkdown(target, source, {quizPreviewEnabled=true}={}) {
+export function renderChatMarkdown(target, source, {quizPreviewEnabled=true,linkedDiagram=false}={}) {
   // Model text is untrusted; bound DOM work and keep it entirely text-based.
   const raw=String(source || "").slice(0,16000).replace(/\r\n?/g,"\n");
-  const lines=raw.split("\n");
+  // Saved quiz reads show their authorized diagrams separately. Keep the
+  // original TeX for copying and leave ordinary chat/code samples intact.
+  const display=linkedDiagram ? raw.replace(/\\includegraphics(?:\[[^\]\n]*\])?\s*\{[^{}\n]+\}/g,"") : raw;
+  const lines=display.split("\n");
   target.classList.add("qa-rich-message");
   if(quizPreviewEnabled){
     const quiz=quizPreview(raw);

@@ -4,17 +4,17 @@ import {readFileSync} from "node:fs";
 const read=p=>readFileSync(new URL("../../"+p,import.meta.url),"utf8");
 const source=read("js/components/assistant.js"), adapter=read("js/components/ask-ai-popup.js");
 test("Ask AI and toolbar share the exact same module identity",()=>{
-  assert.match(adapter,/export \{openContextAssistant as openAskAIPopup\} from "\.\/assistant\.js\?v=18"/);
-  assert.match(read("js/components/shell.js"),/import\("\.\/assistant\.js\?v=18"\)/);
+  assert.match(adapter,/export \{openContextAssistant as openAskAIPopup\} from "\.\/assistant\.js\?v=19"/);
+  assert.match(read("js/components/shell.js"),/import\("\.\/assistant\.js\?v=19"\)/);
   assert.doesNotMatch(adapter,/createElement|qa-window|sendTeacherChatMessage/);
 });
 function fixture(){
- const start=source.indexOf("export function openContextAssistant("),end=source.indexOf("\nfunction drawFiles()",start);
+ const start=source.indexOf("export function openContextAssistant("),end=source.indexOf("\nasync function send(",start);
  const code=source.slice(start,end).replace("export function","function");
- return new Function(`let state={context:"",messages:[{text:"old"}],threadId:"old"},root={},busy=false,pendingFiles=[1],input={value:"draft"},allowed=true,opened=0,rendered=0;
- const getSession=()=>({}),canUseMimoTeacherChat=()=>allowed,mountAssistant=()=>{},toast=()=>{},drawFiles=()=>{},refreshContext=()=>{},save=()=>{},render=()=>rendered++,openPanel=x=>opened+=x?1:0;
+ return new Function(`let state={context:"",messages:[{text:"old"}],threadId:"old"},root={},busy=false,input={value:"draft"},allowed=true,opened=0,rendered=0;
+ const getSession=()=>({}),canUseMimoTeacherChat=()=>allowed,mountAssistant=()=>{},toast=()=>{},refreshContext=()=>{},save=()=>{},render=()=>rendered++,openPanel=x=>opened+=x?1:0;
  ${code}
- return {open:openContextAssistant,get:()=>({state,opened,rendered,input,pendingFiles}),setBusy:x=>busy=x,setAllowed:x=>allowed=x};`)();
+ return {open:openContextAssistant,get:()=>({state,opened,rendered,input}),setBusy:x=>busy=x,setAllowed:x=>allowed=x};`)();
 }
 test("new problem opens same panel with isolated context, same problem retains conversation",()=>{
  const f=fixture();f.open({title:"Problem 1",context:"Solve x+1=2"});

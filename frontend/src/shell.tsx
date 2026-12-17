@@ -283,7 +283,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
   if (!header || header.dataset.shellMounted) return
   header.dataset.shellMounted = 'true'
   const root = createRoot(header)
-  let assistant: typeof import('@app/components/assistant.js?v=18') | undefined
+  let assistant: typeof import('@app/components/assistant.js?v=19') | undefined
   let stamp = 0
   function render(s: Session) {
     const page = document.body.dataset.page || ''
@@ -304,7 +304,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
       s.capabilities.ai !== false &&
       (s.capabilities.teach || s.capabilities.admin)
     ) {
-      import('@app/components/assistant.js?v=18')
+      import('@app/components/assistant.js?v=19')
         .then((m) => {
           if (current === stamp) {
             assistant = m

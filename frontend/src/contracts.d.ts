@@ -80,7 +80,7 @@ declare module '@app/components/ui.js' {
   export function duration(val?: number): string
   export function points(val?: number): string
 }
-declare module '@app/components/assistant.js?v=18' {
+declare module '@app/components/assistant.js?v=19' {
   export function mountAssistant(s: Session): void
 }
 declare module '@app/components/job-list.js' {

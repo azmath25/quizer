@@ -1,7 +1,6 @@
 // Quizer in-page snipping. This mode uses ONLY the DOM already rendered in the
 // current browser tab. No OS screenshot application, screen-share permission,
 // browser extension, camera, clipboard or external network is involved.
-// Visual diagrams should use the separate browser-tab pixel snip mode.
 export const MAX_SNIP_TEXT = 8000;
 
 export function intersects(a, b) {
@@ -22,7 +21,7 @@ export function normalizeSnipText(text) {
 const HIDDEN_SNIP = [
   "script","style","noscript","template","[hidden]","[inert]",
   "[aria-hidden='true']","details:not([open])",
-  "#ai-assistant",".snip-page-layer",".snip-layer",
+  "#ai-assistant",".snip-page-layer",
   "mjx-assistive-mml","header","footer","nav"
 ].join(", ");
 
@@ -73,7 +72,7 @@ function snipBlock(el) {
     el.closest("div,section,article") || el;
 }
 
-export function visibleTextIn(rect) {
+export function visibleTextIn(rect, {includeFigures=true}={}) {
   const fragments = [];
   let scanned = 0, visited = 0, budget = 0;
   const emit = (text,kind,el) => {
@@ -105,11 +104,11 @@ export function visibleTextIn(rect) {
         if (isSnipVisible(node) &&
             intersects(node.getBoundingClientRect(), rect)) {
           emit(mathRoots.get(node) ||
-            "[Formula unavailable as LaTeX — use Visual snip]", "math", node);
+            "[Formula unavailable as LaTeX]", "math", node);
         }
         continue;
       }
-      if (node.tagName === "IMG" && isSnipVisible(node) &&
+      if (includeFigures && node.tagName === "IMG" && isSnipVisible(node) &&
           intersects(node.getBoundingClientRect(),rect)) {
         const description = normalizeSnipText(node.alt || "Selected image");
         emit("[Figure: " + description + "]","image",node);
@@ -195,13 +194,14 @@ export function selectPageRegion() {
     cancel.onclick = () => teardown(null);
     document.addEventListener("keydown", onKey, true);
     document.body.append(layer);
+    cancel.focus({preventScroll:true});
   });
 }
 
 // Content mode makes no screenshot. Its text/LaTeX and visible image alt text
 // are extracted strictly after the overlay is removed.
-export async function snipPageContent() {
+export async function snipPageContent(options) {
   const region = await selectPageRegion();
   if (!region) return null;
-  return visibleTextIn(region) || null;
+  return visibleTextIn(region,options);
 }

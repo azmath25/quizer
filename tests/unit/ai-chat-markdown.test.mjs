@@ -120,3 +120,13 @@ test("Markdown table math remains inline and one source control is added per rep
   await typesetChatMarkdown(root,async()=>{});
   assert.equal(flatten(root).filter(n=>n.className?.includes("qa-message-source")).length,1);
 });
+
+test("a linked quiz diagram replaces raw file commands only for the displayed read",()=>{
+  const root=new Node("main");
+  const text="\\includegraphics[width=3cm]{problem_05_graph.png} How many solutions?";
+  renderChatMarkdown(root,text,{linkedDiagram:true});
+  assert.match(root.textContent,/How many solutions/);
+  assert.doesNotMatch(root.textContent,/includegraphics|graph\.png/);
+  renderChatMarkdown(root,text);
+  assert.match(root.textContent,/includegraphics/);
+});

@@ -690,7 +690,9 @@ function decorateMessage(m,body,actions){
         input.focus();
       };
       body.append(chatDiagram(drawing,linkedDraft&&autoAvailable&&!currentThreadMeta?.archived?attach:null));
-    }else if(role==="assistant")renderChatMarkdown(body,m.content||"");
+    }else if(role==="assistant")renderChatMarkdown(body,m.content||"",{
+      linkedDiagram:m.capability==="quiz.read" && !!m.figures?.assetIds?.length
+    });
     else body.textContent=m.content||"";
     if(m===unsentDraft){
       actions.prepend(node("small","Not confirmed","ai-muted"));
@@ -2333,7 +2335,7 @@ async function boot(){
     listen("ai-snip-math","click",async()=>{
       try{
         const selected=await snipPageContent();
-        if(!selected){status("No visible material selected. For figures, use a photo or visual snip.");return;}
+        if(!selected){status("No visible text selected. Use Attach to add a figure.");return;}
         const prompt=$("ai-prompt");
         const proposed=[prompt.value.trim(),"Selected source (verify LaTeX before sending):\n"+selected]
           .filter(Boolean).join("\n\n");
