@@ -81,9 +81,6 @@ function Activity({ teacher }: { teacher: boolean }) {
   )
   return (
     <div className="qx-screen">
-      <header className="qx-heading">
-        <h1>My activity</h1>
-      </header>
       <Tabs
         tabs={tabs}
         selected={tab}
@@ -94,6 +91,9 @@ function Activity({ teacher }: { teacher: boolean }) {
           document.dispatchEvent(new Event('route-changed'))
         }}
       />
+      <header className="qx-heading">
+        <h1>My activity</h1>
+      </header>
       <div id="activity-list">
         {tab === 'jobs' && teacher ? (
           <Jobs />

@@ -22,8 +22,9 @@ test("admin tabs render empty state and only user actions fetch records",()=>{
 });
 test("quiz history waits for click and offers explicit downloadable CSV",()=>{
   const history=section(manage,"  async function showHistory()","  async function show(value)");
-  assert.match(history,/id="history-load"/);
-  assert.match(history,/id="history-download"/);
+  const controls=section(read("frontend/src/quiz-manage.tsx"),"function History()", "export function manageView");
+  assert.match(controls,/id="history-load"/);
+  assert.match(controls,/id="history-download"/);
   assert.match(history,/action\(panel, "#history-load"/);
   assert.match(history,/action\(panel, "#history-download"/);
   assert.match(history,/downloadBlob\(/);

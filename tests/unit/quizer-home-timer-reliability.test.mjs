@@ -66,13 +66,14 @@ test("opening teacher tabs performs no detailed listing request",()=>{
   const content=manage.slice(manage.indexOf('async function showContent()'),manage.indexOf('async function showAccess()'));
   const access=manage.slice(manage.indexOf('async function showAccess()'),manage.indexOf('async function showResults()'));
   const resultsText=manage.slice(manage.indexOf('async function showResults()'),manage.indexOf('async function showHistory()'));
-  assert.match(content,/id="revisions-load"/);
+  const view=read("frontend/src/quiz-manage.tsx");
+  assert.match(view.slice(view.indexOf("function Content("), view.indexOf("function Access(")),/id="revisions-load"/);
   assert.match(content,/action\(panel, "#revisions-load"/);
-  assert.match(access,/id="participants-load"/);
-  assert.match(access,/id="links-load"/);
+  assert.match(view.slice(view.indexOf("function Access("), view.indexOf("function Results(")),/id="participants-load"/);
+  assert.match(view.slice(view.indexOf("function Access("), view.indexOf("function Results(")),/id="links-load"/);
   assert.match(access,/Participants not loaded/);
   assert.doesNotMatch(access,/^\s*await loadParticipants\(\);\s*await loadLinks\(\);/m);
-  assert.match(resultsText,/id="results-load"/);
+  assert.match(view.slice(view.indexOf("function Results("), view.indexOf("function History(")),/id="results-load"/);
   assert.match(resultsText,/Results not loaded/);
   assert.doesNotMatch(resultsText,/^\s*await load\(\);\s*await stats\(\);/m);
 });

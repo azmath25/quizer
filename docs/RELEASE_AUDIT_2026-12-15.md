@@ -6,6 +6,16 @@
 
 Quizer üçün bu sənədin olduğu revision commit-i istifadə edin. Mimo backend üçün [6151a30](https://github.com/azmath25/mimo-backend/commit/6151a305c880de27076e5c8ca541ffdc362dbd45) və Mimo UI üçün [7d1e92b](https://github.com/azmath25/mimo/commit/7d1e92ba5ea776ded328181453cddc85a27950ea) yoxlanıb. Mimo frontend dəyişiklikləri testlərə aiddir. Studio üzrə köhnə nəzarət heşi ilə fərq ayrıca müqayisə edilib. Dörd əlavə sətir qrupu fiqur planlaması və native konfiqurasiyanın saxlanması ilə bağlıdır.
 
+## 17 dekabr 2026 · Quizer interfeysinin yekun lokal yoxlaması
+
+- [x] #1–3. Router-in 15 səhifəsi, AI Studio və ümumi menyu React, TypeScript və Vite ilə yığılır. Son 8 səhifə giriş sorğusu, profil, LaTeX bələdçisi, sual redaktoru, sual bankı, quiz idarəetməsi, admin paneli və nəticələrdir. Əlyazma, MathJax, bəzi siyahı sətirləri, dialoqlar və məlumat əməliyyatları mövcud JavaScript modullarında qalıb.
+- [x] 320, 390 və 1280 piksel enində yeni səhifələr, filtr sahələrinin eni, düymələrin üst-üstə düşməməsi, gizli nəticələr, rol üzrə əməliyyatlar və tələb olunan anda siyahı yükləmə sınaqdan keçdi. Sınaq zamanı brauzerin API sorğularına əvvəlcədən hazırlanmış cavablar verildi.
+- [x] #29, #32, #38. Sualın yeni versiyası saxlanandan sonra quiz draftına yazı yarımçıq qaldıqda, növbəti saxlama yalnız çatışmayan əlaqəni yeniləyir. Brauzerdə həm birbaşa, həm də səhifə yeniləndən sonra təkrar cəhd yoxlanıldı. Dəyişdirilmiş və ya silinmiş əlaqə aşkar ediləndə köhnə sorğu tətbiq edilmir.
+- [x] #41–47. Firebase emulatorundan alınmış şagird cəhdi XeLaTeX ilə yığıldı. Poppler mətnin və şəklin PDF-də olduğunu yoxladı. 35 suallıq ayrıca nümunədə 11-ci sualın `\hline` cədvəli, Azərbaycan hərfləri və şəkil də yoxlamadan keçdi.
+- [x] 764 əsas test, 174 Functions testi və 110 inteqrasiya və icazə testi keçdi. Staging testi öz müvəqqəti qovluğunda işləyir. Testdən əvvəl və sonra `dist/js/firebase-config.js` faylının SHA-256 dəyəri eyni qaldı.
+- [x] #51–52. Chromium-da 120 ms sorğu gecikməsi ilə aparılan bir lokal müqayisədə 100 suallıq quizin ilk cavab sahəsi ilk açılışda 775 ms, keşdən təkrar açılışda 389 ms sonra hazır oldu. İrəli və geri keçidin açıq olduğu sınaqda növbəti sualın DOM-a əlavə olunması 6 ms çəkdi. Canlı sürət ayrıca ölçülməlidir.
+- [ ] #60, #75–80, #103, #105. Canlı buraxılış, uzaq PDF kompilyatoru, real hesablar, fiziki Safari sınağı və yeni versiyada Gemini qənaəti açıqdır. 17 dekabrda Mimo-nun son 7 gün üzrə ümumi statistikasında 107 Gemini sorğusu və 258 933 giriş tokeni qeydə alınıb. Keşdən oxunan token sayı 0 olub. Bu məlumat buraxılışdan əvvəlki trafikə aiddir. Yeni ödənişli model çağırışı edilməyib.
+
 ## 16 dekabr 2026 · Auditdən sonrakı düzəlişlər
 
 - [x] #29, #32, #38, #45, #95, #100. Redaktor hər təsdiqlənən paketdən sonra növbəti versiyanı, qalan əməliyyatları və şəkil nüsxəsinin ID-sini cihazda saxlayır. 21 silinmə sınağında ilk 20 təsdiqdən sonra bağlantı kəsildi. Restore yalnız sonuncunu göndərdi. Başqa tabda dəyişmiş təsvir lokal başlıqla birlikdə qorundu. Eyni sahənin iki fərqli redaktəsi, paralel struktur dəyişikliyi və versiyasız köhnə nüsxələr üçün xəbərdarlıq göstərilir.
@@ -98,10 +108,11 @@ npm run prepare:backend
 npm test
 (cd functions && node --test test/*.test.mjs)
 npm run verify:static
-# Staging testi dist/ qovluğunu dəyişir. Son build həmişə testlərdən sonra aparılır.
+# Staging testi ayrıca qovluqda işləyir. Brauzer testləri üçün son paketi yığın.
 npm run build
 # Lokal brauzer sınaqları üçün Playwright və Chromium tələb olunur.
 python3 tests/qa/navigation-assistant.py
+python3 tests/qa/additional-routes.py
 python3 tests/qa/unified-studio.py
 # PDF sınağı üçün XeLaTeX və Poppler tələb olunur.
 node tests/qa/compiled-quiz.mjs
@@ -121,7 +132,7 @@ Aşağıda ilkin auditin nömrələri saxlanıb. Statusdakı K kodun mövcudluğ
 | № | İş | Status | Qəbul və ya qalan iş |
 |---|---|---|---|
 | 1 | UI framework audit | K | 19 HTML girişi yoxlanıb. React komponentləri və mövcud JS modulları frontend/README.md-də göstərilib |
-| 2 | Vahid design system | K | Ümumi menyu və 8 ekranın React girişləri var. Əməliyyatlar və bəzi xüsusi panellər mövcud JS modullarında qalır |
+| 2 | Vahid design system | K | Ümumi menyu, 15 səhifə və AI Studio üçün React girişləri var. Əməliyyatlar və bəzi xüsusi panellər mövcud JS modullarında qalır |
 | 3 | Ölçü/spacing/font/rəng | K | Yerli DM Sans, əvvəlki rənglər və ortaq ölçülər tətbiq edilib. Fiziki cihazda yoxlama qalır |
 | 4 | Button/input/select/textarea | K | Ortaq formalar, axtarış, düymələr, keçidlər və klaviatura ilə idarə olunan tablar əlavə edilib |
 | 5 | Dropdown/dialog | Q | Menyu, mövzu seçimi və AI pop-up yoxlanıb. Digər dialoqların cihaz yoxlaması qalır |

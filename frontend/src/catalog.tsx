@@ -8,9 +8,6 @@ function Catalog({ signed }: { signed: boolean }) {
   const params = { limit: 12, ...(isPublic ? filter : {}) }
   return (
     <div className="qx-screen">
-      <header className="qx-heading">
-        <h1>Quizzes</h1>
-      </header>
       {signed && (
         <Tabs
           label="Quiz collections"
@@ -19,6 +16,9 @@ function Catalog({ signed }: { signed: boolean }) {
           select={switchView}
         />
       )}
+      <header className="qx-heading">
+        <h1>Quizzes</h1>
+      </header>
       <form
         hidden={!isPublic}
         className="qx-filter"

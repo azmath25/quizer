@@ -101,7 +101,7 @@ test("Quiz runner, problem bank and editor keep operational selector contracts",
   const quiz = read("frontend/src/quiz.tsx");
   assert.match(quiz, /runner-question/);
   assert.match(quiz, /runner-sidebar-timer/);
-  const bank = read("js/pages/problems.js");
+  const bank = read("frontend/src/problems.tsx");
   assert.match(bank, /bank-layout/);
   assert.match(bank, /selection-panel/);
   const editor = read("js/pages/quiz-editor.js")+read("frontend/src/quiz-editor.tsx");

@@ -13,6 +13,14 @@ const entries = [
   'pages/quiz',
   'pages/quiz-editor',
   'pages/ai-studio',
+  'pages/access',
+  'pages/guide',
+  'pages/profile',
+  'pages/problem-edit',
+  'pages/problems',
+  'pages/quiz-manage',
+  'pages/admin',
+  'pages/results',
 ]
 export default defineConfig({
   base: './',

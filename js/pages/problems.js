@@ -2,10 +2,8 @@ import { installBankSearchShortcut } from "../components/workspace-controls.js";
 import { go, onLeave } from "../core/router.js";
 import { api, apiSWR } from "../services/api.js";
 import {
-  pageHead,
   linkButton,
   field,
-  select,
   bindForm,
   action,
   empty,
@@ -37,7 +35,7 @@ import { quickEdit, history, bulkEdit } from "../components/problem-tools.js";
 import { openAskAIPopup } from "../components/ask-ai-popup.js";
 import { canUseMimoTeacherChat } from "../services/mimo-chat.js";
 import { getSession } from "../firebase-client.js";
-export async function mount(root, session) {
+export async function mount(root, session, ui) {
   const params = new URLSearchParams(location.search),
     addTo = params.get("quiz");
   let view = "mine",
@@ -49,14 +47,7 @@ export async function mount(root, session) {
     all = [],
     selected = new Map(),
     rows = [];
-  root.innerHTML =
-    `<div class="tabs workspace-subnav" role="tablist" aria-label="Problem bank"><button role="tab" data-view="mine" aria-selected="true">My problems</button><button role="tab" data-view="shared" aria-selected="false">Shared with teachers</button><button role="tab" data-view="trash" aria-selected="false">Trash</button></div>` +
-    pageHead(
-      "Problem bank",
-      "Build quizzes from saved problems. Each selection keeps its chosen revision.",
-      `<div class="actions">${(canUseMimoTeacherChat()?linkButton("Extract with AI", "ai.html?mode=job&target=bank", "secondary", "sparkles"):"")}${linkButton("Import problems", "upload.html?bank=1", "secondary", "upload")}${linkButton("New problem", "problem-edit.html", "primary", "plus")}</div>`,
-    ) +
-    `<form class="toolbar">${field("Search", "q", "search", "", 'placeholder="Title, tag, subject or text…" maxlength="200"')}${field("Subject", "subject", "text", "", 'placeholder="Any subject" maxlength="80"')}<label class="field"><span>Sort</span><select name="sort"><option value="new">Newest</option><option value="old">Oldest</option><option value="title">Title A–Z</option><option value="difficulty">Difficulty</option></select></label><label class="check"><input type="checkbox" name="starred"> Starred only</label><button class="button primary">Apply</button></form><div class="filter-bar" id="filter-bar" hidden></div><div data-message></div><div class="bank-layout"><div class="bank-main"><div class="grid" id="bank-list"></div></div><aside class="selection-panel" id="selection-panel" aria-label="Selected problems" hidden></aside></div>`;
+  ui.page(canUseMimoTeacherChat());
   installBankSearchShortcut(root);
   const list = root.querySelector("#bank-list"),
     PAGE = 12,
@@ -835,7 +826,10 @@ export async function mount(root, session) {
             view = b.dataset.view;
             root
               .querySelectorAll("[data-view]")
-              .forEach((n) => n.setAttribute("aria-selected", String(n === b)));
+              .forEach((n) => {
+                n.tabIndex = n === b ? 0 : -1;
+                n.setAttribute("aria-selected", String(n === b));
+              });
             await load();
           },
           root,

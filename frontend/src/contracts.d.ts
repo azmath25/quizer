@@ -111,3 +111,41 @@ declare module '@controller/quiz-editor' {
 declare module '@controller/ai-studio' {
   export function start(view: typeof import('./ai-studio').studio): void
 }
+declare module '@controller/profile' {
+  export function mount(root: HTMLElement, session: Session): Promise<void>
+}
+declare module '@controller/problem-edit' {
+  export function mount(
+    root: HTMLElement,
+    session: Session,
+    ui: ReturnType<typeof import('./problem-edit').problemView>,
+  ): Promise<void>
+}
+declare module '@controller/admin' {
+  export function mount(
+    root: HTMLElement,
+    session: Session,
+    ui: ReturnType<typeof import('./admin').adminView>,
+  ): Promise<void>
+}
+declare module '@controller/problems' {
+  export function mount(
+    root: HTMLElement,
+    session: Session,
+    ui: ReturnType<typeof import('./problems').bankView>,
+  ): Promise<void>
+}
+declare module '@controller/results' {
+  export function mount(
+    root: HTMLElement,
+    session: Session,
+    ui: ReturnType<typeof import('./results').resultView>,
+  ): Promise<void>
+}
+declare module '@controller/quiz-manage' {
+  export function mount(
+    root: HTMLElement,
+    session: Session,
+    ui: ReturnType<typeof import('./quiz-manage').manageView>,
+  ): Promise<void>
+}

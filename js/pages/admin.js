@@ -1,8 +1,6 @@
 import { api } from "../services/api.js";
 import {
-  pageHead,
   select,
-  field,
   textarea,
   bindForm,
   busy,
@@ -12,21 +10,16 @@ import {
   badge,
   date,
   empty,
-  loading,
   pagination,
   linkButton,
-  icon
 } from "../components/ui.js";
 import { activityRows } from "../components/reports.js";
-export async function mount(root) {
+export async function mount(root, session, ui) {
   let tab = "users";
-  root.innerHTML =
-    `<div class="tabs workspace-subnav" role="tablist" aria-label="Administration"><button data-tab="users" aria-selected="true" role="tab">Users</button><button data-tab="activity" aria-selected="false" role="tab">Activity</button><button data-tab="content" aria-selected="false" role="tab">Content</button><button data-tab="jobs" aria-selected="false" role="tab">Processing jobs</button></div>` +
-    pageHead("Administration", "Manage access and inspect recorded activity.") +
-    `<div class="admin-intro">${icon("admin")}Activity records show saved actions and server timestamps. Response details remain on each attempt.</div><div data-message></div><section class="panel" id="admin-panel"></section>`;
+  ui.page();
   const panel = root.querySelector("#admin-panel");
   async function users() {
-    panel.innerHTML = `<form class="toolbar">${field("Email starts with", "search", "search", "", 'placeholder="Search accounts…" maxlength="200"')}<button class="button primary">Search</button></form><div id="users-list"></div>`;
+    ui.panel(panel, "users");
     let search = "",
       rows = [];
     const list = panel.querySelector("#users-list"),
@@ -167,17 +160,7 @@ export async function mount(root) {
     panel.querySelector("#users-list").innerHTML = empty("No data loaded", "Choose a search or press Search to load accounts.");
   }
   async function activity(initial = {}) {
-    panel.innerHTML = `<form class="toolbar">${select(
-      "Filter by",
-      "kind",
-      [
-        ["actorId", "Account ID"],
-        ["actorRoleAtTime", "Role at the time"],
-        ["quizId", "Quiz ID"],
-        ["actionName", "Action name"],
-      ],
-      initial.actorId ? "actorId" : "actorId",
-    )}${field("Filter value", "value", "text", initial.actorId || "", 'placeholder="Blank = all activity" maxlength="128"')}<button class="button primary">Apply</button></form><div class="history-feed"></div>`;
+    ui.panel(panel, "activity", initial.actorId);
     let filter = initial;
     const list = panel.querySelector(".history-feed"),
       setPage = pagination(list, load);
@@ -206,23 +189,7 @@ export async function mount(root) {
     panel.querySelector(".history-feed").innerHTML = empty("No data loaded", "Press Apply to load activity records.");
   }
   async function content() {
-    panel.innerHTML = `<form class="toolbar">${select(
-      "Content",
-      "kind",
-      [
-        ["quizzes", "Quizzes"],
-        ["problems", "Problems"],
-      ],
-      "quizzes",
-    )}${field("Owner account ID (optional)", "ownerId", "text", "", 'maxlength="128"')}${select(
-      "State",
-      "lifecycle",
-      [
-        ["active", "Active"],
-        ["trashed", "Trash"],
-      ],
-      "active",
-    )}<button class="button primary">Apply</button></form><div id="content-list"></div>`;
+    ui.panel(panel, "content");
     let filter = { kind: "quizzes", lifecycle: "active" };
     const list = panel.querySelector("#content-list"),
       setPage = pagination(list, load);
@@ -257,18 +224,7 @@ export async function mount(root) {
     panel.querySelector("#content-list").innerHTML = empty("No data loaded", "Press Apply to load content records.");
   }
   async function jobs() {
-    panel.innerHTML = `<form class="toolbar">${select(
-      "Job status",
-      "status",
-      [
-        ["failed", "Failed"],
-        ["running", "Running"],
-        ["queued", "Queued"],
-        ["succeeded", "Completed"],
-        ["cancelled", "Cancelled"],
-      ],
-      "failed",
-    )}<button class="button primary">Refresh</button></form><div id="jobs-list"></div>`;
+    ui.panel(panel, "jobs");
     let status = "failed";
     const list = panel.querySelector("#jobs-list"),
       setPage = pagination(list, load);
@@ -318,10 +274,11 @@ export async function mount(root) {
     tab = value;
     root
       .querySelectorAll("[data-tab]")
-      .forEach((b) =>
-        b.setAttribute("aria-selected", String(b.dataset.tab === tab)),
-      );
-    panel.innerHTML = loading();
+      .forEach((b) => {
+        b.tabIndex = b.dataset.tab === tab ? 0 : -1;
+        b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+      });
+
     await { users, activity, content, jobs }[tab](initial);
   }
   root

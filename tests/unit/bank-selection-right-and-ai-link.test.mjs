@@ -6,12 +6,12 @@ const read=(path)=>readFileSync(new URL("../../"+path,import.meta.url),"utf8");
 const bank=read("js/pages/problems.js");
 const editor=read("assets/css/pages/editor.css");
 const shell=read("js/components/shell.js");
-const profile=read("js/pages/profile.js");
+const profile=read("frontend/src/profile.tsx");
 const ai=read("ai.html");
 const build=read("scripts/build.mjs");
 
 test("bank and inspector are the only direct grid children",()=>{
-  assert.match(bank,/<div class="bank-layout"><div class="bank-main"><div class="grid" id="bank-list"><\/div><\/div><aside class="selection-panel" id="selection-panel"/);
+  assert.match(read("frontend/src/problems.tsx"),/<div className="bank-layout">\s*<div className="bank-main">\s*<div className="grid" id="bank-list"\s*\/>\s*<\/div>\s*<aside\s+className="selection-panel"\s+id="selection-panel"/);
   assert.match(bank,/list\.after\(pager\)/);
   assert.match(editor,/body\[data-page="problems"\] \.bank-layout:has\(\.selection-panel:not\(\[hidden\]\)\) > \.selection-panel\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1;/s);
   assert.match(editor,/body\[data-page="problems"\] #bank-list\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
@@ -28,5 +28,5 @@ test("AI Studio one-page workspace is discoverable to teachers and admins",()=>{
   assert.match(ai,/AI Studio/);
   assert.match(shell,/\["ai", "ai\.html", "AI Studio"\]/);
   assert.match(shell,/key !== "ai" \|\| s\.capabilities\.teach \|\| s\.capabilities\.admin/);
-  assert.match(profile,/linkButton\("AI Studio", "ai\.html"/);
+  assert.match(profile,/href="ai\.html">\s*AI Studio\s*<\/a>/);
 });

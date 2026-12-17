@@ -8,7 +8,7 @@ const read = p => readFileSync(new URL(p,root),"utf8");
 const editor=read("assets/css/pages/editor.css");
 const bank=read("js/pages/problems.js");
 const quiz=read("js/pages/quiz-editor.js")+read("frontend/src/quiz-editor.tsx");
-const form=read("js/components/problem-form.js");
+const form=read("frontend/src/problem-edit.tsx")+read("js/components/problem-form.js");
 const device=read("js/core/device.js");
 const layout=read("assets/css/layout.css");
 const shell=read("js/components/shell.js");
@@ -46,7 +46,7 @@ test("QN12.2 visible import/save/image feedback uses live-status semantics",()=>
   assert.match(quiz,/id="import-status" role="status" aria-live="polite" aria-atomic="true"/);
   assert.match(quiz,/id="save-state" role="status" aria-live="polite" aria-atomic="true"/);
   assert.match(form,/id="save-state" role="status" aria-live="polite" aria-atomic="true"/);
-  assert.match(form,/data-image-status role="status" aria-live="polite"/);
+  assert.match(form,/data-image-status="" role="status" aria-live="polite"/);
   assert.match(quiz,/Import paused — retry to continue from the last saved problem/);
   assert.match(quiz,/Save incomplete — retry to continue/);
 });

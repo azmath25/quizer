@@ -13,25 +13,6 @@ function Teaching() {
   const quizzes = tab === 'quizzes'
   return (
     <div className="qx-screen">
-      <header className="qx-heading">
-        <h1>Teaching</h1>
-        <div className="qx-buttons">
-          {canUseMimoTeacherChat() && (
-            <a className="qx-link" href="ai.html?mode=job">
-              <FileUp />
-              Extract from PDF
-            </a>
-          )}
-          <a className="qx-btn qx-plain" href="problems.html">
-            <BookOpen />
-            Problem bank
-          </a>
-          <a className="qx-btn" href="upload.html">
-            <Plus />
-            Create quiz
-          </a>
-        </div>
-      </header>
       <div className="qx-controls">
         <Tabs
           label="Teaching workspace"
@@ -64,6 +45,25 @@ function Teaching() {
           </select>
         )}
       </div>
+      <header className="qx-heading">
+        <h1>Teaching</h1>
+        <div className="qx-buttons">
+          {canUseMimoTeacherChat() && (
+            <a className="qx-link" href="ai.html?mode=job">
+              <FileUp />
+              Extract from PDF
+            </a>
+          )}
+          <a className="qx-btn qx-plain" href="problems.html">
+            <BookOpen />
+            Problem bank
+          </a>
+          <a className="qx-btn" href="upload.html">
+            <Plus />
+            Create quiz
+          </a>
+        </div>
+      </header>
       <div id="teaching-list">
         {quizzes ? (
           <Collection<Quiz>

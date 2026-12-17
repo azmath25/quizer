@@ -1,21 +1,10 @@
 import { installEditorWorkspace } from "./workspace-controls.js";
 import { onLeave, onLeaveGuard } from "../core/router.js";
 import { drafts, draftBanner } from "../services/drafts.js";
-import { api } from "../services/api.js";
 import { uploadAsset, resolveImages } from "../services/assets.js";
 import { validateProblem, validateMetadata } from "../../shared/schema.js";
 import { problemSavePayload } from "./problem-save-diff.js";
-import {
-  field,
-  textarea,
-  select,
-  e,
-  bindForm,
-  message,
-  points,
-  icon
-
-} from "./ui.js";
+import { bindForm, message } from "./ui.js";
 import { problemPreview, typeset, clearMath } from "./math-content.js";
 export function blankProblem() {
   return {
@@ -46,7 +35,7 @@ export function blankProblem() {
 }
 export async function problemForm(
   root,
-  { initial = blankProblem(), context = null, onSave, readOnly = false },
+  { ui, initial = blankProblem(), context = null, onSave, link = null, readOnly = false },
 ) {
   const m = initial.metadata,
     c = initial.content,
@@ -68,32 +57,7 @@ export async function problemForm(
     solutionBindings = { ...g.solutionAssetBindings },
     images = {};
 
-  root.innerHTML = `<div class="tabs mobile-editor-tabs" role="tablist" aria-label="Problem editor"><button role="tab" aria-selected="true" data-editor-tab="edit">Edit</button><button role="tab" aria-selected="false" data-editor-tab="preview">Preview</button></div><form id="problem-form"><div class="editor-grid" data-tab="edit"><div class="editor-panel"><section class="panel stack"><div class="section-head"><h2>Problem</h2></div><div class="form-grid">${field("Title", "title", "text", m.title, 'required maxlength="200"')}${select(
-    "Response type",
-    "mode",
-    [
-      ["choice", "Multiple choice"],
-      ["auto", "Short answer"],
-      ["manual", "Written response"],
-    ],
-    mode,
-  )}${field("Subject", "subject", "text", m.subject, 'maxlength="80"')}${field("Difficulty", "difficulty", "text", m.difficulty, 'maxlength="40"')}</div>${textarea("Statement · LaTeX supported", "statementLatex", c.statementLatex, 'required maxlength="30000" rows="7"')}${field("Default points", "defaultPoints", "number", c.defaultPoints, 'required min="0.00000001" max="1000" step="any"')}<div id="choice-area"><label class="field"><span>Choices · select the correct answer</span></label><div class="choice-edit-list"></div><button type="button" class="button ghost" id="add-choice">${icon("plus")}Add choice</button></div><div id="auto-area" class="stack">${textarea("Accepted answers · one per line", "acceptedAnswers", g.acceptedAnswers.join("\n"), 'maxlength="15000" rows="3"')}${field("Numeric tolerance", "tolerance", "number", g.tolerance, 'min="0" max="1" step="any"')}<p class="muted small">Equivalent arithmetic such as 0.5 and 1/2 is accepted. Use written response for proofs and symbolic answers requiring a teacher.</p></div><div id="manual-area"><p class="notice">Written responses are marked by the teacher after submission.</p></div>${textarea("Solution · shown according to quiz release settings", "explanationLatex", g.explanationLatex, 'maxlength="30000" rows="4"')}${textarea("Marking rubric · teachers only", "rubricLatex", g.rubricLatex, 'maxlength="30000" rows="3"')}</section><section class="panel stack"><h2>Images</h2><p class="muted small">Upload PNG, JPEG, WebP or GIF. Images are stored separately and linked by filename.</p>${select(
-    "Add image to",
-    "imageTarget",
-    [
-      ["question", "Statement / choices"],
-      ["solution", "Solution / rubric"],
-    ],
-    "question",
-  )}<label class="field"><span>Image file · up to 4 MB</span><input id="problem-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><div class="image-list" id="image-list"></div><div data-image-status role="status" aria-live="polite"></div></section><section class="panel stack"><h2>Problem bank</h2>${field("Tags · comma separated", "tags", "text", m.tags.join(", "), 'maxlength="732"')}${select(
-    "Sharing",
-    "bankVisibility",
-    [
-      ["private", "Private — only you"],
-      ["teachers", "Shared with teachers"],
-    ],
-    m.bankVisibility,
-  )}<p class="muted small">Sharing lets other teachers reuse this problem. They cannot edit your original.</p></section></div><aside class="panel editor-preview"><div class="panel-title"><h2>Preview</h2></div><div id="problem-preview"></div></aside></div><div class="editor-actions"><span class="save-state" id="save-state" role="status" aria-live="polite" aria-atomic="true">${initial.problemId ? "Saved revision " + initial.revisionNumber : "New problem"}</span><div class="actions"><button type="submit" class="button primary" ${readOnly ? "disabled" : ""}>Save problem</button></div></div><div data-message></div></form>`;
+  ui.form(root,{m,c,g,mode,initial,readOnly});
   const form = root.querySelector("#problem-form");
   installEditorWorkspace({ root, form });
   let dirty = false, saving = false, uploading = false;
@@ -145,14 +109,21 @@ export async function problemForm(
   let previewTimer;
   const schedulePreview=()=>{clearTimeout(previewTimer);previewTimer=setTimeout(()=>{if(root.isConnected)preview();},220);};
   onLeave(()=>clearTimeout(previewTimer));
-  const store = drafts(`problem.${initial.problemId ?? "new"}`);
+  let store = drafts(`problem.${initial.problemId ?? "new"}`);
+  let baseRevision=context?.revisionId ?? null;
+  const flush=()=>store.flush();
+  window.addEventListener("pagehide",flush);
+  onLeave(()=>{window.removeEventListener("pagehide",flush);flush();});
   function changed() {
+    if(readOnly)return;
     dirty = true;
-    root.querySelector("#save-state").textContent =
-      "Unsaved changes (draft kept on this device)";
-    if (!readOnly)
-      store.save(() => ({
-        mode,
+    const state=root.querySelector("#save-state");
+    state.textContent="Unsaved changes";
+    const onWrite=ok=>{
+      if(dirty&&!saving)state.textContent=ok?"Unsaved changes (draft kept on this device)":"Device backup unavailable. Keep this page open and save.";
+    };
+    if(!store.save(() => ({
+        baseRevision,mode,
         choices,
         correct,
         questionBindings, solutionBindings,
@@ -163,16 +134,11 @@ export async function problemForm(
             )
             .map((n) => [n.name, n.value]),
         ),
-      }));
+      }),{onWrite}))onWrite(false);
     schedulePreview();
   }
   function choiceRows() {
-    root.querySelector(".choice-edit-list").innerHTML = choices
-      .map(
-        (o, i) =>
-          `<div class="choice-editor"><input type="radio" name="correct" value="${e(o.id)}" aria-label="Choice ${i + 1} is correct" ${correct === o.id ? "checked" : ""}><textarea data-choice="${e(o.id)}" aria-label="Choice ${i + 1}" maxlength="10000">${e(o.textLatex)}</textarea><button type="button" class="icon-button" data-remove="${e(o.id)}" aria-label="Remove choice ${i + 1}" ${choices.length <= 2 ? "disabled" : ""}>${icon("close")}</button></div>`,
-      )
-      .join("");
+    ui.choices(root.querySelector(".choice-edit-list"),choices,correct,readOnly);
     root.querySelectorAll("[data-choice]").forEach(
       (n) =>
         (n.oninput = () => {
@@ -205,7 +171,7 @@ export async function problemForm(
     preview();
   }
   function imageRows() {
-    root.querySelector("#image-list").innerHTML = [
+    ui.images(root.querySelector("#image-list"),[
       ...Object.entries(questionBindings).map(([name, id]) => ({
         name,
         id,
@@ -216,12 +182,7 @@ export async function problemForm(
         id,
         type: "solution",
       })),
-    ]
-      .map(
-        (a) =>
-          `<div class="image-row">${images[a.name] ? `<img src="${e(images[a.name])}" alt="${e(a.name)}" referrerpolicy="no-referrer">` : ""}<code>\\includegraphics{${e(a.name)}}</code><button type="button" class="button ghost small" data-insert="${e(a.name)}" data-target="${a.type}">Insert</button>${readOnly?"":`<button type="button" class="button ghost small" data-remove-image="${e(a.name)}" data-image-kind="${a.type}">Remove link</button>`}</div>`,
-      )
-      .join("");
+    ],images,readOnly);
     root.querySelectorAll("[data-remove-image]").forEach(b=>b.onclick=()=>{const map=b.dataset.imageKind==="question"?questionBindings:solutionBindings;delete map[b.dataset.removeImage];imageRows();changed();});
     root.querySelectorAll("[data-insert]").forEach(
       (b) =>
@@ -290,7 +251,7 @@ export async function problemForm(
     changed();
   };
   form.addEventListener("input", (event) => {
-    if (event.target.type !== "file") changed();
+    if (event.target.type !== "file" && event.target.name && !["mode","imageTarget","correct"].includes(event.target.name)) changed();
   });
   form.elements.mode.onchange = () => {
     modeChanged();
@@ -322,31 +283,56 @@ export async function problemForm(
     if (uploading) throw Error("Wait for the image upload to finish before saving.");
     const data = collect();
     validateMetadata(data.metadata);
-    const payload=problemSavePayload(data,savedBaseline,persisted);
-    if(payload.content)validateProblem(data.content,data.grading);
-    if (persisted && savedBaseline && JSON.stringify(data) === JSON.stringify(savedBaseline)) {
+    const unchanged = persisted && savedBaseline && JSON.stringify(data) === JSON.stringify(savedBaseline);
+    const state = root.querySelector("#save-state");
+    if (unchanged && !link?.pending) {
       dirty = false;
       store.clear();
-      root.querySelector("#save-state").textContent = "Already saved · no changes";
+      state.textContent = "Already saved · no changes";
       return;
     }
-    root.querySelector("#save-state").textContent = "Saving…";
+    const payload = problemSavePayload(data, savedBaseline, persisted);
+    if (payload.content) validateProblem(data.content, data.grading);
+    state.textContent = "Saving…";
     saving = true;
     const wasInert = root.inert;
     root.inert = true;
+    let linking = false;
     try {
-      await onSave(payload);
-      savedBaseline = structuredClone(data);
-      persisted = true;
+      if (!unchanged) {
+        const saved = await onSave(payload);
+        if (saved?.revisionId) baseRevision = saved.revisionId;
+        if (!persisted && saved?.problemId) {
+          store.clear();
+          store = drafts("problem." + saved.problemId);
+        }
+        savedBaseline = structuredClone(data);
+        persisted = true;
+        if (saved?.revisionId) link?.queue(saved.revisionId);
+      }
       dirty = false;
       store.clear();
-      root.querySelector("#save-state").textContent = "Saved to Firebase";
-      message(form, "Problem saved.", "success");
+      if (link?.pending) {
+        linking = true;
+        state.textContent = "Problem saved · updating quiz draft…";
+        await link.sync();
+      }
+      state.textContent = "Saved to Firebase";
+      message(form, linking ? "Problem and quiz draft saved. Publish to update the student version." : "Problem saved.", "success");
     } catch (error) {
-      root.querySelector("#save-state").textContent = "Not saved";
+      if (linking) {
+        state.textContent = "Problem saved · draft update pending";
+        throw Error("Press Save problem to retry the draft update. " + error.message);
+      }
+      state.textContent = "Not saved";
       throw error;
-    } finally { root.inert = wasInert; saving = false; }
+    } finally {
+      root.inert = wasInert;
+      saving = false;
+    }
   });
+  if (link?.pending)
+    root.querySelector("#save-state").textContent = "Problem saved · press Save problem to retry the draft update";
   choiceRows();
   imageRows();
   modeChanged();
@@ -357,6 +343,10 @@ export async function problemForm(
     draftBanner(root, saved, {
       onDiscard: () => store.clear(),
       onRestore: (v) => {
+        if(baseRevision && baseRevision!==v.baseRevision){
+          root.querySelector("#save-state").textContent="This problem changed. Review the older draft before copying changes.";
+          return false;
+        }
         for (const [name, value] of Object.entries(v.fields))
           if (form.elements[name]) form.elements[name].value = value;
         choices = v.choices;

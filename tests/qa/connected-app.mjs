@@ -35,7 +35,32 @@ const attemptPdf=await assembleAttempt({attemptId:data.attemptId},{
   db,bucket,dispatch:(auth,request)=>dispatch(db,auth,request),
 });
 assert.ok(attemptPdf.questions.length);
-assert.ok(makeQuizPdfSource(attemptPdf).source.includes(attemptPdf.title));
+const pdf = makeQuizPdfSource(attemptPdf);
+assert.ok(pdf.source.includes(attemptPdf.title));
+// Optional offline check. Compile only the seeded, emulator-guarded test attempt.
+if (process.env.QUIZER_TEST_XELATEX === "1") {
+  const {execFileSync} = await import("node:child_process");
+  const {mkdtemp, writeFile, rm} = await import("node:fs/promises");
+  const {tmpdir} = await import("node:os");
+  const {join} = await import("node:path");
+  const cwd = await mkdtemp(join(tmpdir(), "quizer-pdf-"));
+  try {
+    const options = {cwd, timeout: 45000, encoding: "utf8"};
+    await writeFile(join(cwd, "student.tex"), pdf.source);
+    for (const [name, bytes] of Object.entries(pdf.images)) {
+      assert.match(name, /^image-[1-9]\d{0,2}\.(png|jpg)$/);
+      await writeFile(join(cwd, name), Buffer.from(bytes, "base64"));
+    }
+    execFileSync("xelatex", ["-interaction=nonstopmode", "-no-shell-escape", "-halt-on-error", "student.tex"], options);
+    const body = execFileSync("pdftotext", ["student.pdf", "-"], options);
+    const embedded = execFileSync("pdfimages", ["-list", "student.pdf"], options);
+    assert.match(body, /chessboard/);
+    assert.match(embedded, /^\s*\d+\s+\d+\s+image\s/m);
+    console.log("PASS XeLaTeX compiled the submitted quiz with question text and an embedded image");
+  } finally {
+    await rm(cwd, {recursive:true, force:true});
+  }
+}
 console.log("PASS assemble submitted attempt using emulator result pages");
 const processed=new Set();
 backend.all("/"+project+"/europe-west1/api",async(req,res,next)=>{

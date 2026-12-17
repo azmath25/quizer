@@ -4,20 +4,26 @@ import {readFileSync} from "node:fs";
 
 const read=path=>readFileSync(new URL("../../"+path,import.meta.url),"utf8");
 const pages=[
-  ["teaching","js/pages/teaching.js","Teaching workspace"],
-  ["activity","js/pages/activity.js","Activity"],
-  ["problems","js/pages/problems.js","Problem bank"],
-  ["manage","js/pages/quiz-manage.js","Quiz management"],
+  ["catalog","frontend/src/catalog.tsx","Quiz collections"],
+  ["teaching","frontend/src/teaching.tsx","Teaching workspace"],
+  ["activity","frontend/src/activity.tsx","Activity"],
+  ["problems","frontend/src/problems.tsx","Problem bank"],
+  ["manage","frontend/src/quiz-manage.tsx","Quiz management"],
   ["create/edit","frontend/src/quiz-editor.tsx","Creation method"],
-  ["admin","js/pages/admin.js","Administration"],
+  ["admin","frontend/src/admin.tsx","Administration"],
 ];
 
 test("Every public workspace submenu uses the shared anchored class",()=>{
+  const shared=read("frontend/src/shared.tsx");
+  assert.match(shared,/className=\{select \? 'qx-tabs workspace-subnav' : 'tabs workspace-subnav'\}/);
+  assert.match(shared,/role="tablist"\s+aria-label=\{label\}/);
   for(const [name,file,label] of pages){
     const content=read(file);
-    assert.match(content,new RegExp(
-      'class(?:Name)?="tabs workspace-subnav" role="tablist" aria-label="'+label+'"'),
-      name+" must use the page-level subnav component");
+    if(name==="create/edit"){
+      assert.match(content,/className="tabs workspace-subnav" role="tablist" aria-label="Creation method"/);
+    } else {
+      assert.match(content,new RegExp('<Tabs\\b[^>]*label="'+label+'"|<Tabs[\\s\\S]*?label="'+label+'"'),name);
+    }
   }
   assert.match(read("frontend/src/quiz-editor.tsx"),
     /className="tabs workspace-subnav mobile-editor-tabs" role="tablist" aria-label="Quiz editor"/);
@@ -26,16 +32,16 @@ test("Every public workspace submenu uses the shared anchored class",()=>{
 test("Primary menus precede variable-height headings and administration instructions",()=>{
   for(const [name,file,label] of pages){
     const src=read(file);
-    const head=src.indexOf(file.endsWith(".tsx")?'className="page-heading"':"pageHead(");
-    const tabs=src.search(/class(?:Name)?="tabs workspace-subnav"/);
+    const head=src.search(/className="(?:page-heading|qx-heading)"|<Heading\b/);
+    const tabs=src.search(/className="tabs workspace-subnav"|<Tabs\b/);
     assert(tabs>=0&&head>tabs,name+" must precede its heading");
     const gap=src.slice(tabs,head);
-    assert(!gap.includes('class="admin-intro"'),
+    assert(!gap.includes('className="admin-intro"'),
       "Administration intro must not shift the tab bar down");
   }
-  const admin=read("js/pages/admin.js");
+  const admin=read("frontend/src/admin.tsx");
   assert(admin.indexOf("admin-intro")>
-    admin.indexOf('class="tabs workspace-subnav"'));
+    admin.indexOf('<Tabs'));
   const editor=read("frontend/src/quiz-editor.tsx");
   const editIndex=editor.indexOf('aria-label="Quiz editor"');
   assert(editIndex>0);

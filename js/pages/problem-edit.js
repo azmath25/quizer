@@ -1,13 +1,41 @@
 import { go } from "../core/router.js";
 import { api } from "../services/api.js";
-import {
-  pageHead,
-  linkButton,
-  action,
-  notice
-} from "../components/ui.js";
+import { drafts } from "../services/drafts.js";
+import {action} from "../components/ui.js";
 import { problemForm, blankProblem } from "../components/problem-form.js";
-export async function mount(root, session) {
+// The problem and the draft slot are separate writes. Persist just the
+// acknowledged revision so a retry never needs to resubmit grading data.
+function draftLink(quizId, slotId, problemId, currentRevision) {
+  if (!quizId || !slotId || !problemId) return null;
+  const store = drafts("slot." + JSON.stringify([quizId, slotId, problemId]));
+  let pending = store.read()?.value;
+  if (pending?.revisionId !== currentRevision) pending = null;
+  return {
+    get pending() { return Boolean(pending); },
+    queue(revisionId) {
+      pending = { revisionId, previous: pending?.previous };
+      store.save(() => pending, { immediate: true });
+    },
+    async sync() {
+      const {draft, items} = await api("getQuizDraft", {quizId});
+      const slot = items.find(item => item.itemId === slotId && item.problemId === problemId);
+      if (!slot) throw Error("The selected quiz problem has changed. Reopen the quiz editor.");
+      if (slot.problemRevisionId !== pending.revisionId) {
+        if (pending.previous && pending.previous !== slot.problemRevisionId)
+          throw Error("A different revision is now in the draft. Review it in the quiz editor.");
+        pending.previous = slot.problemRevisionId;
+        store.save(() => pending, { immediate: true });
+        await api("saveQuizDraft", {
+          quizId, expectedDraftVersion: draft.version,
+          upsertItems: [{itemId: slotId, problemId, problemRevisionId: pending.revisionId, points: slot.points}],
+        });
+      }
+      pending = null;
+      store.clear();
+    },
+  };
+}
+export async function mount(root, session, ui) {
   const params = new URLSearchParams(location.search);
   let problemId = params.get("id"),
     data = problemId ? await api("getProblem", { problemId }) : null,
@@ -17,19 +45,8 @@ export async function mount(root, session) {
     !data ||
     data.problem.ownerId === session.user.uid ||
     session.capabilities.admin;
-  root.innerHTML =
-    pageHead(
-      data ? data.problem.title : "New problem",
-      "Save a reusable problem with its answer, points and images.",
-      linkButton(quizId?"Return to quiz editor":"Problem bank",quizId?"upload.html?id="+encodeURIComponent(quizId):"problems.html","secondary"),
-    ) +
-    (!own
-      ? notice(
-          "This problem is shared by another teacher. Make your own copy to edit it.",
-        ) +
-        '<button class="button primary" id="fork">Make an editable copy</button>'
-      : "") +
-    '<div id="editor"></div>';
+  if(!root.isConnected)return;
+  ui.page(data ? data.problem.title : "New problem",quizId,own);
   action(root, "#fork", async () => {
     const copy = await api("forkProblem", {
       problemId,
@@ -53,7 +70,8 @@ export async function mount(root, session) {
       }
     : blankProblem();
   await problemForm(root.querySelector("#editor"), {
-    initial,
+    ui, initial,
+    link: own ? draftLink(quizId, slotId, problemId, data?.revisionId) : null,
     context: data
       ? { kind: "problem", id: problemId, revisionId: data.revisionId }
       : null,
@@ -66,8 +84,6 @@ export async function mount(root, session) {
       problemId = result.problemId;
       expectedVersion = result.version;
       history.replaceState(null, "", `problem-edit.html?id=${problemId}`+(quizId&&slotId?"&quiz="+encodeURIComponent(quizId)+"&slot="+encodeURIComponent(slotId):""));
-      if(quizId&&slotId&&result.revisionId){try{const draft=await api("getQuizDraft",{quizId});const slot=draft.items.find(x=>x.itemId===slotId&&x.problemId===problemId);if(!slot)throw Error("The quiz slot changed.");if(slot.problemRevisionId!==result.revisionId)await api("saveQuizDraft",{quizId,expectedDraftVersion:draft.draft.version,upsertItems:[{itemId:slotId,problemId,problemRevisionId:result.revisionId,points:slot.points}]});}catch(error){const banner=document.createElement("p");banner.className="notice warning";banner.textContent="Problem saved, but quiz slot was not updated: "+error.message+". Return to the quiz editor and use the latest revision.";root.prepend(banner);throw Error("Problem revision saved. Quiz draft update failed; press Save problem again to retry safely. "+error.message);}}
-      if(quizId&&slotId){const banner=document.createElement("p");banner.className="notice success";banner.textContent="Problem saved and quiz draft updated. Publish the draft to update the student version.";root.prepend(banner);}
       if (params.get("returnTo")) {
         const banner = document.createElement("p");
         banner.className = "notice success";
@@ -75,6 +91,7 @@ export async function mount(root, session) {
           "Problem saved. Return to the quiz editor to add it from the bank.";
         root.prepend(banner);
       }
+      return result;
     },
   });
 }

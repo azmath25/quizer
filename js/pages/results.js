@@ -6,8 +6,6 @@ import { api } from "../services/api.js";
 import { resolveImages } from "../services/assets.js";
 import {quizCache,pinCache,cacheHints,restoreQuestion,storeQuestion,loadQuizImages,peekQuizImages} from "../services/quiz-cache.js";
 import {
-  pageHead,
-  linkButton,
   empty,
   e,
   badge,
@@ -24,7 +22,7 @@ import { latexHTML, typeset, clearMath } from "../components/math-content.js";
 import {resolveAsset} from "../core.js";
 const canUseMimoTeacherChat=s=>Boolean(s?.roleResolved&&s?.capabilities?.ai!==false&&s?.user?.emailVerified&&s.accountStatus==="active"&&(s.capabilities?.teach||s.capabilities?.admin));
 const openAskAIPopup=options=>import("../components/ask-ai-popup.js").then(m=>m.openAskAIPopup(options));
-export async function mount(root, session) {
+export async function mount(root, session, ui) {
   const attemptId = new URLSearchParams(location.search).get("id");
   if (!attemptId) throw new Error("A result ID is required.");
   const studentAI=session.capabilities.resultAi===true;
@@ -83,19 +81,8 @@ export async function mount(root, session) {
             a.gradeState,
           ) && a.status !== "active";
       clearMath(root);
-      root.innerHTML =
-        pageHead(
-          a.quizTitle,
-          `${a.canGrade ? a.studentDisplayName + " · " : ""}Attempt ${a.ordinal} · ${a.attemptKind === "retry_incorrect" ? "Retry incorrect problems" : "Standard attempt"}`,
-          linkButton(
-            a.canGrade ? "Manage quiz" : "My activity",
-            a.canGrade
-              ? `quiz-manage.html?id=${a.quizId}#results`
-              : "activity.html",
-            "secondary",
-          ),
-        ) +
-        `<div data-message></div><section class="result-summary">${a.status !== "active" && (grading || !a.scoreVisible) ? `<div class="score-line score-line--pending"><div class="score-ring score-ring--pending ${a.gradeState === "failed" ? "score-ring--failed" : ""}" role="status" aria-label="${a.gradeState === "failed" ? "Grading failed" : grading ? "Grading in progress" : "Waiting for score release"}"><div class="score-number">···</div></div><div class="score-description"><h2>${a.gradeState === "failed" ? "Grading needs attention" : grading ? "Calculating your result" : "Score awaiting release"}</h2><p>${a.gradeState === "failed" ? "Your submission is saved. The teacher can retry the failed grading job." : grading ? "Your submission was received. Results are being prepared." : "Your teacher has not released the score yet."}</p></div></div>` : ""}${a.status === "active" ? `<div class="notice">In progress · These are the student’s last server-saved responses. They may change before submission.</div>` : grading ? `<div class="notice">${a.gradeState === "failed" ? "Grading needs attention. The teacher can check the processing job." : "Your answers are submitted. Grading is in progress…"}</div>` : !a.scoreVisible ? '<div class="notice">Submitted · Your teacher has not released the score yet.</div>' : `<div class="score-line"><div class="score-ring ${a.settings?.passFailEnabled && a.gradeState === "final" && Number(a.totals.percentage) >= Number(a.settings.passPercentage ?? 50) ? "score-ring--pass" : ""}" style="--pct:${Math.max(0, Math.min(100, Number(a.totals.percentage) || 0))}" role="img" aria-label="${points(a.totals.percentage)} percent"><div class="score-number">${points(a.totals.score)} <small>/ ${points(a.totals.possible)}</small></div></div><div class="score-description"><h2>${a.gradeState === "pending_manual" ? "Provisional result" : "Result"}</h2><p>${points(a.totals.percentage)}% · ${a.gradeState === "pending_manual" ? `${a.totals.pending} written responses waiting for marking` : "Marking complete"}</p>${badge(a.status, a.status === "submitted" ? "green" : "")}${a.settings?.passFailEnabled && a.gradeState === "final" ? `<p class="result-verdict ${Number(a.totals.percentage) >= Number(a.settings.passPercentage ?? 50) ? "result-verdict--pass" : "result-verdict--fail"}">${Number(a.totals.percentage) >= Number(a.settings.passPercentage ?? 50) ? "Passed" : "Not passed"} · Pass mark ${Number(a.settings.passPercentage ?? 50)}%</p>` : ""}</div></div><div class="stat-grid">${[["correct", "Correct"], ["incorrect", "Incorrect"], ["skipped", "Unanswered"], ["partial", "Partial credit"], ...(a.totals.pending ? [["pending", "Pending"]] : [])].map(([key, label]) => `<div class="stat"><strong>${a.totals[key]}</strong><span>${label}</span></div>`).join("")}</div>`}<p class="muted small">Started ${date(a.startedAt)} · ${a.submittedAt ? "Submitted " + date(a.submittedAt) : "Last saved " + date(a.lastSavedAt)}${a.submittedAt && elapsed !== null ? " · " + elapsed + " minutes" : ""}</p>${a.provenance === "legacy_client_v1" ? '<p class="notice warning">Imported legacy result. This score was reported by the previous browser-based app; historical changes were not recorded.</p>' : ""}${a.terminationReason ? `<p class="notice warning">Teacher’s reason: ${e(a.terminationReason)}</p>` : ""}</section><div class="actions" id="result-actions">${a.canGrade && a.status !== "active" ? '<button class="button secondary" id="release-score">Release score</button><button class="button secondary" id="release-solutions">Release solutions</button><button class="button ghost" id="grade-history">Marking history</button>' : ""}${a.canGrade && a.status === "active" ? '<button class="button danger" id="terminate">End active attempt</button>' : ""}${!a.canGrade && a.provenance !== "legacy_client_v1" && a.status !== "active" && a.gradeState === "final" && a.scoreVisible ? '<button class="button secondary" id="retry">Retry incorrect / skipped</button>' : ""}${a.status !== "active" && (canUseMimoTeacherChat(session)||(studentAI&&a.scoreVisible&&!grading)) ? '<button type="button" class="button secondary" id="ask-ai-summary">Ask AI about results</button>' : ""}${!a.canGrade && ["submitted","timed_out"].includes(a.status) && a.order?.length && a.order.length<=100 ? '<button type="button" id="attempt-pdf" class="button secondary">Download PDF</button>' : ""}<button class="button ghost" id="refresh-result">Refresh</button></div><div class="section-head"><h2>Responses</h2><span class="muted small">${result.totalItems} problems</span></div><div id="review-list"></div><nav class="pager" id="result-pager" aria-label="Responses pages" hidden><button class="button secondary" id="prev-results" type="button">Previous</button><span class="muted small" id="page-label"></span><button class="button secondary" id="next-results" type="button">Next</button></nav>`;
+      const allowAI = canUseMimoTeacherChat(session) || (studentAI && a.scoreVisible && !grading);
+      ui.summary({a, elapsed, grading, allowAI, totalItems: result.totalItems});
       action(root, "#ask-ai-summary", () => {
         if(studentAI&&a.scoreVisible&&!grading)return explain();
         if (a.status === "active" || !canUseMimoTeacherChat(getSession())) return;

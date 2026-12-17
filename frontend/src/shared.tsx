@@ -44,12 +44,16 @@ export function Tabs({
 }: {
   tabs: Record<string, string>
   selected: string
-  select: (key: string) => void
+  select?: (key: string) => void
   label: string
 }) {
   const keys = Object.keys(tabs)
   return (
-    <div className="qx-tabs" role="tablist" aria-label={label}>
+    <div
+      className={select ? 'qx-tabs workspace-subnav' : 'tabs workspace-subnav'}
+      role="tablist"
+      aria-label={label}
+    >
       {keys.map((key, i) => (
         <button
           type="button"
@@ -59,7 +63,7 @@ export function Tabs({
           data-view={key}
           tabIndex={key === selected ? 0 : -1}
           aria-selected={selected === key}
-          onClick={() => select(key)}
+          onClick={select ? () => select(key) : undefined}
           onKeyDown={(e) => {
             const index = (
               { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: keys.length - 1 } as Record<string, number>
@@ -67,8 +71,10 @@ export function Tabs({
             if (index === undefined) return
             e.preventDefault()
             const next = (index + keys.length) % keys.length
-            select(keys[next])
-            ;(e.currentTarget.parentNode!.children[next] as HTMLElement).focus()
+            const button = e.currentTarget.parentNode!.children[next] as HTMLButtonElement
+            button.focus()
+            if (select) select(keys[next])
+            else button.click()
           }}
         >
           {tabs[key]}

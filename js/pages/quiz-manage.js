@@ -3,16 +3,12 @@ import {announceJob} from "../services/job-receipts.js";
 import { go,onLeave } from "../core/router.js";
 import { api } from "../services/api.js";
 import {
-  pageHead,
-  linkButton,
   empty,
-  loading,
   e,
   badge,
   date,
   points,
   field,
-  select,
   textarea,
   bindForm,
   action,
@@ -37,24 +33,17 @@ const localTime = (value) => {
     .toISOString()
     .slice(0, 16);
 };
-export async function mount(root) {
+export async function mount(root, session, ui) {
   const quizId = new URLSearchParams(location.search).get("id");
   if (!quizId) throw new Error("A quiz ID is required.");
   let data = await api("getQuizDraft", { quizId }),
     quiz = data.quiz,
     draft = data.draft,
     tab = location.hash.slice(1) || "content";
-  const shareURL = new URL(`quiz.html?id=${quizId}`, location.href).href;
-  root.innerHTML =
-    `<div class="tabs workspace-subnav" role="tablist" aria-label="Quiz management">${["content", "access", "results", "history"].map((t) => `<button role="tab" data-tab="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>` +
-    pageHead(
-      quiz.title,
-      `Manage quiz · ${quiz.visibility === "public" ? "Public" : "Private"} · ${quiz.accessMode === "open" ? "Open access" : "Teacher approval"}`,
-      linkButton("View quiz", `quiz.html?id=${quizId}`, "secondary") +
-        linkButton("Edit draft", `upload.html?id=${quizId}`, "primary"),
-    ) +
-    `<div data-message></div><div id="manage-panel"></div>`;
-  const panel = root.querySelector("#manage-panel");
+  const shareURL = new URL(`quiz.html?id=${encodeURIComponent(quizId)}`, location.href).href;
+  if (!root.isConnected) return;
+  ui.page(quizId, quiz);
+  const host = root.querySelector("#manage-panel");
   let publicationTimer;onLeave(()=>clearTimeout(publicationTimer));
   async function refresh() {
     data = await api("getQuizDraft", { quizId });
@@ -63,7 +52,8 @@ export async function mount(root) {
   }
   async function showContent() {
     clearTimeout(publicationTimer);
-    panel.innerHTML = `<div class="workspace-grid"><div class="stack"><section class="panel"><div class="section-head"><h2>Content</h2>${badge(quiz.lifecycle === "trashed" ? "Trash" : quiz.publishedRevisionId ? "Published" : "Draft", quiz.publishedRevisionId ? "green" : "")}</div><p class="muted">${e(draft.description || "No description added.")}</p><div class="stat-grid"><div class="stat"><strong>${draft.itemOrder.length}</strong><span>Problems in draft</span></div><div class="stat"><strong>${points(data.items.reduce((s, i) => s + i.points, 0))}</strong><span>Total points</span></div><div class="stat"><strong>${draft.settings.durationSeconds ? Math.round(draft.settings.durationSeconds / 60) : "∞"}</strong><span>Minutes</span></div><div class="stat"><strong>${draft.version}</strong><span>Draft version</span></div></div><hr><p class="muted small">Students take the published version. Save and publish your draft when it is ready.</p><div class="actions">${linkButton("Edit problems and settings", `upload.html?id=${quizId}`, "secondary")}<button class="button primary" id="publish" ${quiz.lifecycle === "trashed" || quiz.publishingJobId ? "disabled" : ""}>Publish draft</button></div>${quiz.publishingJobId ? `<div class="notice"><p id="publication-status" role="status">Checking publication status…</p><div class="actions"><button class="button secondary" id="check-job">View job</button><button class="button secondary" id="retry-job" hidden>Retry failed job</button><button class="button ghost" id="cancel-job" hidden>Cancel failed job</button></div></div>` : ""}</section><section class="panel"><div class="section-head"><h2>Published revisions</h2><button type="button" class="button secondary small" id="revisions-load">Load revisions</button></div><div id="revisions">${empty("Revisions not loaded", "Press Load revisions to view published versions.")}</div></section></div><aside class="stack"><section class="panel"><h2>Quiz link</h2><p class="muted small">The link stays the same after you edit or publish a revision.</p><p class="link-output">${e(shareURL)}</p><button class="button secondary" id="copy-link">Copy quiz link</button></section><section class="panel"><h2>Manage content</h2><div class="stack"><button class="button secondary" id="download-pdf">Download PDF</button><button class="button secondary" id="duplicate">Duplicate as a private quiz</button><button class="button secondary" id="backup" ${!quiz.publishedRevisionId ? "disabled" : ""}>Export published backup</button>${quiz.publishedRevisionId ? '<button class="button secondary" id="unpublish">Unpublish</button>' : ""}<button class="button ${quiz.lifecycle === "trashed" ? "primary" : "secondary"}" id="trash">${quiz.lifecycle === "trashed" ? "Restore as private" : "Move to Trash"}</button></div><div id="export-download"></div><p class="muted small">Trash keeps versions and student results. Restored quizzes require approval.</p></section></aside></div>`;
+    if (!host.isConnected || tab !== "content") return;
+    const panel = ui.content(host, quizId, shareURL, data);
     if(quiz.publishingJobId){const jobId=quiz.publishingJobId;const check=async()=>{if(!root.isConnected||tab!=="content"||quiz.publishingJobId!==jobId)return;const node=panel.querySelector("#publication-status");if(!node)return;try{const j=await api("getJob",{jobId});if(!node.isConnected)return;node.textContent=(j.progress?.stage||j.status)+(j.progress?.total?" · "+j.progress.processed+"/"+j.progress.total:"")+(j.error?.message?" · "+j.error.message:"");panel.querySelector("#retry-job").hidden=j.status!=="failed";panel.querySelector("#cancel-job").hidden=j.status!=="failed";if(["succeeded","cancelled"].includes(j.status)){await refresh();if(root.isConnected&&tab==="content"){if(quiz.publishingJobId!==jobId)await showContent();else node.textContent="Job finished. Refresh this page to reconcile the quiz status.";}return;}if(["queued","running"].includes(j.status))publicationTimer=setTimeout(check,3000);}catch(err){if(node.isConnected)node.textContent="Job status unavailable: "+err.message;}};void check();}
     action(panel, "#copy-link", async () => {
       await navigator.clipboard.writeText(shareURL);
@@ -163,34 +153,9 @@ export async function mount(root) {
     });
   }
   async function showAccess() {
-    panel.innerHTML = `<div class="workspace-grid"><div class="stack"><section class="panel"><div class="panel-title"><h2>Visibility and availability</h2></div><form id="policy-form" class="stack"><div class="form-grid">${select(
-      "Visibility",
-      "visibility",
-      [
-        ["private", "Private"],
-        ["public", "Public"],
-      ],
-      quiz.visibility,
-    )}${select(
-      "Participation",
-      "accessMode",
-      [
-        ["approval", "Teacher approval"],
-        ["open", "Open to signed-in users"],
-      ],
-      quiz.accessMode,
-    )}${field("Opens at", "opensAt", "datetime-local", localTime(quiz.opensAt))}${field("Closes at", "closesAt", "datetime-local", localTime(quiz.closesAt))}${field("Attempts per student", "maxAttempts", "number", quiz.maxAttempts ?? "", 'min="1" max="10000" placeholder="Blank = unlimited"')}</div><p class="muted small">Times use ${e(timezone())}. Private quizzes require approval. Changes apply to new attempts.</p><div data-message></div><div><button class="button primary">Save access settings</button></div></form></section><section class="panel"><div class="section-head"><h2>Participants and requests</h2></div><div class="toolbar">${select(
-      "Status",
-      "status",
-      [
-        ["pending", "Pending requests"],
-        ["approved", "Approved"],
-        ["declined", "Declined"],
-        ["revoked", "Revoked"],
-        ["", "All participants"],
-      ],
-      "pending",
-    )}<button class="button secondary" id="bulk-approve">Approve selected</button><button class="button secondary" id="bulk-decline">Decline selected</button><button class="button primary" id="participants-load" type="button">Load participants</button></div><div id="participants"></div></section></div><aside class="stack"><section class="panel"><h2>Request link</h2><p class="muted small">Share a private request link so students can apply. The link does not grant access.</p><button class="button primary" id="join-link">Create request link</button><div id="join-output"></div><button type="button" class="button secondary" id="links-load">Load request links</button><div id="join-links"></div></section><section class="panel"><h2>Grant access directly</h2><p class="muted small">The student must already have an account.</p><form id="grant-form" class="stack">${field("Exact email address", "email", "email", "", "required")}<button class="button secondary">Find registered student</button><div data-message></div></form><div id="lookup-result"></div></section></aside></div>`;
+    const panel = ui.access(host, {
+      quiz, opens: localTime(quiz.opensAt), closes: localTime(quiz.closesAt), zone: timezone(),
+    });
     bindForm(panel.querySelector("#policy-form"), async (form) => {
       await api("setQuizAccessPolicy", {
         quizId,
@@ -395,8 +360,7 @@ export async function mount(root) {
   }
   async function showResults() {
     // Results are potentially expensive; opening the tab is presentation-only.
-    const ready = [];
-    panel.innerHTML = `<section class="panel"><div class="section-head"><h2>Results</h2><div class="actions"><button type="button" class="button primary" id="results-load">Load results</button><button class="button secondary" id="export-csv">Export CSV</button></div></div><form class="toolbar" id="result-filter">${select("Revision", "revisionId", [["", "All revisions"], ...ready.map((v) => [v.id, `Revision ${v.revisionNumber}`])], "")}<button class="button primary">Apply</button></form><div id="statistics" class="report-stats"></div><div class="section-head"><h3>Per-problem results</h3><div class="actions"><button class="button secondary small" id="problem-stats-load">Show breakdown</button><button class="button secondary small" id="problem-stats-csv" hidden>Download CSV</button></div></div><div id="problem-stats"></div><div id="export-download"></div><div id="attempts">${attemptTable()}</div></section>`;
+    const panel = ui.results(host);
     let revisionId = "",
       rows = [];
     const list = panel.querySelector("#attempts"),
@@ -521,8 +485,7 @@ export async function mount(root) {
     });
   }
   async function showHistory() {
-    panel.innerHTML =
-      '<section class="panel"><div class="section-head"><h2>Quiz activity</h2><div class="actions"><button type="button" class="button primary" id="history-load">Load history</button><button type="button" class="button secondary" id="history-download">Download CSV</button></div></div><div class="history-feed"></div></section>';
+    const panel = ui.history(host);
     const list = panel.querySelector(".history-feed"),
       setPage = pagination(list, load);
     list.innerHTML = empty("History not loaded",
@@ -580,10 +543,11 @@ export async function mount(root) {
       : "content";
     root
       .querySelectorAll("[data-tab]")
-      .forEach((b) =>
-        b.setAttribute("aria-selected", String(b.dataset.tab === tab)),
-      );
-    panel.innerHTML = loading();
+      .forEach((b) => {
+        b.tabIndex = b.dataset.tab === tab ? 0 : -1;
+        b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+      });
+
     await {
       content: showContent,
       access: showAccess,

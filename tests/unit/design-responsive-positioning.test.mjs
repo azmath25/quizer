@@ -17,7 +17,7 @@ const css = {
   reports: read("assets/css/pages/reports.css"),
 };
 const bank = read("js/pages/problems.js");
-const profile = read("js/pages/profile.js");
+const profile = read("frontend/src/profile.tsx") + read("js/pages/profile.js");
 
 test("responsive source CSS has balanced rule blocks and comments", () => {
   for (const [name, s] of Object.entries(css)) {
@@ -80,9 +80,9 @@ test("selection inspector is side-by-side on desktop and above bank on compact w
 });
 
 test("profile sign out belongs near account identity and remains single-bound", () => {
-  const first = profile.indexOf('class="profile-summary"');
+  const first = profile.indexOf('className="profile-summary"');
   const action = profile.indexOf('id="logout"');
-  const aside = profile.indexOf('<aside class="stack">');
+  const aside = profile.indexOf('<aside className="stack">');
   assert(first >= 0 && action > first && aside > action);
   assert.equal(profile.split('id="logout"').length - 1, 1);
   assert.match(profile, /action\(root,\s*"#logout",\s*logout\)/);

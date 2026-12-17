@@ -1301,3 +1301,45 @@ body[data-page='quiz-editor'] .editor-actions:has(#import-save:disabled) {
     flex: 1 1 120px;
   }
 }
+
+/* Give each filter a usable width, including in a narrow management column. */
+body:is([data-page='problems'], [data-page='quiz-manage']) .toolbar.qx-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+body:is([data-page='problems'], [data-page='quiz-manage']) .toolbar.qx-toolbar > .field {
+  flex: 1 1 180px;
+  min-width: min(100%, 156px);
+  max-width: 100%;
+}
+.qx-toolbar > .field :is(input, select) {
+  min-width: 0;
+  width: 100%;
+}
+.qx-manage-pane :is(#join-link, #links-load, #grant-form) {
+  margin-top: 12px;
+}
+body[data-page='results'] #result-actions {
+  margin-block: 18px 24px;
+}
+@media (max-width: 760px) {
+  body:is([data-page='problems'], [data-page='quiz-manage']) .toolbar.qx-toolbar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+    gap: 12px 10px;
+  }
+  body:is([data-page='problems'], [data-page='quiz-manage']) .toolbar.qx-toolbar > .field {
+    min-width: 0;
+  }
+  .qx-toolbar > .field:first-child,
+  body[data-page='quiz-manage'] .qx-toolbar > .button.primary {
+    grid-column: 1 / -1;
+  }
+  .qx-toolbar > .button {
+    white-space: normal;
+    min-width: 0;
+    width: 100%;
+  }
+}
