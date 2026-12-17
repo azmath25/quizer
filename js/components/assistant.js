@@ -6,12 +6,11 @@ import {uploadAsset} from "../services/assets.js";
 import {submitMimoExtraction,readMimoExtraction,MAX_MIMO_FILE_BYTES} from "../services/mimo-extraction.js";
 import { getSession } from "../firebase-client.js";
 import {
-  canUseMimoTeacherChat, mimoChatErrorMessage, teacherChatHistory,
+  canUseMimoTeacherChat, mimoChatErrorMessage, teacherChatHistory, chatNotice,
+  mimoJobMessage, MIMO_PENDING_MESSAGE, MIMO_RETRY_MESSAGE,
 } from "../services/mimo-chat.js";
 import {startTeacherWork} from "../services/quiz-generation.js";
-import {
-  prepareFloatingAssistantRequest, isUncertainAssistantError,
-} from "../services/floating-assistant-chat.js";
+import {prepareFloatingAssistantRequest} from "../services/floating-assistant-chat.js";
 import { renderChatMarkdown, typesetChatMarkdown } from "./ai-chat-markdown.js";
 import { e, icon, dialog, confirmDialog, toast } from "./ui.js";
 import { snipPageContent } from "./page-snip.js";
@@ -33,7 +32,7 @@ const load = () => {
     const messages = saved.messages.slice(-60).filter(m =>
       m && ["user", "assistant"].includes(m.role) && typeof m.text === "string"
     ).map(m => ({
-      role: m.role, text: m.text.slice(0, 14000),
+      role: m.role, text: m.role==="assistant" && m.error===true ? chatNotice(m.text.slice(0, 14000)) : m.text.slice(0, 14000),
       confirmed: m.confirmed === true, figures: readFigures(m.figures),
       error: m.error === true,
       runId: typeof m.runId === "string" ? m.runId.slice(0, 128) : null,
@@ -45,9 +44,7 @@ const load = () => {
     if (last?.role === "user" && !last.confirmed && last.requestId) {
       messages.push({
         role: "assistant", error: true, confirmed: false,
-        text: "The previous Mimo request was interrupted in this browser. " +
-          "It may have reached the model; do not resend automatically. " +
-          "Request reference: " + last.requestId,
+        text: MIMO_PENDING_MESSAGE,
       });
     }
     return {open: saved.open === true, messages: messages.slice(-60),
@@ -391,11 +388,11 @@ async function send({ prompt, files = [] }) {
       while(current()&&Date.now()<deadline){
         const result=await readMimoExtraction(receipt.jobId);
         if(result.state==="completed"&&result.page){image={jobId:receipt.jobId,assetId};break;}
-        if(["failed","attention","cancelled"].includes(result.state))break;
+        if(["failed","attention","cancelled"].includes(result.state))throw Error(MIMO_RETRY_MESSAGE);
         await new Promise(resolve=>setTimeout(resolve,5000));
       }
       if(!current())return;
-      if(!image)throw Error("Attachment job saved in Documents. Inspect it before submitting again.");
+      if(!image)throw Error(MIMO_PENDING_MESSAGE);
       capability=pdf?"document.discuss":"image.understand";
       }
     }
@@ -451,12 +448,12 @@ async function send({ prompt, files = [] }) {
       }
       return;
     }
-    if(response.status!=="completed")throw Error("AI run "+response.status+". Open AI runs to inspect request "+requestId+".");
+    if(response.status!=="completed")throw Error(mimoJobMessage(response));
     stop.hidden=true;
-    if(!response.reply){
+    if(!response.reply?.trim()){
       const saved=await teacherChatHistory("chat.get",{threadId:response.threadId});
       response={...response,reply:saved.messages?.find(m=>m.role==="assistant"&&m.requestId===requestId)?.content,saved:true};
-      if(!response.reply)throw Error("Reply is saved in AI Studio. Open the conversation to view it.");
+      if(!response.reply?.trim())throw Error(MIMO_RETRY_MESSAGE);
     }
     if (generation !== myGeneration || mountedUid !== myOwner || !root ||
         !canUseMimoTeacherChat(getSession())) return;
@@ -472,15 +469,13 @@ async function send({ prompt, files = [] }) {
     // Preserve the next draft written while Mimo is working.
   } catch (error) {
     if (generation !== myGeneration || mountedUid !== myOwner || !root) return;
-    const uncertain = isUncertainAssistantError(error);
     if (!input.value && !pendingFiles.length) {
       input.value = oldDraft;
       if(file){pendingFiles=[file];drawFiles();}
     }
     state.messages.push({
       role:"assistant", error:true, confirmed:false,
-      text:(error?.code?mimoChatErrorMessage(error):error?.message||"Request unavailable.") +
-        (uncertain ? "\nRequest reference: " + requestId : ""),
+      text:error?.code || error?.details?.reason ? mimoChatErrorMessage(error) : chatNotice(error?.message),
     });
   } finally {
     if (generation === myGeneration && mountedUid === myOwner && root) {

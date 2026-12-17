@@ -98,3 +98,23 @@ test("#89 #93 #98 well-formed but short TeX and repeated statements get review d
   for(const text of ["Q29","about 30 questions","30-40 questions","10 questions and 20 questions","130 questions"])
     assert.equal(requestedCount(text),null);
 });
+
+test("#93 #95 every batch keeps the original language request and the first accepted title",()=>{
+  const wording="Generate 30 questions on arithmetic. Questions in Turkish, solutions in Japanese.";
+  let task=plan({request:wording});
+  const stored=[];
+  for(const [ids,title] of [[[],"Rejected"],[[1,2],"Sayılar"],[[3,4,5],"Different"]]){
+    const {state,work}=reserveBatch(task,task.version);
+    assert.equal(JSON.parse(work.context).request,wording);
+    assert.match(work.message,/Honor separate languages/);
+    const reply=quiz(ids).replace("Arithmetic",title);
+    const next=finishBatch(state,state.version,work.call,reply);
+    stored.push(...next.revisions);
+    task=next.state;
+  }
+  assert.equal(assembleForReview(task,stored,{allowPartial:true}).title,"Sayılar");
+  const unclear=run(plan(),"LANGUAGE_REQUIRED");
+  assert.equal(unclear.state.status,"language_required");
+  assert.equal(unclear.state.calls,1);
+  assert.throws(()=>reserveBatch(unclear.state,unclear.state.version),/TASK_NOT_READY/);
+});

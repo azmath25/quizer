@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {distributeQuiz} from "../../shared/quiz-distribution.js";
 import {parseLatex} from "../../shared/latex-parser.js";
-import {planQuiz,reserveBatch} from "./quiz-task.js";
+import {planQuiz,reserveBatch,plainQuizTitle} from "./quiz-task.js";
 import {workflowPolicy} from "./workflow-policy.js";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 
@@ -30,7 +30,7 @@ export function generationPlan({uid,threadId,message},fail){
 
 // Reconstruct the TeX only when the teacher requests review. Check the parsed
 // result against the stored questions to prevent a malformed field changing keys.
-export function reviewTex(questions){
+export function reviewTex(questions,title){
   const blocks=questions.map(q=>{
     const answer=q.type==="choice"?"\\begin{choices}\n"+q.options.map(o=>
       (o.id===q.answer?"\\correctchoice ":"\\choice ")+o.text).join("\n")+"\n\\end{choices}":
@@ -38,10 +38,11 @@ export function reviewTex(questions){
     return ["\\begin{problem}[points="+q.points+"]",q.prompt,answer,
       "\\begin{solution}"+q.explanation+"\\end{solution}","\\end{problem}"].join("\n");
   });
-  const source="\\quiztitle{Generated quiz}\n"+blocks.join("\n");
+  const heading=plainQuizTitle(title)||(questions.length===1?"№ 1":"№ 1–"+questions.length);
+  const source="\\quiztitle{"+heading+"}\n"+blocks.join("\n");
   const parsed=parseLatex(source);
   const project=q=>JSON.stringify([q.type,q.prompt,q.points,q.options?.map(o=>o.text),q.answer,q.answers,q.explanation]);
-  if(parsed.warnings.length||parsed.quiz.questions.length!==questions.length||
+  if(parsed.warnings.length||parsed.quiz.title!==heading||parsed.quiz.questions.length!==questions.length||
      questions.some((q,i)=>project(q)!==project(parsed.quiz.questions[i])))throw Error("REVISION_MISMATCH");
   return source;
 }

@@ -101,6 +101,23 @@ test("quota, uncertain-outcome and authentication errors have actionable safe me
   }
   assert.match(api.mimoChatErrorMessage({code: "functions/unauthenticated"}), /Sign in/i);
   assert.match(api.mimoChatErrorMessage({code: "functions/permission-denied"}), /teacher/i);
-  assert.match(api.mimoChatErrorMessage({code: "functions/unavailable"}), /unavailable/i);
-  assert.match(api.mimoChatErrorMessage({details: {reason: "MIMO_OUTCOME_UNKNOWN"}}), /Do not resend/i);
+  assert.equal(api.mimoChatErrorMessage({details:{reason:"MIMO_OUTCOME_UNKNOWN"}}),api.MIMO_PENDING_MESSAGE);
+  assert.equal(api.mimoJobMessage({status:"running"}),api.MIMO_PENDING_MESSAGE);
+  assert.match(api.mimoJobMessage({status:"attention",diagnosticCode:"LANGUAGE_REQUIRED"}),/hansı dildə/);
+  assert.equal(api.mimoJobMessage({status:"attention",diagnosticCode:"SUBMISSION_UNKNOWN"}),api.MIMO_PENDING_MESSAGE);
+  assert.equal(api.mimoChatErrorMessage({details:{reason:"RATE_LIMITED"}}).includes("250"),true);
+});
+
+test("failed calls and cached technical messages use the same short retry notice",()=>{
+  const retry = "Xəta baş verdi. Yenidən cəhd edin.";
+  const ref = "ffe3ab2a-da51-4b4c-89c7-5fb1bdf0966f";
+  for(const reason of ["MIMO_INVALID_RESPONSE","MIMO_NOT_COMPLETED","MIMO_UPSTREAM_UNAVAILABLE"]){
+    assert.equal(api.mimoChatErrorMessage({code:"functions/unavailable",message:ref,details:{reason,runId:ref}}),retry);
+  }
+  assert.equal(api.mimoJobMessage({status:"failed",runId:ref}),retry);
+  assert.equal(api.mimoJobMessage({status:"attention",diagnosticCode:"MIMO_INVALID_RESPONSE"}),retry);
+  for(const text of ["Request reference: abc_123", "AI run failed. Open AI runs to inspect request old_123.", "Run ID: xyz",ref]){
+    assert.equal(api.chatNotice(text),retry);
+  }
+  assert.equal(api.chatNotice("No quiz selected."),"No quiz selected.");
 });

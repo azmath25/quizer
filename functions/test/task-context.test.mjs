@@ -73,6 +73,7 @@ test("#100 #101 #105 Q29 only, local aliases, stale version, foreign field and o
   let paid=0;
   const result=await propose(async({data})=>{
     paid++;
+    assert.match(data.message,/explicit language choice requests translation/);
     assert.deepEqual(JSON.parse(data.context).questions.map(q=>q.number),[29]);
     assert.doesNotMatch(data.context,/raw-|Compute 28\+/);
     assert.match(data.context,/"answer":"C1"/);

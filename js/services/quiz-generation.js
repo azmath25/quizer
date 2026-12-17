@@ -1,5 +1,5 @@
 import {batchCount} from "../../shared/quiz-distribution.js";
-import {startCapability,teacherChatHistory} from "./mimo-chat.js";
+import {startCapability,teacherChatHistory,mimoJobMessage} from "./mimo-chat.js";
 
 export async function startTeacherWork(input,current,enabled){
   const {message,threadId,requestId,capability,context,image,quizSources,revisionOf}=input;
@@ -30,15 +30,15 @@ export async function previewBatch(message,threadId,uid,current){
 }
 
 export function quizIssue(code){
+  if(["MIMO_INVALID_RESPONSE","RUN_FAILED","LANGUAGE_REQUIRED"].includes(code))
+    return mimoJobMessage({diagnosticCode:code});
   return ({
     STATUS_UNAVAILABLE:"Mimo status unavailable. Only the original run is checked.",
     STATUS_REJECTED:"Mimo could not confirm this run. Check its status before resubmitting.",
     RUN_MISMATCH:"The run or workflow version did not match. Its output was rejected.",
     SUBMISSION_UNKNOWN:"Submission unconfirmed. Check Mimo before resubmitting to avoid a second charge.",
     CANCEL_UNCONFIRMED:"Local processing stopped. Mimo cancellation is unconfirmed.",
-    MIMO_INVALID_RESPONSE:"Mimo returned invalid output.",
     NO_VALID_QUESTIONS:"No valid questions were returned within the retry limit.",
-    RUN_FAILED:"The Mimo run did not complete.",
     DAILY_LIMIT:"Daily AI limit reached.",
     QUOTA_REJECTED:"AI request limit reached.",
     THREAD_ARCHIVED:"The conversation was archived.",

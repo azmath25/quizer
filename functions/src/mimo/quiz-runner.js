@@ -35,7 +35,7 @@ export function quizRunner({db,store,projectKey,fetchImpl,now,account,fail}){
       const result=await checkpoints(doc,auth).review(version,{allowPartial,interrupted});
       if(result.ordered.length!==row.progress.accepted)fail("CHECKPOINT_CORRUPT");
       let source;
-      try{source=reviewTex(result.ordered);}catch{fail("CHECKPOINT_CORRUPT");}
+      try{source=reviewTex(result.ordered,result.title);}catch{fail("CHECKPOINT_CORRUPT");}
       return {source,count:result.ordered.length,threadId:linked?row.threadId:null,partial:result.partial};
     }catch(error){
       if(["TASK_NOT_FOUND","REVISION_MISMATCH","INVALID_RECEIPT"].includes(error.message))fail("CHECKPOINT_CORRUPT");
@@ -105,6 +105,7 @@ export function quizRunner({db,store,projectKey,fetchImpl,now,account,fail}){
         return update("attention",0,run.status==="completed"?"MIMO_INVALID_RESPONSE":"RUN_FAILED");
       p=await tasks.complete({...item,reply:run.output.exports.reply,usageRunId:run.usageRunId});
     }
+    if(p.status==="language_required")return update("attention",0,"LANGUAGE_REQUIRED");
     if(readyToReview(p.status)){
       if(!p.accepted)return update("attention",0,"NO_VALID_QUESTIONS");
       // The owner sees a short receipt. Revisions stay outside the transcript.

@@ -128,18 +128,22 @@ test("selected quiz sources come from the owner thread in selection order and su
     return {thread:{memorySummary:"Unrelated summary"},messages:rows};
   };
   const questions={name:"questions",type:"chat_messages",refs};
-  const data={...request,thread_id:runId,inputs:[request.inputs[0],questions]};
+  const teacher="Suallar yaponca, həllər Azərbaycan dilində olsun.";
+  const data={...request,thread_id:runId,inputs:[{...request.inputs[0],value:teacher},questions]};
   await hub({auth,data});
   const input=JSON.parse(JSON.parse(calls[0][1].body).input);
   assert.deepEqual(input.recent_history,[]);
+  assert.equal(input.message,teacher);
+  assert.match(input.authorized_context,/explicit language choice requests translation/);
+  assert.doesNotMatch(input.authorized_context,/in their original language/);
   assert.ok(input.authorized_context.endsWith("Find x from x+5=7.\n---\n"+sample));
   assert.doesNotMatch(input.authorized_context,/unrelated/i);
-  await assert.rejects(hub({auth,data:{...data,inputs:[request.inputs[0],{...questions,refs:[...refs].reverse()}]}}),{code:"REQUEST_ID_CONFLICT"});
+  await assert.rejects(hub({auth,data:{...data,inputs:[data.inputs[0],{...questions,refs:[...refs].reverse()}]}}),{code:"REQUEST_ID_CONFLICT"});
   const edit={...data,request_id:"edit_"+requestId,revision_of:requestId,
     inputs:[{name:"message",type:"text",value:"Change only the last answer to a fraction."}]};
   await assert.rejects(hub({auth,data:{...data,request_id:"busy_"+requestId}}),{code:"CHAT_BUSY"});
   assert.equal((await hub({auth,data:{action:"chat.status",requestId}})).status,"completed");
-  rows.push({requestId,role:"user",content:"Generate a quiz"});
+  rows.push({requestId,role:"user",content:teacher});
   await hub({auth,data:edit});
   assert.equal(JSON.parse(JSON.parse(calls[2][1].body).input).authorized_context,input.authorized_context);
   for(const change of [{thread_id:null},{capability:"math.solve"},

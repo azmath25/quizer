@@ -37,10 +37,32 @@ test("#95 private review preserves choices, alternative keys, points and solutio
   const {quiz}=parseLatex(String.raw`\quiztitle{Arithmetic}
 \begin{problem}[points=4]One?\begin{choices}\choice 0\correctchoice 1\end{choices}\begin{solution}One.\end{solution}\end{problem}
 \begin{problem}Two?\answer{2|two}\begin{solution}Two.\end{solution}\end{problem}`);
-  const next=parseLatex(reviewTex(quiz.questions)).quiz;
+  const next=parseLatex(reviewTex(quiz.questions,"Ədədlər və əməllər")).quiz;
+  assert.equal(next.title,"Ədədlər və əməllər");
+  for(const title of [undefined,"Title","generated","",String.raw`}\input{bad}`,"Broken\nheading"]){
+    assert.equal(parseLatex(reviewTex(quiz.questions,title)).quiz.title,"№ 1–2");
+  }
   assert.equal(next.questions[0].points,4);
   assert.equal(next.questions[0].answer,"o2");
   assert.deepEqual(next.questions[1].answers,["2","two"]);
   assert.equal(next.questions[1].explanation,"Two.");
   assert.throws(()=>reviewTex([{...quiz.questions[0],answer:"o9"}]));
+});
+
+test("#91 output languages do not consume topic quotas or create extra calls",t=>{
+  const before=process.env;
+  process.env={...before,QUIZER_MIMO_NEXT:"true",QUIZER_MIMO_QUIZ_BATCH:"true"};
+  t.after(()=>{process.env=before;});
+  for(const [message,topics] of [
+    ["30 suallıq cəbr testi hazırla. Suallar türkcə, həllər azərbaycanca olsun.",["cəbr testi"]],
+    ["30 suallıq test hazırla: 10 cəbr, 20 həndəsə. Suallar fransızca, həllər Azərbaycan dilində olsun.",["cəbr","həndəsə"]],
+    ["Create 30 questions on algebra, questions in Japanese and solutions in Greek.",["algebra"]],
+    ["Generate 30 questions: 12 algebra, 18 geometry. Write solutions in Spanish.",["algebra","geometry"]],
+  ]){
+    const {plan,preview}=make({message});
+    assert.equal(plan.request,message);
+    assert.deepEqual(plan.groups.map(q=>q.topic),topics);
+    assert.equal(preview.total,30);
+    assert.equal(preview.minimum,plan.groups.reduce((n,g)=>n+Math.ceil(g.count/6),0));
+  }
 });

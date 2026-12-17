@@ -18,7 +18,8 @@ if(x.action==="chat.route"){
 }
 if(x.schema&&window.holdRoute){
   window.starts=(window.starts||0)+1;
-  if(window.holdRoute==="failed")throw Error("Start failed");
+  if(window.holdRoute==="failed")throw Object.assign(Error("Request reference: "+x.request_id),
+    {code:"functions/internal",details:{reason:"MIMO_NOT_COMPLETED"}});
   return {status:window.holdRoute,threadId,requestId:x.request_id,
     ...(window.holdRoute==="completed"?{reply:"Reply received",saved:true}:{})};
 }
@@ -146,6 +147,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
    assert page.evaluate("window.starts") == (0 if outcome in ("reject","read") else 1)
    assert bubble.all_text_contents()==[text]
    assert not page.locator("#ai-pending-reply").count()
+   if outcome=="failed":
+    assert page.locator("#ai-status").inner_text()=="Xəta baş verdi. Yenidən cəhd edin."
    if outcome in ("reject","failed","cancelled"):
     prompt.fill("")
     page.get_by_role("button",name="Restore text",exact=True).click()

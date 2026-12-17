@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {
   floatingAssistantHistory, prepareFloatingAssistantRequest,
-  isUncertainAssistantError,
 } from "../../js/services/floating-assistant-chat.js";
 
 const root = new URL("../../", import.meta.url);
@@ -57,11 +56,11 @@ test("a new text request has exactly the deployed callable's message/history fie
   }),/reference/);
 });
 
-test("uncertain network failures retain request reference; limits do not imply a retry",()=>{
-  assert.equal(isUncertainAssistantError({details:{reason:"MIMO_OUTCOME_UNKNOWN"}}),true);
-  assert.equal(isUncertainAssistantError({code:"functions/deadline-exceeded"}),true);
-  assert.equal(isUncertainAssistantError({code:"functions/unavailable"}),true);
-  assert.equal(isUncertainAssistantError({details:{reason:"RATE_LIMITED"},code:"functions/resource-exhausted"}),false);
+test("the assistant keeps request IDs internal, including old errors and reloads",()=>{
+  assert.doesNotMatch(assistant,/Request reference:|inspect request |"AI run "\+/);
+  assert.match(assistant,/m\.error===true \? chatNotice\(/);
+  assert.match(assistant,/text: MIMO_PENDING_MESSAGE/);
+  assert.match(assistant,/teacherChatHistory\("chat.status",\{requestId\}\)/);
 });
 
 test("teacher-only floating button uses existing Mimo chat, not the old mock provider",()=>{
@@ -91,7 +90,7 @@ test("scissors and screenshot remain, file attachments cannot silently reach the
   const paid=assistant.indexOf('await startTeacherWork({message');
   assert.ok(upload>=0 && upload<extracted && extracted<paid);
   assert.match(assistant,/if\(canDirect\).*capability="image.understand"/);
-  assert.match(assistant,/if\(!image\)throw Error\("Attachment job saved/);
+  assert.match(assistant,/if\(!image\)throw Error\(MIMO_PENDING_MESSAGE\)/);
   assert.match(assistant,/capability=pdf\?"document.discuss":"image.understand"/);
   assert.match(assistant,/pendingFiles=\[file\]/);
   assert.match(styles,/\.ai-rich/);

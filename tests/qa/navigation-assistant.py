@@ -28,7 +28,7 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(os.e
     if(!x.request_id)throw Error("Unexpected call");
     window.calls=(window.calls||0)+1;
     window.request=x.request_id;
-    if(window.fail)throw Error("Request failed");
+    if(window.fail)throw Object.assign(Error("Run ID: "+window.request),{code:"functions/internal",details:{reason:"MIMO_INVALID_RESPONSE"}});
     if(window.hold)await new Promise(resolve=>window.finish=resolve);
     return {data:window.run?{status:"running",progress:{accepted:3,total:10}}:
       {status:"completed",reply:window.answer||"Hello",saved:true,threadId:"11111111-1111-4111-8111-111111111111"}};
@@ -110,7 +110,9 @@ with ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(Path(os.e
  assert field.input_value()=="My next question"
  pg.evaluate("window.fail=true")
  field.press("Enter")
- pg.get_by_text("Request failed",exact=True).wait_for()
+ retry="Xəta baş verdi. Yenidən cəhd edin."
+ pg.get_by_text(retry,exact=True).wait_for()
+ assert pg.evaluate("!document.querySelector('.ai-log').textContent.includes(window.request)")
  assert field.input_value()=="My next question"
  assert pg.evaluate("window.calls===3")
  pg.evaluate("window.fail=false;window.run=false")
@@ -161,6 +163,20 @@ $$\begin{array}{|c|c|}\hline x&y\\\hline 1&2\\\hline\end{array}$$""")
   assert pg.locator('.ai-log').evaluate("el=>el.scrollWidth<=el.clientWidth")
   assert answer.locator('mjx-container').evaluate("el=>el.scrollWidth>el.clientWidth")
  assert pg.evaluate("window.calls===8")
+ # Upgrade an existing session without exposing an old reference or replaying a request.
+ pg.evaluate("""()=>{
+   const key="mathquiz.assistant.mimo.v1.demo",saved=JSON.parse(sessionStorage.getItem(key));
+   saved.messages.push({role:"user",text:"Request reference: own words",confirmed:true},
+     {role:"assistant",error:true,confirmed:false,text:"Mimo did not complete this run. Request reference: old-id"},
+     {role:"user",text:"Interrupted",confirmed:false,requestId:"pending-id-1234567890"});
+   sessionStorage.setItem(key,JSON.stringify(saved));
+ }""")
+ pg.reload()
+ pg.get_by_text("Nəticə hələ məlum deyil. Bir az gözləyin.",exact=True).wait_for()
+ assert pg.get_by_text(retry,exact=True).count()==2
+ assert pg.get_by_text("Request reference: own words",exact=True).count()==1
+ assert all(value not in pg.locator(".ai-log").inner_text() for value in ["old-id","pending-id-1234567890"])
+ assert pg.evaluate("!window.calls")
  assert not errors,errors
  print("PASS header, menu persistence, assistant layout, focus, draft, cancellation, no retry and real MathJax")
  b.close()

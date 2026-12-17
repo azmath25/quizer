@@ -311,8 +311,7 @@ function mountDesk(session) {
     } catch(error) {
       if (!stillOwner() || version !== selectionVersion) return;
       chatLog.querySelector(".doc-ai-entry")?.remove();
-      addLog("Mimo request not confirmed",mimoChatErrorMessage(error) +
-        " Request reference: "+id+". Do not automatically retry an uncertain request.",true);
+      addLog("Mimo",mimoChatErrorMessage(error),true);
     } finally {pending=false;if(stillOwner()) askBtn.disabled=false;}
   });
 
@@ -476,7 +475,7 @@ function mountDesk(session) {
       extractionMessage("Job started: "+activeJob+". Click Refresh status when Mimo finishes.");
     }catch(err){
       if(stillOwner()&&selectionVersion===version)
-        extractionMessage(extractionError(err)+" Request reference: "+(err.requestId||"unavailable")+".",true);
+        extractionMessage(extractionError(err),true);
     }finally{
       extractPending=false;
       if(stillOwner())extractBtn.disabled=false;

@@ -148,8 +148,10 @@ test("approved Auto task reloads from 24/30, resumes via scheduler and opens pri
     if(opts.method==="POST"){
       const body=JSON.parse(opts.body),input=JSON.parse(body.input);
       const context=input.authorized_context,id=randomUUID();
+      assert.equal(JSON.parse(context).request,message);
+      assert.match(input.message,/Honor separate languages/);
       batches.push(JSON.parse(context).slots);
-      runs.set(id,response({context}).reply);
+      runs.set(id,response({context}).reply.replace("Sums",batches.length===1?"Ədədlər":"Other"));
       return json({id,status:"queued",version:body.version});
     }
     const id=String(url).split("/").pop();
@@ -157,7 +159,7 @@ test("approved Auto task reloads from 24/30, resumes via scheduler and opens pri
   };
   const opts={db,memoryStore,fetchImpl,projectKey:"server_only_emulator_1234567890",now:()=>clock};
   const send=(action,data)=>createAiHub(opts)({auth,data:{action,...data}});
-  const message="Generate 30 questions on arithmetic",requestId=randomUUID();
+  const message="Generate 30 questions on arithmetic in Azerbaijani",requestId=randomUUID();
   const {digest,minimum,maxCalls}=await send("quiz.plan",{message});
   assert.equal(minimum,5);
   assert.equal(maxCalls,7);
@@ -193,6 +195,7 @@ test("approved Auto task reloads from 24/30, resumes via scheduler and opens pri
   await assert.rejects(send("quiz.review",{...review,version:1}),/JOB_NOT_READY/);
   const result=await send("quiz.review",review);
   assert.equal(parseLatex(result.source).quiz.questions.length,30);
+  assert.equal(parseLatex(result.source).quiz.title,"Ədədlər");
   assert.equal(requests.length,10);
   const another=randomUUID();
   await send("quiz.start",{message,digest,requestId:another});
@@ -237,7 +240,7 @@ async function retentionFixture(t){
       if(state.lost)throw Error("no response");
       const input=JSON.parse(JSON.parse(opts.body).input);
       const id=randomUUID();
-      runs.set(id,response({context:input.authorized_context}).reply);
+      runs.set(id,state.languageRequired?"LANGUAGE_REQUIRED":response({context:input.authorized_context}).reply);
       return Response.json({id,status:"queued",version:1});
     }
     if(state.status)return new Response("offline",{status:state.status});
@@ -261,6 +264,18 @@ async function retentionFixture(t){
   await start();
   return {send,start,status,advance,doc,calls,uid,threadId,requestId,tree,state,sweep:()=>retention.sweep()};
 }
+
+test("a language clarification stops generation without a second paid submission",async t=>{
+  const x=await retentionFixture(t);
+  x.state.languageRequired=true;
+  await x.status();
+  const result=await x.status();
+  assert.equal(result.status,"attention");
+  assert.equal(result.diagnosticCode,"LANGUAGE_REQUIRED");
+  assert.equal(result.progress.accepted,0);
+  assert.equal((await x.status()).diagnosticCode,"LANGUAGE_REQUIRED");
+  assert.deepEqual(x.calls,["POST","GET"]);
+});
 
 test("retention: no early expiry, owner purge removes children, stale worker and replay fenced",async t=>{
   const x=await retentionFixture(t);

@@ -16,6 +16,29 @@ export function canUseMimoTeacherChat(session = getSession()) {
 }
 
 
+export const MIMO_RETRY_MESSAGE = "Xəta baş verdi. Yenidən cəhd edin.";
+export const MIMO_PENDING_MESSAGE = "Nəticə hələ məlum deyil. Bir az gözləyin.";
+
+// Keep local form feedback, but never display transport identifiers, including
+// the diagnostic text cached by earlier versions of the floating assistant.
+export function chatNotice(text) {
+  if (typeof text!=="string" || !text) return MIMO_RETRY_MESSAGE;
+  if (/^The (?:previous Mimo request was interrupted|request may have reached Mimo)/i.test(text)) return MIMO_PENDING_MESSAGE;
+  if (/^Mimo (?:did not complete|returned an empty)|request reference|(?:run|request)[ _-]?id\b|\bAI run .*inspect request/i.test(text)
+    || /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i.test(text))
+    return MIMO_RETRY_MESSAGE;
+  return text;
+}
+
+export function mimoJobMessage({status,diagnosticCode}) {
+  if (diagnosticCode === "LANGUAGE_REQUIRED") return "Quiz hansı dildə olsun? Sorğuya dili əlavə edin.";
+  if (status === "cancelled") return "Generation stopped.";
+  if (status === "waiting_for_review") return "Waiting for Mimo review.";
+  if (["queued","starting","running"].includes(status) || diagnosticCode === "SUBMISSION_UNKNOWN")
+    return MIMO_PENDING_MESSAGE;
+  return MIMO_RETRY_MESSAGE;
+}
+
 export function mimoChatErrorMessage(error) {
   const reason = String(error?.details?.reason || error?.details?.code || "");
   const code = String(error?.code || "").replace(/^functions\//, "");
@@ -27,16 +50,9 @@ export function mimoChatErrorMessage(error) {
   if (reason === "RATE_LIMITED") {
     return "Quizer limit reached (4 requests per minute or 250 per UTC day). Please try later.";
   }
-  if (reason === "MIMO_RATE_LIMITED") {
-    return "Mimo is handling too many requests. Try again later; this message was not automatically retried.";
-  }
-  if (reason === "MIMO_OUTCOME_UNKNOWN") {
-    return "The request may have reached Mimo, but the outcome is unknown. Do not resend immediately; keep the request reference for support.";
-  }
-  if (reason === "MIMO_INVALID_RESPONSE") return "Mimo returned an empty or invalid response. Check Jobs before retrying.";
-  if (reason === "MIMO_NOT_COMPLETED") {
-    return "Mimo did not complete this run. No answer is available; please try a new message later.";
-  }
+  if (reason === "MIMO_RATE_LIMITED") return "Bir az sonra yenidən cəhd edin.";
+  if (reason === "MIMO_OUTCOME_UNKNOWN") return MIMO_PENDING_MESSAGE;
+  if (reason === "MIMO_INVALID_RESPONSE" || reason === "MIMO_NOT_COMPLETED") return MIMO_RETRY_MESSAGE;
   if (reason === "MIMO_PROJECT_NOT_AUTHORIZED") {
     return "This project's chat workflow is not authorized. Please contact an administrator.";
   }
@@ -46,10 +62,7 @@ export function mimoChatErrorMessage(error) {
   if (code === "permission-denied" || reason === "TEACHER_ONLY" || reason === "UNAUTHORIZED") {
     return "Verified teacher or administrator access is required for this chat.";
   }
-  if (code === "deadline-exceeded" || code === "unavailable" || code === "internal" || code === "unknown") {
-    return "Chat is temporarily unavailable. The request may have been received; check before resending.";
-  }
-  return "Unable to send this message right now. Please check your session or try again later.";
+  return MIMO_RETRY_MESSAGE;
 }
 
 export async function sendTeacherChatMessage({

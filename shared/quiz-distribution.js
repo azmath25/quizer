@@ -15,10 +15,18 @@ export function batchCount(message){
   return total>6?total:null;
 }
 
+// Language instructions are still sent verbatim in request. Exclude
+// standalone output directions from the topic quotas without guessing a locale.
+function topicText(text){
+  return text
+    .replace(/(?:^|[,;.\n]|\s+(?:and|və)\s+)\s*(?:write\s+|give\s+)?(?:questions?|statements?|choices?|options?|solutions?|answers?|explanations?|title)\s+(?:(?:should|must)\s+be\s+)?in\s+[\p{L}\p{M}-]+(?:\s+only)?(?=\s*(?:$|[,;.!?\n]|and\s))/giu," ")
+    .replace(/(?:^|[,;.\n]|\s+və\s+)\s*(?:suallar[ı]?|həllər[i]?|cavablar[ı]?|izahlar[ı]?|variantlar[ı]?|başlıq)\s+[\p{L}\p{M}-]+(?:ca|cə|\s+dilində)(?:\s+(?:olsun|yaz))?(?=\s*(?:$|[,;.!?\n]|və\s))/giu," ");
+}
+
 export function distributeQuiz(message){
   const total=batchCount(message);
   if(!total)return null;
-  const pieces=message.trim().split(/\s*[:\n]\s*/u);
+  const pieces=topicText(message.trim()).trim().split(/\s*[:\n]\s*/u);
   const header=pieces.shift();
   const main=header.replace(totalPattern," ").replace(/^(?:please\s+)?(?:create|generate|write|make|prepare)\b/iu,"")
     .replace(/\b(?:me|a|an|quiz|test|on|about|in|covering|for|questions?|problems?)\b|suallıq|hazırla|yarat|düzəlt|tərtib et/giu," ")

@@ -77,9 +77,10 @@ test("selected job detail refresh corrects stale inspector list state",()=>{
 test("tasks distinguish confirmed failure, uncertain state, and queued-but-paused",()=>{
   assert.match(client,/function documentTaskLabel\(page,jobState\)/);
   assert.match(client,/Failed — Mimo run ended/);
-  assert.match(client,/Dispatch outcome unknown — no run ID/);
+  assert.match(client,/Dispatch outcome unknown/);
   assert.match(client,/Paused — not yet dispatched/);
-  assert.match(client,/Check existing run IDs \(no new AI jobs\)/);
+  assert.match(client,/Check progress \(no new AI jobs\)/);
   assert.match(client,/reconcileMimoBatch\(id\)/);
   assert.match(client,/Checked /);
+  assert.doesNotMatch(client,/\. Reference |"Run "\+page\.runId|\+j\.requestId\)/);
 });

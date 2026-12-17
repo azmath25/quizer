@@ -29,10 +29,3 @@ export function prepareFloatingAssistantRequest({message, messages = [], request
     requestId,
   };
 }
-
-export function isUncertainAssistantError(error) {
-  const reason = String(error?.details?.reason || "");
-  const code = String(error?.code || "").replace(/^functions\//, "");
-  return reason === "MIMO_OUTCOME_UNKNOWN" ||
-    ["deadline-exceeded", "unavailable", "internal", "unknown"].includes(code);
-}

@@ -14,7 +14,7 @@ import {mountShell} from "../components/shell.js";
 import {renderChatMarkdown,typesetChatMarkdown} from "../components/ai-chat-markdown.js";
 import {typeset} from "../components/math-content.js";
 import {sendTeacherChatMessage,teacherChatHistory,canUseMimoTeacherChat,
-  mimoChatErrorMessage,mimoHistoryErrorMessage} from "../services/mimo-chat.js";
+  mimoChatErrorMessage,mimoHistoryErrorMessage,mimoJobMessage,chatNotice} from "../services/mimo-chat.js";
 import {submitMimoExtraction,readMimoExtraction,retryMimoExtraction,readMimoPng,listMimoExtractions,
   submitMimoBatch,listMimoBatches,readMimoBatch,reconcileMimoBatch,retryMimoDocument,resumeMimoBatchBudget,readMimoBatchPage,
   readMimoBatchImage,saveMimoBatchReview,readMimoBatchPrepared,
@@ -246,7 +246,7 @@ function renderRelated(){
         if(!relatedJobs.some(x=>x.requestId===j.requestId))return;
         recordRelatedJob({...j,...receipt});
         if(receipt.status==="completed")await openThread(receipt.threadId);
-        else status("Job · "+receipt.status+" · "+j.requestId);
+        else status(mimoJobMessage(receipt));
       }catch(e){status(safeError(e),true);}finally{button.disabled=false;}
     };return b;
   });
@@ -337,9 +337,9 @@ function safeError(err){
   if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
   if(reason==="DRAFT_TOO_LONG")return "Include the question numbers and request fewer questions at once.";
   if(["PLAN_CHANGED","INVALID_DISTRIBUTION","QUIZ_BUDGET_LIMIT"].includes(reason))return mimoChatErrorMessage(err);
-  if(reason.startsWith("MIMO_")||reason==="CONTEXT_TOO_LONG"||reason==="RATE_LIMITED")
+  if(reason.startsWith("MIMO_")||reason==="CONTEXT_TOO_LONG"||reason==="RATE_LIMITED"||String(err?.code||"").startsWith("functions/"))
     return mimoChatErrorMessage(err);
-  return String(err?.message||"Action failed").slice(0,250);
+  return chatNotice(String(err?.message||"Action failed")).slice(0,250);
 }
 function activeTab(tab){
   clearTimeout(historyTimer);
@@ -492,7 +492,7 @@ async function showHistory(quiet=false){
           const receipt=job.status==="completed"&&job.threadId?job:await teacherChatHistory("chat.status",{requestId:job.requestId});
           if(epoch!==documentEpoch)return;
           if(receipt.status==="completed")await openThread(receipt.threadId);
-          else status((quizIssue(receipt.diagnosticCode)||name(job)+" · "+receipt.status)+". Reference "+job.requestId);
+          else status(mimoJobMessage(receipt));
         }catch(e){if(epoch===documentEpoch)status(safeError(e),true);}
         finally{b.disabled=false;}
       };
@@ -940,16 +940,14 @@ async function sendText(message,context="",chosenMode=studioMode){
       if(answer.status!=="completed"){
         if(sentView===chatViewEpoch){
           messages=snapshot;pendingReply=false;
-          if(["cancelled","failed"].includes(answer.status))restoreDraft(submittedDraft||message);
+          if(["cancelled","failed"].includes(answer.status)||answer.diagnosticCode==="LANGUAGE_REQUIRED")restoreDraft(submittedDraft||message);
           else if(["waiting_for_review","running","starting"].includes(answer.status)){
             selectedImage=null;revisionOf=null;$("pending").replaceChildren();
           }
           drawMessages();
         }
         const recovery=answer.progress?.accepted?" Open AI runs → Review saved questions.":"";
-        status(quizIssue(answer.diagnosticCode)?quizIssue(answer.diagnosticCode)+recovery:answer.status==="cancelled"?"Generation stopped."+recovery:answer.status==="waiting_for_review"?
-          "Waiting for Mimo review. The same job will resume after approval. Check AI runs for the answer.":
-          "Check AI runs for this request before sending again.",true);return false;
+        status(mimoJobMessage(answer)+recovery,true);return false;
       }
       if(!answer.reply){
         if(sentView===chatViewEpoch){pendingReply=false;busyChat=false;await openThread(answer.threadId,{keepDraft:true});}
@@ -1573,7 +1571,7 @@ function documentTaskLabel(page,jobState){
       return "Failed — Mimo run ended";
     if(error==="MIMO_RUN_WAITING_FOR_REVIEW")
       return "Mimo requires review";
-    if(!page.runId)return "Dispatch outcome unknown — no run ID";
+    if(!page.runId)return "Dispatch outcome unknown";
     return "Outcome uncertain — existing run needs checking";
   }
   if(page.state==="queued"&&["attention","budget_exhausted"].includes(jobState))
@@ -1847,7 +1845,7 @@ function renderBatch(id,job,{stale=false,manual=false}={}){
     const explanation=node("p",job.state==="budget_exhausted"
       ?"Paused by an older Quizer budget limit. Resume to use Mimo spending policy."
       :job.state==="attention"
-      ?"Completed pages are saved. Check existing run IDs before requesting any further processing."
+      ?"Completed pages are saved. Check progress before retrying."
       :job.state==="ready_review"
       ?(job.pages||[]).some(p=>p.recoveredFromCheckpoint||p.verificationUnusable)
         ?"Questions were extracted, but independent AI verification did not produce a usable result. Compare every question with the original PDF before approving or importing."
@@ -1862,7 +1860,7 @@ function renderBatch(id,job,{stale=false,manual=false}={}){
     if(job.state==="budget_exhausted"&&!stale){const resume=node("button","Resume under Mimo budget","ai-primary");resume.type="button";resume.onclick=async()=>{resume.disabled=true;try{await resumeMimoBatchBudget(id);if(isCurrentDocument(id,epoch))await selectBatch(id);}catch(e){status(extractionError(e),true);resume.disabled=false;}};controls.append(resume);}
     const checked=(job.pages||[]).filter(p=>p.state==="attention"&&p.runId);
     if(checked.length&&!stale){
-      const reconcile=node("button","Check existing run IDs (no new AI jobs)","ai-secondary");
+      const reconcile=node("button","Check progress (no new AI jobs)","ai-secondary");
       reconcile.type="button";
       reconcile.onclick=async()=>{
         reconcile.disabled=true;
@@ -1877,7 +1875,7 @@ function renderBatch(id,job,{stale=false,manual=false}={}){
         }catch(error){
           status(extractionError(error),true);
           reconcile.disabled=false;
-          reconcile.textContent="Check existing run IDs (no new AI jobs)";
+          reconcile.textContent="Check progress (no new AI jobs)";
         }
       };
       controls.append(reconcile);
@@ -1898,7 +1896,7 @@ function renderBatch(id,job,{stale=false,manual=false}={}){
       info.append(node("strong","Page "+page.number),node("small",taskLabel+(page.state==="attention"?" · "+phase:detail),"ai-muted"));
       row.append(info);
       if(page.state==="completed"){const b=node("button",page.hasReconstruction?"Open page / figure":"Open page","ai-secondary");b.type="button";b.onclick=()=>void openBatchPage(id,page.number);row.append(b);}
-      if(page.state==="attention"){const technical=node("details","","ai-page-diagnostics");technical.append(node("summary","Details"),node("p",[page.error,describeMimoRunFailure(page),page.runId?"Run "+page.runId:"No known run ID"].filter(Boolean).join("\n"),"ai-muted"));row.append(technical);}
+      if(page.state==="attention"){const technical=node("details","","ai-page-diagnostics");technical.append(node("summary","Details"),node("p",[page.error,describeMimoRunFailure(page)].filter(Boolean).join("\n"),"ai-muted"));row.append(technical);}
       list.append(row);
       if(page.state==="completed"&&page.hasReconstruction){
         // Opt-in retrieval in the overview, to avoid downloading every
