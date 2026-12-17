@@ -184,6 +184,7 @@ for fn in api mimoAiHub mimoBatchStart mimoAiMemorySweep "${retry[@]}"; do
 done
 stage=hosting
 printf '%s\n' '{"hosting":{"site":"sat-quiz-fd317","public":"dist","ignore":["firebase.json","**/.*","**/node_modules/**"],"headers":[{"source":"/release.txt","headers":[{"key":"Cache-Control","value":"no-store"}]}]}}' >hosting.json
+export FIREBASE_HOSTING_UPLOAD_CONCURRENCY="${FIREBASE_HOSTING_UPLOAD_CONCURRENCY:-2}"
 fb deploy --config hosting.json --only hosting
 [[ $(curl -fsS --retry 2 --max-time 25 "https://sat-quiz-fd317.web.app/release.txt?v=$QPIN") == "$QPIN" ]] || fail "Check hosting release marker"
 echo "NEXT_RELEASE_PASS https://sat-quiz-fd317.web.app/ai.html"
