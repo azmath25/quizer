@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           # Immutable unified frontend release; no application merge required.
-          ref: '85dd1a6864ef2f4fc18eb4bbccfd59b6d247609f'
+          ref: 'ed4dccea522ebae62ef5013da3af3ff69e6dc561'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -23,9 +23,9 @@ jobs:
       - name: Verify the single public build and compatibility links
         run: |
           set -euo pipefail
-          # Pages has a frontend-only patch on top of this Firebase Hosting release.
-          live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=d0d8093d932b1d5a82f761ac9834c7674a55cab7")
-          [[ "$live" == 'd0d8093d932b1d5a82f761ac9834c7674a55cab7' ]] || { echo 'Firebase release is not ready'; exit 1; }
+          # Publish only after Firebase has verified the same release.
+          live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=ed4dccea522ebae62ef5013da3af3ff69e6dc561")
+          [[ "$live" == 'ed4dccea522ebae62ef5013da3af3ff69e6dc561' ]] || { echo 'Firebase release is not ready'; exit 1; }
           npm run prepare:backend
           npm run verify:static
           npm run build
@@ -36,7 +36,7 @@ jobs:
           test -f dist/ai/quiz.html
           test ! -d dist/functions
           test ! -d dist/.git
-          test "$(git rev-parse HEAD)" = '85dd1a6864ef2f4fc18eb4bbccfd59b6d247609f'
+          test "$(git rev-parse HEAD)" = 'ed4dccea522ebae62ef5013da3af3ff69e6dc561'
           git rev-parse HEAD > dist/release.txt
       - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
