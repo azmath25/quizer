@@ -73,6 +73,10 @@ if(x.action==="chat.get")return {thread:{id:threadId},messages:[
  {role:"assistant",capability:"latex.check",content:"$x^2$"},
  {role:"assistant",capability:"chat.general",content:"Not checked }"}
 ]};
+if(x.schema&&window.checkDrawing){
+ window.drawingTurn=x;
+ return {status:"completed",saved:true,threadId,reply:JSON.stringify({schema:"quizer.diagram.v1",caption:"Two circles",shapes:[["circle",250,250,100],["circle",550,250,100]]})};
+}
 if(x.schema&&window.checkDocument){(window.docTurns??=[]).push(x);return {status:"completed",saved:true,threadId,reply:"Source received"};}
 if(x.schema){window.lastPayload=x;return {status:"running",threadId,requestId:x.request_id};}
 if(x.action==="chat.status"&&window.lastPayload?.capability==="latex.check")
@@ -123,6 +127,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.locator('[data-mode=chat]').is_hidden()
   assert page.locator('[data-mode=auto]').is_visible()
   page.locator('[data-mode=auto]').click()
+  page.evaluate("window.checkDrawing=true")
+  page.locator("#ai-prompt").fill("İki çevrə çək")
+  page.locator("#ai-send").click()
+  page.get_by_role("img",name="Two circles").wait_for()
+  assert page.evaluate('!window.routeRequests && window.drawingTurn.capability==="chat.general" && JSON.stringify(window.drawingTurn.inputs).includes("quizer.diagram.v1")')
+  page.goto(base+"ai.html")
+  page.locator('#ai-choose-mode').wait_for()
   # Pause the network before a workflow has been selected.
   prompt=page.locator("#ai-prompt")
   for outcome in ("completed","reject","failed","cancelled","read"):

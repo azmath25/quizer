@@ -62,3 +62,13 @@ export function chatDiagram(d,attach){
   }
   return figure;
 }
+
+export function drawingRequest(text){
+  const t=text.trim().toLowerCase().replaceAll("i\u0307","i");
+  if(/^\/draw\s+\S/.test(t))return true;
+  if(/quiz|sual|problem|question|izah|explain|solve|həll|necə|how to|don't|do not|çəkmə/u.test(t))return false;
+  return /^(?:please |can you |could you )?(?:draw|sketch|plot|illustrate)\s+/.test(t)||
+    /(?:diagram|figure|graph|image|şək[iı]l|şəkl|sekil|fiqur|qrafik|diaqram|üçbucaq|üçbucağ|çevrə|dairə|kvadrat|prizma|üçgen|çember|şekil|tikz)/u.test(t)&&
+    /(?:^|\s)(?:generate|create|render|make|çək|çek|cek|çiz|ciz|qur|yarat|hazırla|göstər|düzəlt|oluştur)(?:in|ın|un|ün)?(?:$|[\s.,!?])/u.test(t);
+}
+export const drawingFormat='Draw the requested mathematical figure. Return only JSON {"schema":"quizer.diagram.v1","caption":"short caption in user language","shapes":[["line",100,250,700,250],["circle",400,250,130],["label",380,240,"O"]]}. Example syntax only. Use 1-100 shapes, only line x1 y1 x2 y2, circle cx cy radius and label x y text (32 chars max). Canvas x=0..800 y=0..500 increases downward. Fit every circle and label inside with margin. Compute positions to satisfy angles, incidence, tangency and scale. Verify before returning. If ambiguous ask one short question instead.';

@@ -2,14 +2,15 @@ import {localQuizRead} from "../../shared/quiz-intent.js";
 import {quizProgress,progressText} from "../../shared/quiz-fulfillment.js";
 import {appendQuizFigures} from "../components/quiz-read-figures.js";
 import {rowActionMenu,actionMenuOpen,closeActionMenu} from "../components/action-menu.js";
-import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
+import {chatDiagram,parseDiagram,drawingRequest,drawingFormat} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact,recoverQuizArtifact} from "../../shared/quiz-artifact.js";
 import {startTeacherWork,previewBatch,quizIssue} from "../services/quiz-generation.js";
 import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
-import {getSession,watchSession} from "../firebase-client.js";
+import {tikzSource} from "../services/tikz-source.js";
+import {getSession,watchSession,getFirebaseServices} from "../firebase-client.js";
 import {loginURL} from "../core/navigation.js";
 import {go,replaceRouteURL} from "../core/router.js";
 import {renderChatMarkdown,typesetChatMarkdown} from "../components/ai-chat-markdown.js";
@@ -85,14 +86,14 @@ const icon=(name,small=false)=>{
   const use=document.createElementNS("http://www.w3.org/2000/svg","use");
   use.setAttribute("href","#ic-"+name);svg.append(use);return svg;
 };
-const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",proof:"math.proof_review",quiz:"quiz.generate",designer:"problem.generate",review:"quiz.audit",latex:"latex.check",source:"document.discuss",image:"image.understand"};
+const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",proof:"math.proof_review",quiz:"quiz.generate",designer:"problem.generate",review:"quiz.audit",latex:"latex.check",source:"document.discuss",image:"image.understand",diagram:"chat.general"};
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
 let linkedDraft=null,autoAvailable=false,directImage=false,quizBatches=false;
 let relatedOpen=false,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedImports=[],relatedLimited=false,relatedQuizzes=[],relatedBusy=false,relatedError=false;
 const MODES={
   auto:{name:"Auto",icon:"spark",desc:"Chat, choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
-  diagram:{name:"Diagram generator",icon:"diagram",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
+  diagram:{name:"Diagram generator",icon:"diagram",desc:"Draw a mathematical figure from a description.",placeholder:"Describe a diagram, its measurements and labels…"},
   hint:{name:"Hint",icon:"hint",desc:"Get the next step without revealing the solution.",placeholder:"Where are you stuck?"},
   proof:{name:"Proof review",icon:"review",desc:"Identify gaps and possible repairs.",placeholder:"Paste a proof…"},
   designer:{name:"Problem design",icon:"designer",desc:"Create one problem with a solution.",placeholder:"Describe a problem and difficulty…"},
@@ -716,7 +717,16 @@ function drawMessages({preserveScroll=false,appendPreview=false}={}){
 // DOM lifecycles. Attach them once per committed React message.
 function decorateMessage(m,body,actions){
     const role=m.role==="assistant"?"assistant":"user";
-    const drawing=role==="assistant"&&m.capability==="image.understand"&&parseDiagram(m.content);
+    if(getSession().role==="admin"&&m.content?.includes("tikzpicture")){
+      const blocks=[...m.content.matchAll(/\x60{3}(?:tex|latex|tikz)?\s*\n([\s\S]*?)\n\x60{3}/gi)];
+      const source=tikzSource(m.content)??(blocks.length===1?tikzSource(blocks[0][1]):null);
+      if(source){
+        const button=node("button","Render TikZ","mini-btn");button.type="button";
+        button.onclick=()=>renderTikz(source);actions.append(button);
+      }
+    }
+    const drawing=role==="assistant"&&["image.understand","chat.general"].includes(m.capability)&&parseDiagram(
+      String(m.content||"").trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,"$1"));
     if(drawing){
       const attach=file=>{
         const photo=$("ai-chat-photo"),input=$("ai-prompt");
@@ -886,6 +896,7 @@ async function loadThreads({append=false}={}){
 // clear a newer prompt, cancel its polling or unlock its send button.
 let threadNavigation=0;
 function detachChat(){
+  closeTikz();
   clearSource();
   setRelatedOpen(false);
   linkedDraft=null;$("draft-link")?.remove();
@@ -1177,8 +1188,57 @@ function stageTurn(prompt,file){
   if(!$("ai-find-bar").hidden)closeFind();
   drawMessages({appendPreview});
 }
+let tikzURL=null,tikzBusy=false;
+document.addEventListener("session-cleared",closeTikz);
+function closeTikz(){
+  if(tikzURL)URL.revokeObjectURL(tikzURL);
+  tikzURL=null;
+  const panel=$("tikz-result");
+  if(panel){panel.replaceChildren();panel.hidden=true;}
+}
+async function renderTikz(source){
+  const session=getSession(),view=chatViewEpoch,panel=$("tikz-result");
+  if(tikzBusy||!panel||session.role!=="admin")return;
+  closeTikz();tikzBusy=true;
+  panel.hidden=false;
+  const note=node("span","Compiling TikZ…"),close=node("button","Close","mini-btn");
+  close.type="button";close.onclick=closeTikz;
+  panel.append(note,close);
+  const current=()=>note.isConnected&&view===chatViewEpoch&&getSession().epoch===session.epoch&&getSession().role==="admin";
+  try{
+    const services=await getFirebaseServices();
+    if(!current())return;
+    const compile=services.functionsSDK.httpsCallable(services.functions,"mimoCompileDocument",{timeout:115000});
+    const {data}=await compile({kind:"tikz",source,engine:"pdflatex",dpi:200});
+    if(!current())return;
+    if(data?.contentType!=="image/png"||!data.base64?.startsWith("iVBORw0KGgo"))throw Error();
+    const png=new Blob([Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))],{type:"image/png"});
+    tikzURL=URL.createObjectURL(png);
+    const img=node("img"),link=node("a","Download PNG","mini-btn");
+    img.src=tikzURL;img.alt="Compiled TikZ figure";
+    link.href=tikzURL;link.download="tikz.png";
+    panel.replaceChildren(img,link,close);
+  }catch(e){
+    if(current())note.textContent=e.code==="functions/resource-exhausted"?"Compiler limit reached. Try later.":"Could not compile TikZ. Check the code and retry.";
+  }finally{tikzBusy=false;}
+}
 async function submitChatTurn(){
   const prompt=$("ai-prompt").value.trim(),file=$("ai-chat-photo").files?.[0];
+  if(!file&&!attachedSource&&!selectedImage&&!revisionOf&&!quizSelection.size&&
+     ["auto","chat"].includes(studioMode)&&getSession().role==="admin"){
+    const source=tikzSource(prompt);
+    if(source)return renderTikz(source);
+  }
+  if(studioMode==="diagram"&&(file||attachedSource||selectedImage)){
+    status("Describe the diagram in text, or choose Auto for attachments.",true);return;
+  }
+  if(prompt&&!file&&!attachedSource&&!selectedImage&&!revisionOf&&!quizSelection.size&&
+      (studioMode==="diagram"||(["auto","chat"].includes(studioMode)&&drawingRequest(prompt)))){
+    const tikz=getSession().role==="admin"&&/tikz/i.test(prompt);
+    return sendText(prompt,tikz
+      ?"Return one complete fenced latex block containing a single tikzpicture. Use only TikZ with calc, 3d, positioning, arrows.meta, angles and quotes. Construct coordinates from the constraints. Check labels and proportions. No external files, macros or preamble."
+      :drawingFormat,"diagram");
+  }
   if(attachedSource&&!file){
     if(!prompt){status("Ask a question about the document.");return;}
     if(!["auto","source","chat"].includes(studioMode)){

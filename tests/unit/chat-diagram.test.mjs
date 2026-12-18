@@ -12,3 +12,10 @@ test("visual replies accept bounded geometry and plain labels only",()=>{
   assert.equal(parseDiagram(sample([shape],"<script>")),null);
   assert.equal(parseDiagram("An ordinary answer."),null);
 });
+import {drawingRequest} from "../../js/components/chat-diagram.js";
+test("recognize descriptions without intercepting quiz lookup, solving or explanation",()=>{
+  for(const prompt of ["ABC üçbucağını çək","İki çevrə çək","bu təsvirə uyğun şəkil yarat","draw a square","/draw ABC","TikZ ilə prizma qur"])
+    assert.equal(drawingRequest(prompt),true,prompt);
+  for(const prompt of ["general functions problem 5","bu şəklə uyğun sual yarat","explain how to draw a circle","şəkil çəkmə","çevrə nədir?"])
+    assert.equal(drawingRequest(prompt),false,prompt);
+});

@@ -1,3 +1,4 @@
+import {tikzSource} from "../services/tikz-source.js";
 import {getFirebaseServices,getSession} from "../firebase-client.js";
 let dialog=null;
 const make=(tag,text="")=>{const el=document.createElement(tag);el.textContent=text;return el;};
@@ -37,7 +38,7 @@ export function openAdminCompiler(){
         const services=await getFirebaseServices();
         if(getSession().epoch!==epoch)throw Error("Session changed.");
         const fn=services.functionsSDK.httpsCallable(services.functions,"mimoCompileDocument",{timeout:115000});
-        const {data}=await fn({kind:requestedKind,source:source.value,engine:engine.value,dpi:160});
+        const {data}=await fn({kind:requestedKind,source:requestedKind==="tikz"?(tikzSource(source.value)??source.value):source.value,engine:engine.value,dpi:160});
         if(getSession().epoch!==epoch||!card.isConnected)return;
         const bytes=Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0));
         release();url=URL.createObjectURL(new Blob([bytes],{type:data.contentType}));output.replaceChildren();
