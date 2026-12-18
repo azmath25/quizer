@@ -99,7 +99,7 @@
               <div id="quiz-sources" class="attached" aria-live="polite"></div>
               <div id="pending" class="attached"></div>
               <form class="composer axiom-composer" id="ai-chat-form"></form>
-              <input id="ai-chat-photo" type="file" accept="image/png,image/jpeg,application/pdf,.pdf" hidden aria-label="Attach mathematics image or PDF page">
+              <input id="ai-chat-photo" type="file" accept="image/png,image/jpeg,application/pdf,.pdf,.txt,.tex" hidden aria-label="Attach an image, PDF page or text file">
               <input id="ai-chat-text-file" type="file" accept=".txt,.tex,text/plain" hidden aria-label="Import a plain-text or TeX source into chat">
             </div>
           </div>
@@ -108,26 +108,26 @@
           <div class="studio-jobs-content axiom-docs">
             <header class="ai-doc-header">
               <div><h1 id="ai-doc-title">Documents</h1>
-                <p id="ai-doc-description">Upload a PDF, then open the resulting private quiz.</p>
+                <p id="ai-doc-description">Discuss a source or extract problems.</p>
               </div>
               <div class="ai-doc-actions">
                 <button class="mini-btn" id="ai-view-jobs" type="button" hidden>All documents</button>
 
-                <button class="ai-primary" id="ai-new-extraction" type="button"><svg class="ico sm" aria-hidden="true"><use href="#ic-plus"/></svg> Create quiz</button>
+                <button class="ai-primary" id="ai-new-extraction" type="button"><svg class="ico sm" aria-hidden="true"><use href="#ic-plus"/></svg> Add document</button>
               </div>
               <button class="mini-btn" id="ai-return-chat" type="button" hidden>Back to chat</button>
             </header>
             <section id="ai-job-history" aria-label="AI usage summary" hidden></section>
             <section class="axiom-doc-form" id="ai-extraction-panel" aria-label="New extraction" hidden>
               <form id="ai-job-form" class="ai-job-form">
-                <label class="ai-file-field"><span class="ai-upload-symbol"><svg class="ico lg" aria-hidden="true"><use href="#ic-doc"/></svg></span><strong>Choose a PDF or image</strong><span class="ai-muted">PDF, PNG or JPEG · up to 8 MiB</span><input id="ai-job-file" type="file" required accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"></label>
+                <label class="ai-file-field"><span class="ai-upload-symbol"><svg class="ico lg" aria-hidden="true"><use href="#ic-doc"/></svg></span><strong>Choose a document</strong><span class="ai-muted">PDF, PNG or JPEG · 8 MiB max. Chat also accepts TXT and TeX up to 512 KiB.</span><input id="ai-job-file" type="file" required accept=".txt,.tex,.pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"></label>
                 
                 <section id="ai-local-source-preview" class="axiom-local-preview" aria-label="Local source inspection" hidden></section>
                 
                 <label class="ai-page-selection">Pages to extract <input id="ai-extraction-pages" type="text" autocomplete="off" maxlength="300" placeholder="All pages · e.g. 1, 3, 7–10"><small class="ai-muted">Leave empty for the entire document. Original page numbers are preserved.</small></label>
-                <p class="ai-default-cost-note"><label>Destination <select id="ai-destination"><option value="quiz">Private quiz draft</option><option value="bank">Problem bank review</option></select></label></p>
-                <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> Send this source to Mimo for processing. New quizzes stay private until published.</label>
-                <div class="ai-upload-actions"><button id="ai-cancel-upload" class="ai-secondary" type="button">Cancel</button><button id="ai-start-job" class="ai-primary" type="submit">Create quiz</button></div>
+                <p class="ai-default-cost-note"><label>Destination <select id="ai-destination"><option value="chat">Discuss in chat</option><option value="quiz">Private quiz draft</option><option value="bank">Problem bank review</option></select></label></p>
+                <label class="ai-consent"><input id="ai-upload-consent" type="checkbox" required> Send this source to Mimo for processing.</label>
+                <div class="ai-upload-actions"><button id="ai-cancel-upload" class="ai-secondary" type="button">Cancel</button><button id="ai-start-job" class="ai-primary" type="submit">Add to chat</button></div>
               </form>
             </section>
             <div id="ai-job-result" class="ai-job-view" aria-live="polite" hidden></div>

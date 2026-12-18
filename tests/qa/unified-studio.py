@@ -73,11 +73,13 @@ if(x.action==="chat.get")return {thread:{id:threadId},messages:[
  {role:"assistant",capability:"latex.check",content:"$x^2$"},
  {role:"assistant",capability:"chat.general",content:"Not checked }"}
 ]};
+if(x.schema&&window.checkDocument){(window.docTurns??=[]).push(x);return {status:"completed",saved:true,threadId,reply:"Source received"};}
 if(x.schema){window.lastPayload=x;return {status:"running",threadId,requestId:x.request_id};}
 if(x.action==="chat.status"&&window.lastPayload?.capability==="latex.check")
  return {status:"completed",reply:"A\n😀}",saved:true,threadId};
 if(x.action==="chat.status")return {status:"completed",reply:"```tex\n"+String.raw`\quiztitle{Algebra}
 \begin{problem}Solve $x=2$.\answer{2}\end{problem}`+"\n```",saved:true,threadId};
+if(name==="mimoBatchGetPage")return {page:{questions:[{printed_number:"1",statement_latex:"A saved excerpt",options:[]}]}};
 if(name==="mimoBatchList")return {jobs:[{jobId:"a".repeat(64),target:"quiz",state:"ready_review",quizId:"cloud-001",draftStatus:"ready",autoDraft:true,fileName:"Test.pdf",createdAt:new Date().toISOString()}]};
 if(name==="mimoBatchStatus"&&window.timeoutFixture)return {jobId:x.jobId,target:"quiz",state:"attention",pageCount:2,completed:1,
   fileName:"Test.pdf",orchestrator:"mimo",pages:[{number:1,state:"completed"},{number:2,runId:"existing",state:"attention",
@@ -327,8 +329,25 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.evaluate('window.exportArgs')==dict(quizId="quiz_saved",draftVersion=4)
   assert not page.evaluate("window.unexpectedApi"),page.evaluate("window.unexpectedApi")
   page.locator(".quizer-print-dialog").get_by_text("Close",exact=True).click()
-  if width<=760: page.locator('#app [data-act=sidebar]').first.click()
-  page.locator('#ai-tab-chat').click()
+  page.evaluate("window.checkDocument=true")
+  page.locator('#ai-job-result').get_by_role("button",name="Add to chat",exact=True).first.click()
+  remove=page.get_by_role("button",name="Remove document")
+  remove.wait_for()
+  assert not page.evaluate("window.docTurns")
+  for index in (1,2):
+   page.locator('#ai-prompt').fill("Discuss this excerpt "+str(index))
+   page.locator('#ai-send').click()
+   page.wait_for_function(f"window.docTurns?.length==={index} && !document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+  assert page.evaluate('window.docTurns.every(x=>x.capability==="chat.general"&&JSON.stringify(x.inputs).includes("A saved excerpt"))')
+  remove.click()
+  page.locator("#ai-chat-photo").set_input_files(dict(name="Notes.txt",mimeType="text/plain",buffer=b"A"*1600+b"Second part"))
+  page.get_by_label("Text section").select_option("1")
+  page.locator('#ai-prompt').fill("Summarise my notes")
+  page.locator('#ai-send').click()
+  page.wait_for_function("window.docTurns.length===3 && !document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+  assert page.evaluate('JSON.stringify(window.docTurns[2].inputs).includes("Second part")')
+  remove.click()
+  page.evaluate("window.checkDocument=false")
   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")
   page.locator('#ai-prompt').fill("What is 2 + 2?")

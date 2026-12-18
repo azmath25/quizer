@@ -137,7 +137,7 @@ function Documents({ rows, empty, retry, create, more }: Library) {
             </button>
           ) : create ? (
             <button type="button" className="ai-primary" onClick={create}>
-              Create quiz
+              Add document
             </button>
           ) : null}
         </div>

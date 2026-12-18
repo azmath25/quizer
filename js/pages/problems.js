@@ -1,3 +1,4 @@
+import {rowActionMenu} from "../components/action-menu.js";
 import { installBankSearchShortcut } from "../components/workspace-controls.js";
 import { go, onLeave } from "../core/router.js";
 import { api, apiSWR } from "../services/api.js";
@@ -295,26 +296,15 @@ export async function mount(root, session, ui) {
     const own = isOwner(p),
       id = e(p.id),
       shared = p.bankVisibility === "teachers",
-      link = new URL(`problem-edit.html?id=${p.id}`, location.href).href,
       trash = view === "trash";
-    const btn = (kind, symbol, label, extra = "", caption = "") =>
-      `<button type="button" class="action-btn action-btn--${kind}" ${extra} ${tip(label)}>${icon(symbol)}${caption ? `<span class="action-btn-caption">${e(caption)}</span>` : ""}</button>`;
-    const star = isStarred(problemRef(p.id));
-    const flipButton = `<button type="button" class="action-btn action-btn--flip" data-flip ${tip("Details")}>${icon("flip")}</button>`;
-    // Keep frequently used Solution on the far right.
+    const btn = (kind, symbol, label, extra) =>
+      `<button type="button" class="action-btn action-btn--${kind}" ${extra} ${tip(label)}>${icon(symbol)}</button>`;
     const actions = trash
-      ? btn("copy", "copy", "Copy LaTeX", "data-copy-latex") +
-        flipButton +
-        btn("restore", "restore", "Restore", `data-restore="${id}"`)
-      : btn("copy", "copy", "Copy LaTeX", "data-copy-latex") +
-        btn("download", "download", "Download .tex", "data-download") +
-        `<div class="popover-wrapper"><button type="button" class="action-btn action-btn--pop" data-pop ${tip("Share")}>${icon("share")}</button><div class="action-popover"><div class="popover-title">Share this problem</div><div class="share-row"><input type="text" readonly value="${e(link)}" aria-label="Problem link"><button type="button" class="popover-btn" data-copy-link>Copy</button></div>${own && view === "mine" ? `<div class="popover-title">Visible to</div><button type="button" class="popover-btn wide" data-share="${id}" aria-pressed="${shared}">${visLabel(shared)}</button>` : ""}</div></div>` +
-        btn("star" + (star ? " is-active" : ""), "star", star ? "Remove star" : "Star", "data-star") +
-        flipButton +
-        `<a class="action-btn action-btn--external" href="problem-edit.html?id=${id}" target="_blank" rel="noopener" ${tip(own || session.capabilities.admin ? "Open and edit" : "Open")}>${icon("external")}</a>` +
-        (canUseMimoTeacherChat(session) ? btn("ai", "sparkles", "Ask AI about this problem", "data-ask-ai", "AI") : "") +
-        btn("solve", "book", "Answer and solution", "data-solve", "Solution");
+      ? btn("restore", "restore", "Restore", `data-restore="${id}"`)
+      : (canUseMimoTeacherChat(session) ? btn("ai", "sparkles", "Ask AI about this problem", "data-ask-ai") : "") +
+        btn("solve", "book", "Show answer", 'data-solve aria-expanded="false"');
     const chips = [
+      ["Subject", e(p.subject || "Mathematics")],
       ["Owner", e(p.ownerDisplayName || "Teacher")],
       ["Revision", p.revisionNumber],
       ["Updated", p.updatedAt ? e(date(p.updatedAt)) : "—"],
@@ -337,7 +327,13 @@ export async function mount(root, session, ui) {
         (own
           ? `<button type="button" class="button danger small" data-trash="${id}">${icon("trash")}Move to Trash</button>`
           : "");
-    return `<div class="problem-wrapper" data-card="${id}"><div class="prob-tabs"><div class="tab-meta"><a class="meta-id" href="problem-edit.html?id=${id}">#${id.slice(0, 6)}</a>${p.difficulty ? `<span class="meta-tag">${e(p.difficulty)}</span>` : ""}<span class="meta-tag">${e(p.subject || "Mathematics")}</span></div><div class="tab-actions">${trash ? badge("Trash") : `<label class="prob-select"><input type="checkbox" data-select="${id}" ${selected.has(p.id) ? "checked" : ""}><span class="sr-only">Select ${e(p.title)}</span></label>`}${actions}</div></div><article class="prob-card-box"><div class="flip-container"><div class="flip-card"><div class="flip-face flip-face--front"><div class="prob-card__body"><h3 class="prob-title">${e(p.title)}</h3>${p.tags?.length ? `<div class="tag-row">${p.tags.map((t) => `<button type="button" class="tag-chip" data-tag="${e(t)}">${e(t)}</button>`).join("")}</div>` : ""}<div class="prob-card__text bank-body math-content" data-body="${id}"><div class="skeleton" style="height:56px"></div></div></div></div><div class="flip-face flip-face--back" inert><div class="meta-back"><div class="meta-back-chips">${chips}</div>${backActions ? `<div class="actions">${backActions}</div>` : ""}</div></div></div></div><div class="prob-card__solution"><div class="solution-inner" data-solution="${id}"></div></div></article></div>`;
+    return `<div class="problem-wrapper" data-card="${id}">
+      <div class="prob-tabs">
+        ${trash ? badge("Trash") : `<label class="prob-select"><input type="checkbox" data-select="${id}" ${selected.has(p.id) ? "checked" : ""}><span class="sr-only">Select ${e(p.title)}</span></label>`}
+        <span class="tab-meta">${e(p.difficulty || p.subject || "Mathematics")}</span>
+        <div class="tab-actions">${actions}<span data-bank-menu></span></div>
+      </div>
+      <article class="prob-card-box"><div class="flip-container"><div class="flip-card"><div class="flip-face flip-face--front"><div class="prob-card__body"><h3 class="prob-title"><a href="problem-edit.html?id=${id}">${e(p.title)}</a></h3>${p.tags?.length ? `<div class="tag-row">${p.tags.map((t) => `<button type="button" class="tag-chip" data-tag="${e(t)}">${e(t)}</button>`).join("")}</div>` : ""}<div class="prob-card__text bank-body math-content" data-body="${id}"><div class="skeleton" style="height:56px"></div></div></div></div><div class="flip-face flip-face--back" inert><div class="meta-back"><button type="button" class="button secondary small" data-flip>Back to problem</button><div class="meta-back-chips">${chips}</div>${backActions ? `<div class="actions">${backActions}</div>` : ""}</div></div></div></div><div class="prob-card__solution"><div class="solution-inner" data-solution="${id}"></div></div></article></div>`;
   }
   async function paintSolution(row, node) {
     const d = await fetchDetail(row),
@@ -351,22 +347,50 @@ export async function mount(root, session, ui) {
       answer = correct
         ? latexHTML(correct.textLatex, images)
         : e((g.acceptedAnswers || []).join(", "));
-    node.innerHTML = `<div class="solution-content"><div class="solution-header-group"><h4 class="solution-title">Answer</h4></div>${answer ? `<div class="math-content">${answer}</div>` : '<p class="muted">No answer recorded.</p>'}</div>${g.explanationLatex ? `<div class="solution-content"><div class="solution-header-group"><h4 class="solution-title">Solution</h4></div><div class="math-content">${latexHTML(g.explanationLatex, images)}</div></div>` : ""}`;
+    node.innerHTML = `<div class="solution-content"><div class="solution-header-group"><h4 class="solution-title">Answer</h4></div>${answer ? `<div class="math-content">${answer}</div>` : '<p class="muted">No answer recorded.</p>'}</div>${g.explanationLatex ? `<div class="solution-content"><div class="math-content">${latexHTML(g.explanationLatex, images)}</div></div>` : ""}`;
     await typeset(node);
   }
-  const closePopovers = (except) =>
-    list
-      .querySelectorAll(".action-popover.is-open")
-      .forEach((n) => n !== except && n.classList.remove("is-open"));
-  const onStars = () =>
-    list.querySelectorAll(".action-btn--star").forEach((b) => {
-      const on = isStarred(problemRef(b.closest("[data-card]").dataset.card));
-      b.classList.toggle("is-active", on);
-      b.dataset.tooltip = b.ariaLabel = on ? "Remove star" : "Star";
-    });
-  document.addEventListener("stars-changed", onStars);
-  onLeave(() => document.removeEventListener("stars-changed", onStars));
-  loadStars().catch(() => {});
+  function attachMenu(slot) {
+    const card=slot.closest("[data-card]");
+    const row=rows.find(r=>r.id===card.dataset.card);
+    if(!row)return;
+    const url=new URL("problem-edit.html",location.href);
+    url.searchParams.set("id",row.id);
+    const actions=[
+      {label:"Details",icon:"flip",run:()=>{
+        if(!card.querySelector(".flip-card").classList.contains("is-flipped"))card.querySelector("[data-flip]").click();
+        card.querySelector("[data-flip]").focus();
+      }},
+      {label:"Copy LaTeX",icon:"copy",run:async()=>copyText(await latexOf(row),"LaTeX copied.")},
+    ];
+    if(view!=="trash"){
+      const editable=isOwner(row)||session.capabilities.admin;
+      actions.unshift({label:editable?"Open and edit":"Open",icon:"external",run:()=>window.open(url.href,"_blank","noopener")});
+      actions.push(
+        {label:isStarred(problemRef(row.id))?"Remove star":"Star",icon:"star",
+          run:()=>toggleStar({kind:"problem",problemId:row.id,title:row.title})},
+        {label:"Download .tex",icon:"download",run:async()=>{
+          const a=document.createElement("a");
+          a.href=URL.createObjectURL(new Blob([await latexOf(row)],{type:"text/x-tex"}));
+          a.download=(row.title||"problem").replace(/[^\w.-]+/g,"_")+".tex";
+          a.click();URL.revokeObjectURL(a.href);
+        }},
+        {label:"Copy link",icon:"share",run:()=>copyText(url.href,"Link copied.")},
+      );
+      if(isOwner(row)&&view==="mine"){
+        const shared=row.bankVisibility==="teachers";
+        actions.push({label:shared?"Make private":"Share with teachers",icon:"share",
+          confirm:shared?"Make this problem private?":"Share this problem with other teachers?",
+          run:async()=>{await setVisibility(row,shared?"private":"teachers");paintCard(row.id);}});
+      }
+    }
+    slot.replaceChildren(rowActionMenu({key:"problem:"+row.id,label:"Problem actions",actions,
+      onError:error=>message(root,error.message||"Could not complete action.")}));
+  }
+  const onStars=()=>list.querySelectorAll("[data-bank-menu]").forEach(attachMenu);
+  document.addEventListener("stars-changed",onStars);
+  onLeave(()=>document.removeEventListener("stars-changed",onStars));
+  loadStars().catch(()=>{});
   async function copyText(text, ok) {
     try {
       await navigator.clipboard.writeText(text);
@@ -403,7 +427,7 @@ export async function mount(root, session, ui) {
   }
   list.addEventListener("click", (ev) => {
     const t = ev.target.closest("button");
-    if (!t || !list.contains(t)) return closePopovers();
+    if (!t || !list.contains(t)) return;
     if (t.dataset.tag) return setTag(t.dataset.tag);
     if (t.dataset.resetFilters !== undefined) {
       q = "";
@@ -416,20 +440,11 @@ export async function mount(root, session, ui) {
     const id = card?.dataset.card,
       row = rows.find((r) => r.id === id);
     if (!row) return;
-    if (t.hasAttribute("data-pop")) {
-      const pop = t.parentElement.querySelector(".action-popover"),
-        open = !pop.classList.contains("is-open");
-      closePopovers();
-      pop.classList.toggle("is-open", open);
-      return;
-    }
-    if (!t.closest(".popover-wrapper")) closePopovers();
     if (t.hasAttribute("data-flip")) {
       const flipped = card
         .querySelector(".flip-card")
         .classList.toggle("is-flipped");
-      t.classList.toggle("is-active", flipped);
-      t.dataset.tooltip = t.ariaLabel = flipped ? "Back" : "Details";
+      if(!flipped)card.querySelector(".q-action-trigger")?.focus({preventScroll:true});
       card.querySelector(".flip-face--front").inert = flipped;
       card.querySelector(".flip-face--back").inert = !flipped;
     } else if (t.hasAttribute("data-edit"))
@@ -489,34 +504,14 @@ export async function mount(root, session, ui) {
     else if (t.hasAttribute("data-solve")) {
       const open = card.classList.toggle("is-expanded");
       t.classList.toggle("is-active", open);
+      t.setAttribute("aria-expanded",String(open));
+      t.dataset.tooltip=t.ariaLabel=open?"Hide answer":"Show answer";
       const node = card.querySelector("[data-solution]");
       if (open && !node.children.length)
         paintSolution(row, node).catch(
           () => (node.textContent = "Solution unavailable."),
         );
-    } else if (t.hasAttribute("data-star"))
-      toggleStar({ kind: "problem", problemId: id, title: row.title }).catch(
-        (error) => message(root, error.message || "Could not update star."),
-      );
-    else if (t.hasAttribute("data-copy-link"))
-      copyText(t.previousElementSibling.value, "Link copied.");
-    else if (t.hasAttribute("data-copy-latex"))
-      busy(t, async () => copyText(await latexOf(row), "LaTeX copied."), root);
-    else if (t.hasAttribute("data-download"))
-      busy(
-        t,
-        async () => {
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(
-            new Blob([await latexOf(row)], { type: "text/x-tex" }),
-          );
-          a.download =
-            (row.title || "problem").replace(/[^\w.-]+/g, "_") + ".tex";
-          a.click();
-          URL.revokeObjectURL(a.href);
-        },
-        root,
-      );
+    }
   });
   function paintCard(id) {
     const row = rows.find((p) => p.id === id);
@@ -525,11 +520,7 @@ export async function mount(root, session, ui) {
     const shared = row.bankVisibility === "teachers";
     const chip = card.querySelector("[data-vis]");
     if (chip) chip.textContent = visLabel(shared);
-    const t = card.querySelector("[data-share]");
-    if (t) {
-      t.textContent = visLabel(shared);
-      t.setAttribute("aria-pressed", shared);
-    }
+    attachMenu(card.querySelector("[data-bank-menu]"));
   }
   async function setVisibility(row, visibility) {
     const result = await api("setProblemSharing", {
@@ -726,28 +717,7 @@ export async function mount(root, session, ui) {
     scope
       .querySelectorAll("[data-body]:not(.ready)")
       .forEach((n) => seen.observe(n));
-    scope.querySelectorAll("[data-share]").forEach(
-      (b) =>
-        (b.onclick = async () => {
-          const row = rows.find((p) => p.id === b.dataset.share),
-            previous = row.bankVisibility,
-            next = previous === "teachers" ? "private" : "teachers";
-          row.bankVisibility = next;
-          paintCard(row.id);
-          try {
-            const result = await api("setProblemSharing", {
-              problemId: row.id,
-              expectedVersion: row.version,
-              visibility: next,
-            });
-            row.version = result.version;
-          } catch (error) {
-            row.bankVisibility = previous;
-            paintCard(row.id);
-            message(root, error.message || "Could not change visibility.");
-          }
-        }),
-    );
+    scope.querySelectorAll("[data-bank-menu]").forEach(attachMenu);
     for (const kind of ["trash", "restore"])
       scope.querySelectorAll("[data-" + kind + "]").forEach(
         (b) =>

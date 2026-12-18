@@ -6,36 +6,24 @@ const read = (path) => readFileSync(new URL("../../" + path, import.meta.url), "
 const bank = read("js/pages/problems.js");
 const ui = read("js/components/ui.js");
 const css = read("assets/css/problem-card.css");
-const actions = bank.slice(bank.indexOf("    const flipButton ="), bank.indexOf("    const chips = ["));
-const normal = actions.slice(actions.indexOf('      : btn("copy"'));
-
-test("Ask AI and Solution have different icons, text and accessible names", () => {
-  assert(normal.includes('btn("ai", "sparkles", "Ask AI about this problem", "data-ask-ai", "AI")'));
-  assert(normal.includes('btn("solve", "book", "Answer and solution", "data-solve", "Solution")'));
+const actions = bank.slice(bank.indexOf("    const actions = trash"), bank.indexOf("    const chips = ["));
+test("Bank AI and answer use distinct accessible icon buttons", () => {
+  assert(actions.includes('btn("ai", "sparkles", "Ask AI about this problem", "data-ask-ai")'));
+  assert(actions.includes('btn("solve", "book", "Show answer"'));
   assert(ui.includes('sparkles: "'));
-  assert(bank.includes('class="action-btn-caption"'));
   assert(bank.includes('${tip(label)}'));
-  assert(css.includes(".action-btn--ai {"));
-  assert(css.includes(".action-btn--solve {"));
+  assert(!bank.includes("action-btn-caption"));
+  assert(!bank.includes(">Solution<"));
 });
-
-test("actions are in intentional order with Solution furthest right", () => {
-  const ordered = [
-    "data-copy-latex", "data-download", "data-pop", "data-star",
-    "flipButton +", "action-btn--external", "data-ask-ai", "data-solve",
-  ];
-  const offsets = ordered.map((name) => normal.indexOf(name));
-  assert(offsets.every((n) => n >= 0));
-  assert(offsets.every((n, i) => i === 0 || offsets[i - 1] < n));
-  assert(bank.includes('${actions}</div></div><article'));
-  assert(!bank.includes('${actions}<button type="button" class="action-btn action-btn--flip"'));
+test("The compact toolbar keeps exports, sharing and details in the menu", () => {
+  assert(actions.indexOf("data-ask-ai") < actions.indexOf("data-solve"));
+  assert(bank.includes('${actions}<span data-bank-menu>'));
+  for(const label of ["Copy LaTeX","Download .tex","Copy link","Share with teachers","Details"])
+    assert(bank.includes(label) && !actions.includes(label));
+  assert(!bank.includes('class="meta-id"'));
 });
-
-test("trash actions end with Restore and narrow-screen targets remain usable", () => {
-  const trash = actions.slice(actions.indexOf("    const actions = trash"), actions.indexOf('      : btn("copy"'));
-  assert(trash.indexOf("data-copy-latex") < trash.indexOf("flipButton +"));
-  assert(trash.indexOf("flipButton +") < trash.indexOf("data-restore"));
-  assert(css.includes(".tab-actions .action-btn--restore { margin-left: auto; }"));
-  assert(css.includes("margin-left: auto;"));
+test("Trash retains Restore and mobile controls keep touch targets", () => {
+  assert(actions.includes('btn("restore", "restore", "Restore"'));
   assert(css.includes("min-height: 44px;"));
+  assert(css.includes(".tab-actions .q-action-trigger { width: 44px; height: 44px; }"));
 });

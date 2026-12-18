@@ -112,6 +112,11 @@ export function mountLocalSourcePreview({input,container,onSourceChange=()=>{}})
       if(!file.size||file.size>MAX_BYTES)throw Error("Source must be between 1 byte and 8 MiB.");
       const meta=await inspectLocalDocument(file);
       if(disposed||token!==version)return;
+      if(meta.kind==="text"){
+        valid=true;
+        feedback("Text files are available for chat only.");
+        return;
+      }
       if(!["pdf","image"].includes(meta.kind) ||
          (meta.kind==="image"&&!/\.(png|jpe?g)$/i.test(file.name)))
         throw Error("Extraction supports PDF, PNG and JPEG sources only.");
@@ -122,7 +127,7 @@ export function mountLocalSourcePreview({input,container,onSourceChange=()=>{}})
         details.append(make("summary","","Preview PDF"));
         details.addEventListener("toggle",()=>{if(!details.open||details.querySelector("iframe"))return;const preview=make("iframe","axiom-preview-pdf");preview.title="Local PDF preview — "+file.name;preview.src=url;details.append(preview);});
         container.append(details);
-        feedback("The entire PDF will be processed after you authorize upload.");
+        feedback("Choose a page in chat or select pages for extraction.");
       }else await addImage(file,token);
     }catch(error){
       valid=false;
