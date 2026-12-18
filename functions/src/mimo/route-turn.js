@@ -1,7 +1,7 @@
 import {batchCount} from "../../shared/quiz-distribution.js";
 import {generationEnabled} from "./quiz-generation.js";
 import {smallTalk} from "./task-context.js";
-import {localEdit,requestedCount} from "../../shared/quiz-intent.js";
+import {localEdit,requestedCount,localQuizRead} from "../../shared/quiz-intent.js";
 import {registry} from "./capabilities.js";
 import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 
@@ -52,31 +52,8 @@ export function parseRoute(text,fail,attachmentKind=null){
   }
   return value;
 }
-// Explicit read-only commands never consume an AI run.
-export function localQuizRead(message){
-  return parseRead(message,true);
-}
-function parseRead(message,allowSource){
-  let input=String(message||"").normalize("NFKC").replace(/İ/g,"I").trim();
-  const match=input.match(/^(?:show|read|find|give me|tell me)\s+(?:the\s+)?(published|draft)\s+|\s+(?:in|from)\s+(?:the\s+)?(published|draft)(?:\s+version)?\s*[?.!]?$/i);
-  if(match&&allowSource){
-    input=match[1]?input.replace(/^(show|read|find|give me|tell me)\s+(?:the\s+)?(?:published|draft)\s+/i,"$1 "):input.slice(0,match.index);
-    const target=parseRead(input,false);
-    return target?{...target,source:(match[1]||match[2]).toLowerCase()}:null;
-  }
-  const qualified=input.match(/^(.*?\d\s+(?:from|in|of)\s+(?:the\s+)?)(published|draft)\s+(.+\s+quiz\s*[?.!]?)$/i);
-  if(qualified&&allowSource){
-    const target=parseRead(qualified[1]+qualified[3],false);
-    return target?{...target,source:qualified[2].toLowerCase()}:null;
-  }
-  const az=input.match(/^(?:(.+?)\s+(?:quiz|test|sınaq)(?:ində|ında|indən|ından|də|da)?\s+)?(100|[1-9]\d?)(?:-?(?:cı|ci|cu|cü))?\s*(?:sualı|sual|suali|məsələni)\s+(?:göstər|goster|oxu)\s*[?.!]?$/iu);
-  if(az&&(az[1]||"").length<=160)return {action:"read",title:az[1]?.trim()||"",number:Number(az[2])};
-  const named=input.match(/^find\s+(?:the\s+)?(.+?)\s+quiz\s+(?:and\s+)?(?:tell me(?:\s+what is)?|show me|show|give me|read)\s+(?:the\s+)?(?:problem|question|q)\s*#?\s*(100|[1-9]\d?)\s*[?.!]?$/i)
-    ||input.match(/^(?:show|read|give me|tell me)\s+(?:the\s+)?(?:problem|question|q)\s*#?\s*(100|[1-9]\d?)\s+(?:in|from|of)\s+(?:the\s+)?(.+?)\s+quiz\s*[?.!]?$/i);
-  if(named){const reverse=/^(?:show|read|give me|tell me)\b/i.test(input);const title=(reverse?named[2]:named[1]).trim();if(title.length<=160)return {action:"read",title,number:Number(reverse?named[1]:named[2])};}
-  const linked=input.match(/^(?:show|read|give me|tell me(?: what is)?)\s+(?:the\s+)?(?:problem|question|q)\s*#?\s*(100|[1-9]\d?)\s*[?.!]?$/i);
-  return linked?{action:"read",title:"",number:Number(linked[1])}:null;
-}
+export {localQuizRead};
+
 // Fetch only metadata from the authenticated owner's quiz catalogue. No
 // question text, answers, IDs, student details or chat transcript reach Mimo.
 const normalized=value=>String(value||"").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ı/g,"i").replace(/ə/g,"e");

@@ -23,7 +23,7 @@ if(x.schema&&window.holdRoute){
   return {status:window.holdRoute,threadId,requestId:x.request_id,
     ...(window.holdRoute==="completed"?{reply:"Reply received",saved:true}:{})};
 }
-if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"}]}};
+if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"},{quizId:"q2",title:"Functions – General Quiz"}]}};
 if(name==="api"&&x.action==="saveQuizDraft"){
   (window.saves??=[]).push(x);return {data:{draftVersion:4+window.saves.length}};
 }
@@ -173,6 +173,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.wait_for_function("""document.querySelector('img[alt="Question diagram 1"]')?.naturalWidth===1""")
   assert page.evaluate("reads[0].quizId==='q1' && reads[0].source==='published'")
   assert page.evaluate("reads[1].threadId && !('quizId' in reads[1]) && !('source' in reads[1])")
+  page.evaluate("window.routeRequests=0")
+  for text,n,quiz in [("general functions problem 5",5,"q2"),("Algebra quizinin 3-cü sualını göstər",3,"q1")]:
+   prompt.fill(text)
+   page.locator("#ai-send").click()
+   page.get_by_text("Saved question "+str(n),exact=True).first.wait_for()
+   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
+   assert page.evaluate("reads.at(-1).quizId")==quiz
+   assert page.evaluate("window.routeRequests")==0
   assert page.evaluate("!window.saves && !window.lastPayload")
   assert not page.locator('#draft-link').count()
   page.locator('#ai-prompt').fill('Find Algebra')

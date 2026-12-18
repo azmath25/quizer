@@ -171,3 +171,28 @@ test("a completed import can supply the first implicit read only for its owner",
   job.requestedBy=uid;
   assert.match((await read(17)).reply,/Draft i17/);
 });
+
+test("named question shortcuts bypass the router without swallowing edits or generation",async()=>{
+  for(const [message,title,number] of [
+    ["general functions problem 5","general functions",5],
+    ["Functions – General Quiz · Q5","Functions – General",5],
+    ["Algebra quizinin 3-cü sualını göstər","Algebra",3],
+    ["Algebra quiz 5","Algebra",5],
+    ["Algebra quizində sual 2","Algebra",2],
+    ["Funksiyalar testinin 2-ci sualını tap","Funksiyalar",2],
+  ])assert.deepEqual(await routeTurn(auth,{message,requestId:rid(number)},noAI,fail,noAI),{action:"read",title,number});
+  const {localQuizRead}=await import("../src/mimo/route-turn.js");
+  for(const input of ["Solve problem 5","Make Q29 harder","Algebra quiz 5-ci sualı dəyiş","Generate 5 questions","Algebra Q101","Algebra Q0"])
+    assert.equal(localQuizRead(input),null,input);
+});
+
+test("unordered title words only apply to reads and ambiguous matches need a choice",async()=>{
+  const {findDraft}=await import("../../js/services/chat-draft.js");
+  const quizzes=[{id:"one",title:"Functions – General Quiz"}];
+  const api=async()=>({items:quizzes});
+  const lookup=choose=>findDraft(api,"general functions",null,choose,{readOnly:true});
+  assert.equal((await lookup(noAI)).id,"one");
+  await assert.rejects(()=>findDraft(api,"general functions",null,noAI),/No matching/);
+  quizzes.push({id:"two",title:"Functions General Practice"});
+  assert.equal(await lookup(rows=>rows.length),2);
+});

@@ -1,3 +1,4 @@
+import {localQuizRead} from "../../shared/quiz-intent.js";
 import {quizProgress,progressText} from "../../shared/quiz-fulfillment.js";
 import {appendQuizFigures} from "../components/quiz-read-figures.js";
 import {rowActionMenu,actionMenuOpen,closeActionMenu} from "../components/action-menu.js";
@@ -1101,7 +1102,8 @@ async function autoTurn(message,file){
       busyChat=false;$("ai-send").disabled=false;
       return file?await sendAttachment(file,direct[2],mode):await sendText(direct[2],"",mode);
     }
-    const plan=imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:
+    const read=!file&&localQuizRead(message);
+    const plan=read?.title?read:imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:
       await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:threadId||null,attachmentKind:file?(file.type==="application/pdf"||/\.pdf$/i.test(file.name)?"pdf":"image"):null});
     if(!current())return;
     if(plan.action==="workflow"){
@@ -1115,7 +1117,7 @@ async function autoTurn(message,file){
       return await sendText(message,"",modeFor(plan.capability));
     }
     if(plan.action==="read"&&!file){
-      const quiz=!plan.title.trim()?{}:await findDraft(api,plan.title,linkedDraft,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1]);
+      const quiz=!plan.title.trim()?{}:await findDraft(api,plan.title,linkedDraft,rows=>rows[Number(window.prompt("Choose the quiz number:\n"+rows.map((q,i)=>(i+1)+". "+q.title).join("\n")))-1],{readOnly:true});
       if(!quiz||!current())return;
       const requestId=crypto.randomUUID();
       const answer=await teacherChatHistory("draft.read",{...(quiz.id?{quizId:quiz.id}:{}),...(plan.source?{source:plan.source}:{}),threadId,number:plan.number,message,requestId});

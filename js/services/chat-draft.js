@@ -3,19 +3,28 @@ import {applyPlan,checkDiagramReferences} from "./draft-plan.js";
 import {privateDiagramCopy} from "../components/preview-images.js";
 
 const normalize=s=>s.trim().toLowerCase().normalize("NFC");
-export async function findDraft(api,title,linked,choose){
+const words=s=>normalize(s).normalize("NFKD").replace(/\p{M}/gu,"").replace(/ı/g,"i").match(/[\p{L}\p{N}]+/gu)||[];
+export async function findDraft(api,title,linked,choose,{readOnly=false}={}){
   if(!title.trim()){
     if(!linked)throw Error("Name the quiz you want to edit first.");
     return linked;
   }
   let cursor;
-  const matches=[];
+  const matches=[],unordered=[];
+  const terms=readOnly?words(title):[];
   do{
     const page=await api("listMyQuizzes",{limit:20,lifecycle:"active",...(cursor?{cursor}:{})});
-    for(const q of page.items)if(normalize(q.title||"").includes(normalize(title)))
-      matches.push({id:q.quizId??q.id,title:q.title});
+    for(const q of page.items){
+      const candidate={id:q.quizId??q.id,title:q.title};
+      if(normalize(q.title||"").includes(normalize(title)))matches.push(candidate);
+      else if(terms.length){
+        const tokens=words(q.title||"");
+        if(terms.every(term=>tokens.includes(term)))unordered.push(candidate);
+      }
+    }
     cursor=page.nextCursor;
   }while(cursor);
+  if(!matches.length)matches.push(...unordered);
   if(!matches.length)throw Error("No matching quiz in My quizzes.");
   const exact=matches.filter(q=>normalize(q.title)===normalize(title));
   const choices=exact.length?exact:matches;
