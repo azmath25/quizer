@@ -1,3 +1,4 @@
+import {MAX_REPLY_CHARS} from "./reply-limit.js";
 import {createHash,randomUUID} from "node:crypto";
 import {quizRetention,threadFence,terminalQuiz,expiredQuiz} from "./quiz-retention.js";
 import {createMimoClient} from "./client.js";
@@ -90,7 +91,7 @@ export function chatJobs({db,store,projectKey,fetchImpl,fail,now=Date.now,accoun
     if(run.runId!==row.runId)fail("MIMO_INVALID_RESPONSE");
     if(run.status==="completed"&&stop)return read(uid,requestId);
     const reply=run.output?.exports?.reply;
-    const status=run.status==="completed"?(typeof reply==="string"&&reply.trim()&&reply.length<=14000?"completed":"attention"):
+    const status=run.status==="completed"?(typeof reply==="string"&&reply.trim()&&reply.length<=MAX_REPLY_CHARS?"completed":"attention"):
       ["cancelled","failed","attention","waiting_for_review"].includes(run.status)?run.status:"running";
     if(["running","waiting_for_review"].includes(status)){
       if(row.status===status)return receipt(row);

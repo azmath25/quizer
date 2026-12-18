@@ -58,7 +58,7 @@ test("malformed ownership IDs, oversized content and invalid limit are refused",
   await assert.rejects(store.getThread(UID,".."),AiMemoryError);
   await assert.rejects(store.listThreads(UID,500),AiMemoryError);
   await assert.rejects(store.saveTurn({
-    uid:UID,threadId:THREAD,requestId,message:"Hello",reply:"x".repeat(15000),
+    uid:UID,threadId:THREAD,requestId,message:"Hello",reply:"x".repeat(120001),
   }),AiMemoryError);
   assert.equal(pool.calls.length,0);
 });
@@ -124,4 +124,13 @@ test("compact chat reads at most four messages while history and revision keep t
   await store.getThread(UID,THREAD);
   assert.deepEqual(pool.calls.filter(c=>c.sql.includes("FROM quizer_ai.messages"))
     .map(c=>c.sql.match(/LIMIT (\d+)/)[1]),["4","51"]);
+});
+
+test("long assistant replies are stored intact and input size stays bounded",async()=>{
+  const pool=fakePool(),store=createAiMemoryStore({pool});
+  const turn={uid:UID,threadId:THREAD,requestId,message:"Draw",reply:"x".repeat(120000)};
+  await store.saveTurn(turn);
+  assert.ok(pool.calls.some(c=>c.params?.includes(turn.reply)));
+  await assert.rejects(store.saveTurn({...turn,reply:turn.reply+"x"}),AiMemoryError);
+  await assert.rejects(store.saveTurn({...turn,message:"x".repeat(3001)}),AiMemoryError);
 });

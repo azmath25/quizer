@@ -1,3 +1,4 @@
+import {MAX_REPLY_CHARS} from "./reply-limit.js";
 /**
  * Server-only, owner-scoped Neon memory. The browser never receives a URL,
  * credentials or direct SQL access. No public/quizzes tables are touched.
@@ -140,7 +141,7 @@ export function createAiMemoryStore({connectionString, pool} = {}) {
       const id = threadId ? identifier(threadId) : randomUUID();
       string(requestId,100);
       const input = string(message,3000);
-      const output = string(reply,14000);
+      const output = string(reply,MAX_REPLY_CHARS);
       if (runId != null) string(runId,128);
       if(imageAssetId!==null&&!/^[A-Za-z0-9_-]{1,128}$/.test(imageAssetId))invalid();
       if(imageJobId!==null&&!/^[a-f0-9]{64}$/.test(imageJobId))invalid();

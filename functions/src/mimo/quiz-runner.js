@@ -1,3 +1,4 @@
+import {MAX_REPLY_CHARS} from "./reply-limit.js";
 // One scheduler tick may submit at most one previously unclaimed batch.
 // Never call Mimo inside a Firestore transaction or retry an ambiguous POST.
 import {terminalQuiz,expiredQuiz} from "./quiz-retention.js";
@@ -101,7 +102,7 @@ export function quizRunner({db,store,projectKey,fetchImpl,now,account,fail}){
       if(run.runId!==item.runId||run.version!=null&&run.version!==row.policy.version)return update("attention",0,"RUN_MISMATCH");
       if(["queued","accepted","pending","running","processing"].includes(run.status))return update("running");
       if(run.status==="waiting_for_review")return update("waiting_for_review",60000);
-      if(run.status!=="completed"||typeof run.output?.exports?.reply!=="string"||run.output.exports.reply.length>14000)
+      if(run.status!=="completed"||typeof run.output?.exports?.reply!=="string"||run.output.exports.reply.length>MAX_REPLY_CHARS)
         return update("attention",0,run.status==="completed"?"MIMO_INVALID_RESPONSE":"RUN_FAILED");
       p=await tasks.complete({...item,reply:run.output.exports.reply,usageRunId:run.usageRunId});
     }

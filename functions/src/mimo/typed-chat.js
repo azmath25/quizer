@@ -1,3 +1,4 @@
+import {MAX_REPLY_CHARS} from "./reply-limit.js";
 /** Server-owned graph for one teacher turn. The browser never supplies a graph or grant. */
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const flow="quizer_teacher_turn";
@@ -62,7 +63,7 @@ export function typedChat(cfg,request,invalid){
          out.execution?.task_id!==ref.revision_id||out.revision?.revision_id!==ref.revision_id||
          out.output_id!==ref.output_id||out.validation?.schema_valid!==true||
          out.quality?.needs_review!==false||typeof out.data?.text!=="string"||
-         !out.data.text.trim()||out.data.text.length>14000)invalid();
+         !out.data.text.trim()||out.data.text.length>MAX_REPLY_CHARS)invalid();
       const usageRunId=out.execution.run_id;
       return {...result,...(typeof usageRunId==="string"&&uuid.test(usageRunId)?{usageRunId}:{}),
         output:{exports:{reply:out.data.text}}};

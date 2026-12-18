@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,100}$/;
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_JSON_BYTES = 65_536;
+const MAX_JSON_BYTES = 2 * 1024 * 1024; // bounded JSON including repeated exports and escaped TeX
 
 export class MimoTransportError extends Error {
   constructor(code) {

@@ -86,7 +86,7 @@ test('ambiguous POST failure is not retried automatically',async()=>{
 });
 
 test('response size and response type are bounded',async()=>{
-  const big=createMimoClient({...base,fetchImpl:async()=>json({id:RUN_ID,status:'done',output:'a'.repeat(65537)})});
+  const big=createMimoClient({...base,fetchImpl:async()=>json({id:RUN_ID,status:'done',output:'a'.repeat(2*1024*1024+1)})});
   await assert.rejects(big.start({uid:'u',requestId:'abcdefghijklmnop',input:'hello'}),{code:'MIMO_INVALID_RESPONSE'});
   const html=createMimoClient({...base,fetchImpl:async()=>new Response('<html>error</html>')});
   await assert.rejects(html.start({uid:'u',requestId:'abcdefghijklmnop',input:'hello'}),{code:'MIMO_INVALID_RESPONSE'});

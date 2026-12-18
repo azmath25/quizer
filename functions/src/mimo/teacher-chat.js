@@ -1,3 +1,4 @@
+import {MAX_REPLY_CHARS} from "./reply-limit.js";
 import {workflowPolicy} from "./workflow-policy.js";
 /**
  * Isolated, teacher-only proof-of-concept:
@@ -68,7 +69,7 @@ function authorize(auth, role, binding) {
 function requireReply(result) {
   if (result.status !== "completed") fail("MIMO_NOT_COMPLETED");
   const reply = result.output?.exports?.reply;
-  if (typeof reply !== "string" || !reply.trim() || reply.length > 14000)
+  if (typeof reply !== "string" || !reply.trim() || reply.length > MAX_REPLY_CHARS)
     fail("MIMO_INVALID_RESPONSE");
   return reply;
 }
