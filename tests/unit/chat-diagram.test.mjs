@@ -19,3 +19,29 @@ test("recognize descriptions without intercepting quiz lookup, solving or explan
   for(const prompt of ["general functions problem 5","bu şəklə uyğun sual yarat","explain how to draw a circle","şəkil çəkmə","çevrə nədir?"])
     assert.equal(drawingRequest(prompt),false,prompt);
 });
+import {simpleDrawing,drawingFollowup,diagramReply} from "../../js/components/chat-diagram.js";
+test("external tangency is exact for default and random radii",()=>{
+  const prompt="iki toxunan çevrə çək";
+  assert.equal(drawingFollowup("random",[{role:"user",content:prompt},{role:"assistant",content:"Which radii?"}]),prompt);
+  assert.equal(drawingFollowup("random",[{role:"user",content:"hello"}]),"");
+  for(const random of [false,true]){
+    const d=simpleDrawing(prompt,random);
+    const [a,b]=d.shapes;
+    assert.equal(Math.hypot(a[1]-b[1],a[2]-b[2]),a[3]+b[3]);
+    assert.deepEqual(diagramReply("Drawing:\n\x60\x60\x60json\n"+JSON.stringify(d)+"\n\x60\x60\x60"),d);
+  }
+  assert.equal(simpleDrawing("draw two tangent circles with radii 3 and 5"),null);
+  assert.equal(simpleDrawing("iki daxildən toxunan çevrə çək"),null);
+});
+test("coordinate diagrams preserve radii, position, y orientation and separation",()=>{
+  for(const prompt of ["mərkəzləri 1,1 və 5,6 olan və radiuskarl 2 və 3 olan iki çevrə çək",
+    "mərkəzləri 1,1 və 5,6 olan radiusları isə 2 və 3 olan iki çevrə çək",
+    "draw two circles with centers (1,1) and (5,6) and radii 2 and 3"]){
+    const [a,b]=simpleDrawing(prompt).shapes;
+    assert.equal(a[3]/b[3],2/3);
+    assert.equal(b[1]-a[1],4*a[3]/2);
+    assert.equal(a[2]-b[2],5*a[3]/2);
+    assert.ok(Math.hypot(a[1]-b[1],a[2]-b[2])>a[3]+b[3]);
+  }
+  assert.equal(simpleDrawing("draw two circles with centers (1,1) and (5,6) and radii -2 and 3"),null);
+});

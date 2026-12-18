@@ -2,7 +2,7 @@ import {localQuizRead} from "../../shared/quiz-intent.js";
 import {quizProgress,progressText} from "../../shared/quiz-fulfillment.js";
 import {appendQuizFigures} from "../components/quiz-read-figures.js";
 import {rowActionMenu,actionMenuOpen,closeActionMenu} from "../components/action-menu.js";
-import {chatDiagram,parseDiagram,drawingRequest,drawingFormat} from "../components/chat-diagram.js";
+import {chatDiagram,diagramReply,drawingRequest,drawingFormat,simpleDrawing,drawingFollowup} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
@@ -725,8 +725,7 @@ function decorateMessage(m,body,actions){
         button.onclick=()=>renderTikz(source);actions.append(button);
       }
     }
-    const drawing=role==="assistant"&&["image.understand","chat.general"].includes(m.capability)&&parseDiagram(
-      String(m.content||"").trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,"$1"));
+    const drawing=role==="assistant"&&["image.understand","chat.general"].includes(m.capability)&&diagramReply(m.content);
     if(drawing){
       const attach=file=>{
         const photo=$("ai-chat-photo"),input=$("ai-prompt");
@@ -1232,12 +1231,23 @@ async function submitChatTurn(){
   if(studioMode==="diagram"&&(file||attachedSource||selectedImage)){
     status("Describe the diagram in text, or choose Auto for attachments.",true);return;
   }
+  const previousDrawing=drawingFollowup(prompt,messages);
   if(prompt&&!file&&!attachedSource&&!selectedImage&&!revisionOf&&!quizSelection.size&&
-      (studioMode==="diagram"||(["auto","chat"].includes(studioMode)&&drawingRequest(prompt)))){
+      (studioMode==="diagram"||(["auto","chat"].includes(studioMode)&&(previousDrawing||drawingRequest(prompt))))){
+    const local=simpleDrawing(previousDrawing||prompt,!!previousDrawing);
+    if(local){
+      $("ai-prompt").value="";
+      unsentDraft=null;
+      messages.push({role:"user",content:prompt,capability:"chat.general"},
+        {role:"assistant",content:JSON.stringify(local),capability:"chat.general"});
+      drawMessages();
+      status("Drawn locally. Download the PNG to keep it.");
+      return true;
+    }
     const tikz=getSession().role==="admin"&&/tikz/i.test(prompt);
     return sendText(prompt,tikz
       ?"Return one complete fenced latex block containing a single tikzpicture. Use only TikZ with calc, 3d, positioning, arrows.meta, angles and quotes. Construct coordinates from the constraints. Check labels and proportions. No external files, macros or preamble."
-      :drawingFormat,"diagram");
+      :drawingFormat+(previousDrawing?"\nUse arbitrary suitable dimensions for this earlier drawing request: "+previousDrawing.slice(0,800):""),"diagram");
   }
   if(attachedSource&&!file){
     if(!prompt){status("Ask a question about the document.");return;}
