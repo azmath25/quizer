@@ -3,7 +3,33 @@ import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { activate } from '@controller/ai-studio'
 import { onLeave } from '@app/core/router.js'
+import {
+  ChartColumn, Archive, ArrowDown, ArrowUp, BookOpenText, Braces, Check, ChevronDown, ChevronRight,
+  ClipboardCheck, Copy, Download, Ellipsis, FileText, History as HistoryIcon,
+  Image as ImageIcon, Lightbulb, Link2, ListChecks, MessageSquare, PanelLeft, Paperclip, Pencil,
+  PenTool, Plus, RefreshCw, Scissors, Search, Send, Settings2, Shapes, ShieldCheck,
+  Sigma, Sparkles, Pin, PinOff, X,
+} from 'lucide-react'
+import { bindStudioPanels } from './studio-panels'
 import markup from '../../ai.html?raw'
+
+// A single Lucide sprite serves the HTML template, controller and React views.
+const glyphs = {
+  archive: Archive, chat: MessageSquare, check: Check, chevron: ChevronRight, clock: HistoryIcon,
+  copy: Copy, designer: PenTool, diagram: Shapes, doc: FileText, down: ArrowDown, download: Download,
+  edit: Pencil, expand: ChevronDown, hint: Lightbulb, image: ImageIcon, latex: Braces, link: Link2,
+  math: Sigma, more: Ellipsis, panel: PanelLeft, paperclip: Paperclip, pin: Pin, plus: Plus,
+  quiz: ListChecks, retry: RefreshCw, review: ClipboardCheck, search: Search, send: Send,
+  settings: Settings2, shield: ShieldCheck, snip: Scissors, source: BookOpenText, spark: Sparkles,
+  usage: ChartColumn, unpin: PinOff, up: ArrowUp, x: X,
+}
+function StudioIcons() {
+  return Object.entries(glyphs).map(([name, Glyph]) => (
+    <symbol key={name} id={'ic-' + name} viewBox="0 0 24 24">
+      <Glyph size={24} strokeWidth="inherit" />
+    </symbol>
+  ))
+}
 
 // Keep the static workspace mounted across route changes and list refreshes.
 const roots = new WeakMap<HTMLElement, Root>()
@@ -60,11 +86,11 @@ function History({ rows }: { rows: Thread[] }) {
           <button
             type="button"
             className={'pin-btn' + (r.pinned ? ' pinned' : '')}
-            title="Pin on this device"
+            title={r.pinned ? 'Unpin on this device' : 'Pin on this device'}
             aria-label={(r.pinned ? 'Unpin ' : 'Pin ') + r.title}
             onClick={r.pin}
           >
-            <Icon name="pin" small />
+            <Icon name={r.pinned ? 'unpin' : 'pin'} small />
           </button>
         )}
       </div>
@@ -92,7 +118,7 @@ function Documents({ rows, empty, retry, create, more }: Library) {
             aria-current={r.active}
             onClick={r.open}
           >
-            <Icon name={r.batch ? 'doc' : 'clock'} />
+            <Icon name={r.batch ? 'doc' : 'image'} />
             <span className="document-name">
               <strong>{r.title}</strong>
               <small>{r.when}</small>
@@ -298,14 +324,14 @@ function ChatHeader(props: HeaderProps) {
         </button>
         {!props.menu && (
           <details className="chat-options" ref={details}>
-            <summary aria-label="Conversation actions">More ⋯</summary>
+            <summary aria-label="Conversation actions" title="Conversation actions"><Icon name="more" /></summary>
             <div className="chat-actions">
               <button
                 type="button"
                 title="Pin this conversation on this device"
                 onClick={() => run(props.pin)}
               >
-                <Icon name="pin" small /> {props.pinned ? 'Unpin' : 'Pin'}
+                <Icon name={props.pinned ? 'unpin' : 'pin'} small /> {props.pinned ? 'Unpin' : 'Pin'}
               </button>
               <button type="button" title="Rename on this device" onClick={() => run(props.rename)}>
                 <Icon name="edit" small /> Rename
@@ -335,6 +361,7 @@ function Composer() {
           className="compose-btn"
           type="button"
           data-act="attach"
+          aria-label="Attach a PDF or image"
           title="Attach a PDF page or image for private extraction"
         >
           <Icon name="paperclip" small />
@@ -343,6 +370,7 @@ function Composer() {
         <button
           className="compose-btn"
           id="ai-snip-math"
+          aria-label="Snip visible math"
           type="button"
           title="Snip visible page text and recover MathJax LaTeX"
         >
@@ -357,7 +385,7 @@ function Composer() {
           aria-label="Choose assistant mode"
         >
           <span id="compose-mode">General chat</span>
-          <Icon name="chevron" small />
+          <Icon name="expand" small />
         </button>
         <button className="send" id="ai-send" type="submit" aria-label="Send message" title="Send · Enter">
           <Icon name="send" />
@@ -453,7 +481,7 @@ export const studio = {
           </section>
         ))}
         {limited && (
-          <p className="ai-related-empty">Showing a limited selection. Open AI runs for the full list.</p>
+          <p className="ai-related-empty">More tasks are available in AI usage summary.</p>
         )}
         {error && (
           <p className="ai-related-empty">Linked work could not refresh. Existing links are retained.</p>
@@ -472,6 +500,9 @@ export function mount(root: HTMLElement, session: Session) {
     host.id = 'studio-host'
     host.append(template.content.cloneNode(true))
     document.body.append(host)
+    const sprite = createRoot(host.querySelector('#studio-icons')!)
+    flushSync(() => sprite.render(<StudioIcons />))
+    bindStudioPanels(host)
   }
   const main = root.closest('main')!
   main.hidden = true

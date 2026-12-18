@@ -266,8 +266,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   search.press("Escape")
   assert not search.is_visible()
   page.locator('#ai-tab-history').click()
+  page.locator('.usage-summary').wait_for()
+  assert page.locator('.usage-summary strong').all_text_contents()==['1','1','0']
+  assert not page.locator('.usage-history').evaluate('(el)=>el.open')
+  page.locator('.usage-history summary').click()
   page.get_by_text('Quiz imports and exports').wait_for()
   assert not page.locator('#ai-document-archive').is_visible()
+  page.locator('.ai-history-job').nth(1).wait_for()
   assert page.locator('.ai-history-job').count()==2
   page.get_by_text("Submission unconfirmed.",exact=False).first.wait_for()
   if width==390:
@@ -286,8 +291,9 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.locator('.ai-history-job').count()==0
   page.locator('[data-phase="all"].mini-btn').click()
   assert page.evaluate('document.documentElement.scrollWidth')<=width
+  if width<=760: page.locator('#app [data-act=sidebar]').first.click()
   page.locator('#ai-tab-jobs').click()
-  page.locator('.job-select').first.click()
+  page.locator('#studio-history .job-select').first.click()
   page.get_by_text('Open quiz',exact=True).wait_for()
   assert page.locator('a[href="upload.html?id=cloud-001"]').count()==1
   page.evaluate("window.timeoutFixture=true")
@@ -311,6 +317,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.evaluate('window.exportArgs')==dict(quizId="quiz_saved",draftVersion=4)
   assert not page.evaluate("window.unexpectedApi"),page.evaluate("window.unexpectedApi")
   page.locator(".quizer-print-dialog").get_by_text("Close",exact=True).click()
+  if width<=760: page.locator('#app [data-act=sidebar]').first.click()
   page.locator('#ai-tab-chat').click()
   page.wait_for_function("!document.querySelector('#ai-chat-form').hasAttribute('aria-busy')")
   page.locator('#ai-new-chat').evaluate("(button)=>button.click()")

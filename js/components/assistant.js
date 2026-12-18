@@ -333,7 +333,7 @@ async function send(message) {
       }catch(error){
         if(!current()||!busy||state.messages.at(-1)!==row)return;
         stop.disabled=false;
-        toast("Could not confirm cancellation. Check AI runs.",{tone:"error"});
+        toast("Could not confirm cancellation. Check AI usage summary.",{tone:"error"});
       }
     };
     const until=Date.now()+180000;

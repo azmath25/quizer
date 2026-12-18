@@ -59,7 +59,7 @@ test("P1 Axiom-inspired single-page layout retains real services",()=>{
   assert.match(page,/id="ai-job-form"/);
   assert.match(page,/id="ai-messages"/);
   assert.match(page,/assets\/css\/ai-workspace-native\.css/);
-  assert.match(css,/248px minmax\(0,1fr\)/);
+  assert.ok(css.includes("var(--history-width,304px) minmax(0,1fr)"));
   assert.match(css,/@media\(max-width:760px\)/);
   assert.match(client,/function openCommands\(/);
   assert.match(client,/STUDIO_COMMANDS/);

@@ -35,6 +35,32 @@ with sync_playwright() as pw:
         page.get_by_text("Saved chat",exact=True).wait_for()
         page.locator(".history-open").first.click()
         page.get_by_text("A saved answer.",exact=True).wait_for()
+        assert page.locator("#ai-related-panel").is_hidden()
+        assert page.evaluate("""[...document.querySelectorAll('#app .ico use')].every(u=>document.querySelector(u.getAttribute('href')))""")
+        page.evaluate("document.documentElement.style.setProperty('--text-scale','1.25')")
+        for selector in ["#ai-prompt", ".msg-body"]:
+            assert page.locator(selector).first.evaluate("el=>getComputedStyle(el).fontSize")=="20px"
+        page.evaluate("document.documentElement.style.removeProperty('--text-scale')")
+        if width>1100:
+            page.locator("#ai-related-toggle").click()
+            for panel, initial, step in [("#studio-history",304,50),("#ai-related-panel",288,-50)]:
+                grip=page.locator(panel+" .panel-grip")
+                rect=grip.bounding_box()
+                page.mouse.move(rect["x"]+5,rect["y"]+120)
+                page.mouse.down()
+                page.mouse.move(rect["x"]+5+step,rect["y"]+120)
+                page.mouse.up()
+                assert page.locator(panel).bounding_box()["width"]==initial+50
+                toggle=page.locator("#app [data-act=sidebar]")
+                toggle.click()
+                assert page.locator("#studio-history").is_hidden()
+                assert toggle.get_attribute("aria-expanded")=="false"
+                assert page.locator("#ai-related-panel").is_visible()
+                toggle.click()
+                assert page.locator(panel).bounding_box()["width"]==initial+50
+                grip.press("Enter")
+                assert page.locator(panel).bounding_box()["width"]==initial
+            page.locator("#ai-related-close").click()
         page.locator("#ai-prompt").fill("Unsent text")
         page.evaluate("window.studioForm=document.querySelector('#ai-chat-form')")
         reads = page.evaluate("reads.filter(x=>x.action==='chat.list'||x.action==='chat.get').length")
@@ -63,6 +89,7 @@ with sync_playwright() as pw:
         page.locator('#account-link').click()
         page.locator('main a[href="ai.html?mode=job"]').click()
         page.locator("#ai-jobs-panel").wait_for()
+        if width<=760: page.locator("#app [data-act=sidebar]").first.click()
         page.locator("#ai-tab-chat").click()
         assert page.locator("#ai-prompt").input_value() == "Unsent text"
         assert page.evaluate("window.authStarts") == 1

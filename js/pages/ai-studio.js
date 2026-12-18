@@ -87,16 +87,16 @@ const capabilities={chat:"chat.general",solver:"math.solve",hint:"math.hint",pro
 let available=new Set(),revisionOf=null,pendingRequest=null;
 const modeFor=id=>Object.keys(capabilities).find(k=>capabilities[k]===id)||"chat";
 let linkedDraft=null,autoAvailable=false,directImage=false,quizBatches=false;
-let relatedOpen=innerWidth>1100,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedImports=[],relatedLimited=false,relatedQuizzes=[],relatedBusy=false,relatedError=false;
+let relatedOpen=false,relatedVersion=0,relatedPendingThread=null,relatedJobs=[],relatedDocs=[],relatedImports=[],relatedLimited=false,relatedQuizzes=[],relatedBusy=false,relatedError=false;
 const MODES={
-  auto:{name:"Auto",icon:"chat",desc:"Chat, choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
-  diagram:{name:"Diagram generator",icon:"doc",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
-  hint:{name:"Hint",icon:"math",desc:"Get the next step without revealing the solution.",placeholder:"Where are you stuck?"},
+  auto:{name:"Auto",icon:"spark",desc:"Chat, choose a workflow or edit a private draft. Use /solve, /quiz or /hint to skip the routing call.",placeholder:"Find a quiz by name or ask a question…"},
+  diagram:{name:"Diagram generator",icon:"diagram",desc:"Unavailable. Use Documents to reconstruct diagrams from a PDF."},
+  hint:{name:"Hint",icon:"hint",desc:"Get the next step without revealing the solution.",placeholder:"Where are you stuck?"},
   proof:{name:"Proof review",icon:"review",desc:"Identify gaps and possible repairs.",placeholder:"Paste a proof…"},
-  designer:{name:"Problem design",icon:"quiz",desc:"Create one problem with a solution.",placeholder:"Describe a problem and difficulty…"},
-  latex:{name:"LaTeX",icon:"math",desc:"Check formatting without changing mathematics.",placeholder:"Paste LaTeX…"},
-  source:{name:"Discuss a page",icon:"doc",desc:"Attach a PDF page for a grounded reply.",placeholder:"Attach a PDF and ask about its contents…"},
-  image:{name:"Image",icon:"doc",desc:"Discuss mathematical content extracted from an image.",placeholder:"Attach an image and ask a question…"},
+  designer:{name:"Problem design",icon:"designer",desc:"Create one problem with a solution.",placeholder:"Describe a problem and difficulty…"},
+  latex:{name:"LaTeX",icon:"latex",desc:"Check formatting without changing mathematics.",placeholder:"Paste LaTeX…"},
+  source:{name:"Discuss a page",icon:"source",desc:"Attach a PDF page for a grounded reply.",placeholder:"Attach a PDF and ask about its contents…"},
+  image:{name:"Image",icon:"image",desc:"Discuss mathematical content extracted from an image.",placeholder:"Attach an image and ask a question…"},
   chat:{name:"General chat",icon:"chat",desc:"Think, explain, brainstorm and plan.",placeholder:"Message the assistant...",
     prompts:[["Understand a concept","Explain a difficult mathematical concept with examples"],["Plan a lesson","Outline a lesson on modular arithmetic"],["Explore an idea","Brainstorm an original olympiad problem"],["Compare methods","Compare two different solution methods"]]},
   solver:{name:"Problem solver",icon:"math",desc:"Reason through mathematics, notation and proofs.",placeholder:"Enter a problem or a LaTeX expression...",
@@ -304,8 +304,8 @@ function applyStudioLayout(){
   // One document workspace; the old duplicate inspector stays inert.
   inspectorVisible=false;
   app.classList.remove("show-inspector");
-  $("shell").style.gridTemplateColumns="";
   const chat=!app.classList.contains("documents-mode");
+  if(!chat)relatedOpen=false;
   const shown=chat&&relatedOpen;
   $("ai-related-panel").hidden=!shown;app.classList.toggle("show-related",shown);
   $("ai-related-toggle").hidden=!chat;$("ai-related-toggle").setAttribute("aria-expanded",String(shown));
@@ -338,9 +338,9 @@ function safeError(err){
   const reason=String(err?.details?.reason||"");
   if(reason==="PREVIEW_GONE")return "This quiz preview has expired or was deleted.";
   if(reason==="CHECKPOINT_CORRUPT")return "Stored questions failed verification. Import stopped. Check the original job before retrying.";
-  if(reason==="TASK_CHANGED"||reason==="JOB_NOT_READY")return "This job changed. Refresh AI runs and check the latest result.";
+  if(reason==="TASK_CHANGED"||reason==="JOB_NOT_READY")return "This job changed. Refresh AI usage summary and check the latest result.";
   if(reason==="JOB_ACTIVE")return "Cancel the active generation before deleting it.";
-  if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open AI runs to check or stop it before sending again.";
+  if(reason==="CHAT_BUSY")return "Another AI reply is still processing. Open AI usage summary to check or stop it before sending again.";
   if(reason==="PUBLISHED_UNAVAILABLE")return "That question is unavailable in the published quiz. Check the number or ask for the draft.";
   if(reason==="DRAFT_CHANGED")return "Draft changed. Reopen the quiz before requesting edits.";
   if(reason==="DRAFT_SELECTION_LIMIT")return "AI edits support up to 60 questions. Specify the question numbers in a larger quiz.";
@@ -354,13 +354,17 @@ function activeTab(tab){
   clearTimeout(historyTimer);
   if(tab==="chat")++documentEpoch;
   const chat=tab==="chat";
-  $("ai-tab-history").classList.remove("active");$("ai-tab-history").setAttribute("aria-selected","false");
+  $("ai-tab-history").classList.remove("active");$("ai-tab-history").setAttribute("aria-pressed","false");
   clearTimeout(libraryTimer);clearTimeout(quizStatusTimer);
   $("ai-chat-panel").hidden=!chat;$("ai-jobs-panel").hidden=chat;
-  $("ai-tab-chat").setAttribute("aria-selected",String(chat));
-  $("ai-tab-jobs").setAttribute("aria-selected",String(!chat));
-  $("ai-tab-chat").classList.toggle("active",chat);
-  $("ai-tab-jobs").classList.toggle("active",!chat);
+  if(tab!=="history"){
+    $("studio-chats").hidden=!chat;
+    $("ai-document-library").hidden=chat;
+    $("ai-tab-chat").setAttribute("aria-selected",String(chat));
+    $("ai-tab-jobs").setAttribute("aria-selected",String(!chat));
+    $("ai-tab-chat").classList.toggle("active",chat);
+    $("ai-tab-jobs").classList.toggle("active",!chat);
+  }
   $("ai-pin-filter").classList.toggle("active",chat&&pinnedOnly);
   if(!chat)app.classList.remove("show-sidebar");
   app.classList.toggle("documents-mode",!chat);
@@ -383,19 +387,20 @@ function setDocumentView(view){
   documentView=view;
   clearTimeout(historyTimer);
   $("ai-jobs-panel").dataset.view=view;
-  $("ai-document-archive").hidden=view!=="library"||!chatManagement;
+  $("ai-document-archive").hidden=!chatManagement;
   $("ai-job-history").hidden=view!=="history";
   $("ai-tab-history").classList.toggle("active",view==="history");
-  $("ai-tab-history").setAttribute("aria-selected",String(view==="history"));
-  $("ai-document-library").hidden=view!=="library";
+  $("ai-tab-history").setAttribute("aria-pressed",String(view==="history"));
+
   $("ai-extraction-panel").hidden=view!=="new";
   $("ai-job-result").hidden=view!=="detail";
   $("ai-view-jobs").hidden=view==="library"||view==="history";
-  $("ai-library-refresh").hidden=view!=="library";
+
   $("ai-new-extraction").hidden=view==="new";
   $("ai-doc-title").textContent=view==="new"?"Create quiz":view==="detail"?"Document":"Documents";
-  $("ai-doc-description").textContent=view==="new"?"Upload your source to prepare a private quiz.":view==="detail"?"":"Upload a PDF, then open the resulting private quiz.";
+  $("ai-doc-description").textContent=view==="new"?"Upload your source to prepare a private quiz.":view==="detail"?"":"Choose a saved document or start a new quiz from a PDF.";
   $("ai-doc-description").hidden=view==="detail";
+  $("ai-return-chat").hidden=view!=="history";
   $("ai-new-extraction").hidden=view!=="library";
   clearTimeout(libraryTimer);clearTimeout(quizStatusTimer);
   if(view==="library")scheduleLibraryRefresh();
@@ -450,15 +455,15 @@ async function showHistory(quiet=false){
   if(quiet&&!visible())return;
   if(quiet&&actionMenuOpen()){clearTimeout(historyTimer);historyTimer=setTimeout(()=>void showHistory(true),2000);return;}
   if(!quiet){
-    activeTab("jobs");setDocumentView("history");
-    $("ai-tab-jobs").classList.remove("active");$("ai-tab-jobs").setAttribute("aria-selected","false");
-    $("ai-route-name").textContent="AI runs";
-    $("ai-doc-title").textContent="AI runs";$("ai-doc-description").hidden=true;
+    activeTab("history");setDocumentView("history");
+
+    $("ai-route-name").textContent="AI usage summary";
+    $("ai-doc-title").textContent="AI usage summary";$("ai-doc-description").hidden=true;
     setStudioURL("ai.html?mode=jobs");
   }
   clearTimeout(historyTimer);
   const epoch=documentEpoch,target=$("ai-job-history");
-  if(!quiet)target.replaceChildren(node("p","Loading jobs…","ai-muted"));
+  if(!quiet)target.replaceChildren(node("p","Loading usage…","ai-muted"));
   target.setAttribute("aria-busy","true");
   const [chats,docs]=await Promise.allSettled([pageJobs("chat",jobLists.chat),loadJobs()]);
   if(epoch!==documentEpoch||target.hidden)return;
@@ -542,24 +547,45 @@ async function showHistory(quiet=false){
   controls.append(query,refresh,link);
   const focused=target.contains(document.activeElement)&&document.activeElement.type==="search";
   const caret=focused?document.activeElement.selectionStart:0;
-  target.replaceChildren(controls,filters);
-  if(partial&&rows.length){summary.textContent="Some jobs could not load. Refresh to retry.";target.append(summary);}
-  target.append(results);
-  if([...jobPages.values()].some(p=>p.before))target.append(olderButton(true));
-  paint();target.setAttribute("aria-busy","false");
+  const usage=node("div","","usage-summary");
+  const documentsUnavailable=docs.status==="rejected"||jobListError;
+  for(const [label,glyph,count] of [
+    ["Chat tasks","chat",chats.status==="rejected"?null:rows.filter(j=>j.requestId).length],
+    ["Documents","doc",documentsUnavailable?null:rows.filter(j=>!j.requestId&&j.kind==="batch").length],
+    ["Images / pages","image",documentsUnavailable?null:rows.filter(j=>!j.requestId&&j.kind==="single").length]
+  ]){
+    const item=node("div");
+    item.append(icon(glyph),node("strong",count??"—"),node("span",label));
+    usage.append(item);
+  }
+  summary.textContent=partial?"Some activity is unavailable.":"Recent tasks, including archived items.";
+  const history=node("details","","usage-history");
+  history.open=Boolean(target.querySelector(".usage-history[open]"));
+  history.append(node("summary","Task history"),controls,filters,results);
+  if([...jobPages.values()].some(p=>p.before))history.append(olderButton(true));
+  if(history.open)paint();
+  else history.addEventListener("toggle",()=>{if(history.open)paint();},{once:true});
+  if(partial){
+    const retry=node("button","Retry","mini-btn");
+    retry.type="button";retry.onclick=()=>showHistory();
+    summary.append(" ",retry);
+  }
+  target.replaceChildren(usage,summary,history);
+  target.setAttribute("aria-busy","false");
   if(focused){query.focus({preventScroll:true});query.setSelectionRange(caret,caret);}
   if(visible()&&!partial&&rows.some(j=>jobPhase(j)==="active"))historyTimer=setTimeout(()=>{
     if(!document.hidden&&epoch===documentEpoch)void showHistory(true);
   },20000);
 }
 function openDocuments(){
-  $("ai-document-archive").hidden=!chatManagement||documentView!=="library";
+  $("ai-document-archive").hidden=!chatManagement;
   activeTab("jobs");setDocumentView("library");
   if((!jobsLoaded||Date.now()-jobsLoadedAt>30000)&&canUseMimoTeacherChat(getSession()))
     void loadJobs().catch(e=>status(safeError(e),true));
 }
 function openNewExtraction(){
   activeTab("jobs");setDocumentView("new");
+  if(!jobsLoaded&&canUseMimoTeacherChat(getSession()))void loadJobs().catch(e=>status(safeError(e),true));
   $("ai-job-file").focus();
 }
 function drawThreads(){
@@ -572,7 +598,7 @@ function drawThreads(){
   $("chat-count").textContent=String(threads.length);
   $("history-count").textContent=String(visible.length);
   $("history-label").textContent=archivedOnly?"Archived":pinnedOnly?"Pinned":"Conversations";
-  $("ai-document-archive").hidden=!chatManagement||documentView!=="library";
+  $("ai-document-archive").hidden=!chatManagement;
   $("ai-archive-chats").hidden=!chatManagement;$("ai-archive-chats").querySelector("span").textContent=archivedOnly?"Back to recent chats":"Archived chats";$("ai-more-chats").hidden=!chatHasMore;
   $("ai-pin-filter").setAttribute("aria-pressed",String(pinnedOnly));
   const grouped=!archivedOnly&&!pinnedOnly&&visible.some(isPinned);
@@ -852,6 +878,7 @@ async function loadThreads({append=false}={}){
 // clear a newer prompt, cancel its polling or unlock its send button.
 let threadNavigation=0;
 function detachChat(){
+  setRelatedOpen(false);
   linkedDraft=null;$("draft-link")?.remove();
   relatedVersion++;relatedPendingThread=null;relatedJobs=[];relatedDocs=[];relatedImports=[];relatedLimited=false;relatedQuizzes=[];relatedBusy=false;relatedError=false;
   quizSelection.clear();updateQuizSelection();
@@ -958,7 +985,7 @@ async function sendText(message,context="",chosenMode=studioMode){
           }
           drawMessages();
         }
-        const recovery=answer.progress?.accepted?" Open AI runs → Review saved questions.":"";
+        const recovery=answer.progress?.accepted?" Open AI usage summary → Task history → Review saved questions.":"";
         status(mimoJobMessage(answer)+recovery,true);return false;
       }
       if(!answer.reply){
@@ -1242,9 +1269,8 @@ function drawJobs(){
   ui.documents($("ai-library-list"),{
     rows:visible.map(job=>({
       id:job.jobId,state:job.state||"queued",phase:jobPhase(job),active:job.jobId===selectedJob,
-      batch:job.kind==="batch",title:job.displayName||job.fileName||job.jobId,
-      when:(job.kind==="batch"?"Document · ":"Image / page · ")+humanTime(job.createdAt)+
-        (job.kind==="batch"&&job.pageCount?" · "+(job.completed||0)+"/"+job.pageCount+" pages":""),
+      batch:job.kind==="batch",title:job.displayName||job.fileName||"Document",
+      when:humanTime(job.createdAt),
       label:draftLabel(job),open:()=>void selectJob(job.jobId,job),
       menu:chatManagement?()=>documentMenu(job):undefined
     })),
@@ -2127,7 +2153,7 @@ const STUDIO_COMMANDS=[
   {name:"Solve mathematics",hint:"Step-by-step mathematics",icon:"math",run:()=>{studioMode="solver";newThread();$("ai-prompt").focus();}},
   {name:"Review and audit",hint:"Check mathematics and wording",icon:"review",run:()=>{studioMode="review";newThread();$("ai-prompt").focus();}},
   {name:"Extract PDF or image",hint:"Start a private background job",icon:"doc",run:openNewExtraction},
-  {name:"AI runs",hint:"View chat and document progress",icon:"clock",run:()=>void showHistory()},
+  {name:"AI usage summary",hint:"Recent activity and task history",icon:"usage",run:()=>void showHistory()},
   {name:"Refresh saved chats",hint:"Read your Neon history",icon:"retry",run:()=>void loadThreads()},
   {name:"Import TXT / TeX",hint:"Add a local source to your draft without sending",icon:"doc",run:()=> $("ai-chat-text-file").click()},
   {name:"Snip visible math",hint:"Extract text and original MathJax source",icon:"snip",run:()=>{activeTab("chat");$("ai-snip-math").click();}},
@@ -2278,7 +2304,10 @@ function wireOriginalChrome(){
   app.addEventListener("click",event=>{
     const target=event.target.closest("[data-act]");if(!target)return;
     const act=target.dataset.act;
-    if(act==="sidebar"){if(innerWidth<=1100)setRelatedOpen(false);app.classList.add("show-sidebar");}
+    if(act==="sidebar"){
+      if(innerWidth<=1100)setRelatedOpen(false);
+      app.classList.toggle(innerWidth<=760?"show-sidebar":"sidebar-collapsed");
+    }
     else if(act==="close-drawers"){app.classList.remove("show-sidebar","show-inspector");
       if(innerWidth<=1180){inspectorVisible=false;setRelatedOpen(false);}}
     else if(act==="open-jobs"){openDocuments();}
@@ -2291,6 +2320,7 @@ function wireOriginalChrome(){
     else if(act==="commands")openCommands();
     else if(act==="search"){
       if(innerWidth<=760)app.classList.add("show-sidebar");
+      app.classList.remove("sidebar-collapsed");
       $("ai-chat-search").focus();
     }else if(act==="attach")$("ai-chat-photo").click();
   });
@@ -2306,7 +2336,7 @@ function boot(session){
     listen("ai-related-toggle","click",()=>setRelatedOpen(!relatedOpen));
     listen("ai-related-close","click",()=>setRelatedOpen(false));
     listen("ai-related-refresh","click",()=>void refreshRelated());
-    document.addEventListener("keydown",event=>{if(visible()&&event.key==="Escape"&&relatedOpen&&innerWidth<=1100)setRelatedOpen(false);});
+    document.addEventListener("keydown",event=>{if(visible()&&event.key==="Escape"){app.classList.remove("show-sidebar");if(relatedOpen&&innerWidth<=1100)setRelatedOpen(false);}});
     renderRelated();
     sourcePreview=mountLocalSourcePreview({
       input:$("ai-job-file"),container:$("ai-local-source-preview"),
@@ -2327,9 +2357,13 @@ function boot(session){
     listen("ai-chat-search","input",()=>{drawThreads();if(chatManagement){clearTimeout(chatSearchTimer);chatSearchTimer=setTimeout(()=>void loadThreads(),250);}});
     listen("ai-more-chats","click",()=>void loadThreads({append:true}));
     listen("ai-archive-chats","click",()=>{archivedOnly=!archivedOnly;pinnedOnly=false;$("ai-chat-search").value="";void loadThreads();});
-    listen("ai-tab-chat","click",()=>{pinnedOnly=false;activeTab("chat");drawThreads();if(!threads.length&&canUseMimoTeacherChat(getSession()))void loadThreads();});
-    listen("ai-tab-jobs","click",openDocuments);
-    listen("ai-tab-history","click",()=>void showHistory());
+    listen("ai-tab-chat","click",()=>{app.classList.remove("show-sidebar");pinnedOnly=false;activeTab("chat");drawThreads();if(!threads.length&&canUseMimoTeacherChat(getSession()))void loadThreads();});
+    listen("ai-tab-jobs","click",()=>{openDocuments();if(innerWidth<=760)app.classList.add("show-sidebar");});
+    listen("ai-tab-history","click",()=>{
+      if($("ai-tab-history").getAttribute("aria-pressed")!=="true")void showHistory();
+      else if($("studio-chats").hidden)openDocuments();
+      else activeTab("chat");
+    });
     listen("ai-destination","change",()=>{$("ai-start-job").textContent=$("ai-destination").value==="bank"?"Extract problems":"Create quiz";});
 
     listen("ai-new-extraction","click",openNewExtraction);
@@ -2384,6 +2418,7 @@ function boot(session){
       }
     });
     document.addEventListener("studio-hidden",()=>{
+      setRelatedOpen(false);app.classList.remove("show-sidebar");
       closeActionMenu();
       clearTimeout(libraryTimer);clearTimeout(historyTimer);clearTimeout(quizStatusTimer);
     });

@@ -124,7 +124,7 @@ test("Studio has one local mode switch and no third navigation visible by defaul
   assert.match(html, /id="ai-tab-history" class="studio-mode"/);
   assert.doesNotMatch(html, /<details class="ai-advanced-settings" open/);
   assert.match(html, /id="ai-view-jobs"/);
-  assert.match(read("assets/css/ai-workspace-native.css"), /documents-mode \.sidebar\{display:none\}/);
+  assert.doesNotMatch(read("assets/css/ai-workspace-native.css"), /documents-mode \.sidebar\{display:none\}/);
   assert.match(js, /app\.classList\.toggle\("documents-mode",!chat\)/);
   assert.match(js, /if\(!chat\)inspectorVisible=false/);
   assert.match(js, /app\.classList\.remove\("show-inspector"\)/);
