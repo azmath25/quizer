@@ -43,6 +43,7 @@
         <div id="studio-chats" role="tabpanel" aria-labelledby="ai-tab-chat">
         <div class="ai-chat-sidebar-primary">
           <button class="new axiom-new" id="ai-new-chat" type="button"><svg class="ico" aria-hidden="true"><use href="#ic-plus"/></svg> New chat</button>
+          <div id="studio-chat-tools" hidden></div>
 
         </div>
         <label class="side-search axiom-search"><svg class="ico sm" aria-hidden="true"><use href="#ic-search"/></svg><input id="ai-chat-search" type="search" placeholder="Search saved chats" autocomplete="off" aria-label="Search saved conversations"></label>
@@ -60,6 +61,7 @@
               <div class="ai-document-filters" role="group" aria-label="Document status"><button class="mini-btn" type="button" data-document-filter="all" aria-pressed="true">All</button><button class="mini-btn" type="button" data-document-filter="active" aria-pressed="false">Processing</button><button class="mini-btn" type="button" data-document-filter="attention" aria-pressed="false">Needs repair</button></div><div id="ai-library-list" aria-live="polite"></div>
             <div class="library-actions"><button class="mini-btn" id="ai-library-refresh" type="button" aria-label="Refresh documents" title="Refresh documents"><svg class="ico sm" aria-hidden="true"><use href="#ic-retry"/></svg></button><button class="mini-btn" id="ai-document-archive" type="button" hidden>Archived documents</button></div>
             </section>
+        <button id="ai-tab-history" class="studio-mode" type="button" aria-pressed="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-usage"/></svg> AI usage summary</button>
 <div class="panel-grip" role="separator" aria-orientation="vertical" aria-controls="studio-history" aria-label="Resize sidebar" title="Drag to resize · Double-click to reset" tabindex="0"></div>
       </div>
     </aside>
@@ -67,7 +69,7 @@
       <header class="topbar axiom-topbar">
         <div class="studio-actions">
           <button class="icon-btn sidebar-toggle" type="button" data-act="sidebar" aria-controls="studio-history" aria-expanded="false" aria-label="Open chats and documents"><svg class="ico" aria-hidden="true"><use href="#ic-panel"/></svg></button>
-          <button id="ai-tab-history" class="studio-mode" type="button" aria-pressed="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-usage"/></svg> AI usage summary</button>
+          <div class="conversation-head axiom-conversation-head" id="conversation-head" hidden><div class="current-title"><h1 id="studio-chat-title"></h1></div></div>
           <button id="ai-related-toggle" aria-label="Linked work" title="Linked work" class="studio-mode ai-related-toggle" type="button" aria-controls="ai-related-panel" aria-expanded="false"><svg class="ico sm" aria-hidden="true"><use href="#ic-link"/></svg><span>Linked work</span></button>
           <span id="ai-route-name" hidden>New chat</span>
         </div>
@@ -79,7 +81,6 @@
       </header>
       <main class="stage axiom-stage" id="workspace">
         <section id="ai-chat-panel" class="studio-chat-panel" aria-label="AI assistant conversation">
-          <div class="conversation-head axiom-conversation-head" id="conversation-head"></div>
           <div id="ai-find-bar" role="search" aria-label="Current conversation" hidden>
             <input id="ai-find" type="search" aria-label="Find in loaded messages" placeholder="Find in chat" autocomplete="off" maxlength="160">
             <span id="ai-find-count" role="status"></span>

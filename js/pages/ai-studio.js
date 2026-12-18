@@ -196,19 +196,22 @@ function closeFind(restoreFocus=false){
   $("ai-find").value="";
   $("ai-find-toggle")?.setAttribute("aria-expanded","false");
   findMessage();
-  if(restoreFocus)$("ai-find-toggle")?.focus();
+  if(restoreFocus)($("ai-find-toggle")?.getClientRects().length?$("ai-find-toggle"):$("ai-prompt"))?.focus();
 }
 function studioHead(){
   const current=threads.find(t=>t.id===threadId)||(currentThreadMeta?.id===threadId?currentThreadMeta:null),mode=MODES[studioMode]||MODES.chat;
   const head=$("conversation-head");
   // Empty chat has one entry point: the composer. No duplicate "New conversation"
   // heading, large welcome banner, or suggested-prompt tiles.
-  head.hidden=!threadId;
-  ui.header(head,{
-    title:current?displayTitle(current):"Conversation",symbol:mode.icon,
+  head.hidden=!threadId||$("ai-chat-panel").hidden;
+  const title=$("studio-chat-title"),tools=$("studio-chat-tools");
+  title.textContent=title.title=current?displayTitle(current):"Conversation";
+  tools.hidden=head.hidden;
+  ui.header(tools,{
     search:!$("ai-find-bar").hidden,pinned:pins.has(threadId),canExport:!!messages.length,
     menu:chatManagement&&current?()=>conversationMenu(current):undefined,
     find(toggle){
+      app.classList.remove("show-sidebar");
       if(!$("ai-find-bar").hidden)return closeFind(true);
       $("ai-find-bar").hidden=false;toggle.setAttribute("aria-expanded","true");
       findMessage();$("ai-find").focus();
@@ -306,6 +309,8 @@ function applyStudioLayout(){
   app.classList.remove("show-inspector");
   const chat=!app.classList.contains("documents-mode");
   if(!chat)relatedOpen=false;
+  $("conversation-head").hidden=!chat||!threadId;
+  $("studio-chat-tools").hidden=!chat||!threadId;
   const shown=chat&&relatedOpen;
   $("ai-related-panel").hidden=!shown;app.classList.toggle("show-related",shown);
   $("ai-related-toggle").hidden=!chat;$("ai-related-toggle").setAttribute("aria-expanded",String(shown));

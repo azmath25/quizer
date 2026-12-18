@@ -35,6 +35,9 @@ with sync_playwright() as pw:
         page.get_by_text("Saved chat",exact=True).wait_for()
         page.locator(".history-open").first.click()
         page.get_by_text("A saved answer.",exact=True).wait_for()
+        assert page.locator(".studio-actions h1").inner_text()=="Saved chat"
+        assert page.locator("#studio-history #ai-tab-history").count()==1
+        assert page.locator(".studio-actions #ai-related-toggle").is_visible()
         assert page.locator("#ai-related-panel").is_hidden()
         assert page.evaluate("""[...document.querySelectorAll('#app .ico use')].every(u=>document.querySelector(u.getAttribute('href')))""")
         page.evaluate("document.documentElement.style.setProperty('--text-scale','1.25')")

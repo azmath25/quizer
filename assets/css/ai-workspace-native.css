@@ -52,10 +52,7 @@ body[data-page="ai"] .skip:focus{top:10px;background:var(--surface);padding:10px
 .axiom-studio #ai-active-job-badge{font-size:0.75rem;font-weight:650}
 .axiom-studio .stage{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;max-width:none;width:100%;margin:0;padding:0;overflow:hidden;background:var(--surface)}
 .axiom-studio .studio-chat-panel{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
-.axiom-studio .conversation-head{min-height:52px;flex:none;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:10px 24px;gap:12px}
-.axiom-studio .current-title{min-width:0;display:flex;align-items:center;gap:8px}
-.axiom-studio .title-symbol{display:none}
-.axiom-studio .title-copy{min-width:0}
+.axiom-studio .conversation-head{min-width:0;flex:1;text-align:center}
 .axiom-studio .current-title h1{font-size:1rem;line-height:1.35;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
 .axiom-studio .chat-options{position:relative}
 .axiom-studio .chat-options summary{cursor:pointer;list-style:none;padding:6px 10px;color:var(--muted);white-space:nowrap}
@@ -185,7 +182,6 @@ body[data-page="ai"] #snip{display:none}
  .axiom-studio .axiom-sidebar-close,.axiom-studio .mobile-only{display:inline-flex}
  .axiom-studio .topbar{padding:0 8px;min-height:48px}
  .axiom-studio .studio-mode{padding:7px 10px;font-size:0.875rem!important}
- .axiom-studio .conversation-head{padding:8px 14px;min-height:44px}
  .axiom-studio .conversation{padding:16px 12px}
  .axiom-studio .message-list{gap:20px}
  .axiom-studio .msg-icon{width:26px;height:26px}
@@ -354,8 +350,14 @@ body[data-page="ai"] #studio-host:not([hidden]){display:contents}
 /* Workspace navigation and adjustable edges */
 #app :is(.new,.mini-btn,.compose-btn,.studio-mode,.ai-primary,.ai-secondary){font-size:.875rem}
 #app .studio-actions,#app .studio-switch,#app .library-actions,#app #compose-mode{display:flex;align-items:center;gap:6px}
-#app .studio-actions{width:100%;justify-content:flex-end}
-#app .studio-actions .sidebar-toggle{margin-right:auto}
+#app .studio-actions{width:100%;min-width:0;justify-content:space-between}
+#app .studio-actions .icon-btn{flex:none}
+#app #ai-related-toggle{margin-left:auto}
+#app #studio-chat-tools{display:flex;align-items:center}
+#app #studio-chat-tools .chat-actions{right:0;left:auto}
+#app #ai-tab-history{justify-content:flex-start;flex:none}
+#app .ai-chat-sidebar-primary{align-items:center;flex-wrap:wrap}
+#app .ai-chat-sidebar-primary .new{white-space:nowrap}
 #app .studio-mode-tabs{flex:1;padding:3px;border:1px solid var(--border);border-radius:12px;background:var(--surface);gap:2px}
 #app .studio-mode-tabs .studio-mode{flex:auto;padding:6px 4px;gap:5px}
 #app .studio-mode:hover{color:var(--brand)}
@@ -387,7 +389,7 @@ body[data-page="ai"] #studio-host:not([hidden]){display:contents}
  #app .studio-switch .studio-mode .ico{display:none}
  #app .studio-actions .studio-mode{padding:6px}
 }
-@media(max-width:28rem){#app #ai-related-toggle span{display:none}}
+@media(max-width:760px){#app #ai-related-toggle span{display:none}}
 @media(max-width:24rem){
  #app .usage-summary{grid-template-columns:1fr;gap:12px}
  #app .usage-summary>div{display:flex;align-items:center;gap:12px;border:0}

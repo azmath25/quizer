@@ -282,8 +282,6 @@ type Group = { label: string; items: LinkItem[] }
 let previous: ReactNode[] = []
 let generation = 0
 type HeaderProps = {
-  title: string
-  symbol: string
   search: boolean
   pinned: boolean
   canExport: boolean
@@ -300,50 +298,40 @@ function ChatHeader(props: HeaderProps) {
     action()
   }
   return (
-    <>
-      <div className="current-title">
-        <span className="title-symbol">
-          <Icon name={props.symbol} />
-        </span>
-        <span className="title-copy">
-          <h1>{props.title}</h1>
-        </span>
-      </div>
-      <div className="head-tools" ref={menuRef(props.menu)}>
-        <button
-          type="button"
-          id="ai-find-toggle"
-          className="icon-btn"
-          aria-controls="ai-find-bar"
-          aria-expanded={props.search}
-          aria-label="Find in conversation"
-          title="Find in conversation"
-          onClick={(e) => props.find(e.currentTarget)}
-        >
-          <Icon name="search" small />
-        </button>
-        {!props.menu && (
-          <details className="chat-options" ref={details}>
-            <summary aria-label="Conversation actions" title="Conversation actions"><Icon name="more" /></summary>
-            <div className="chat-actions">
-              <button
-                type="button"
-                title="Pin this conversation on this device"
-                onClick={() => run(props.pin)}
-              >
-                <Icon name={props.pinned ? 'unpin' : 'pin'} small /> {props.pinned ? 'Unpin' : 'Pin'}
-              </button>
-              <button type="button" title="Rename on this device" onClick={() => run(props.rename)}>
-                <Icon name="edit" small /> Rename
-              </button>
-              <button type="button" disabled={!props.canExport} onClick={() => run(props.download)}>
-                <Icon name="download" small /> Export JSON
-              </button>
-            </div>
-          </details>
-        )}
-      </div>
-    </>
+    <div className="head-tools" ref={menuRef(props.menu)}>
+      <button
+        type="button"
+        id="ai-find-toggle"
+        className="icon-btn"
+        aria-controls="ai-find-bar"
+        aria-expanded={props.search}
+        aria-label="Find in conversation"
+        title="Find in conversation"
+        onClick={(e) => props.find(e.currentTarget)}
+      >
+        <Icon name="search" small />
+      </button>
+      {!props.menu && (
+        <details className="chat-options" ref={details}>
+          <summary aria-label="Conversation actions" title="Conversation actions"><Icon name="more" /></summary>
+          <div className="chat-actions">
+            <button
+              type="button"
+              title="Pin this conversation on this device"
+              onClick={() => run(props.pin)}
+            >
+              <Icon name={props.pinned ? 'unpin' : 'pin'} small /> {props.pinned ? 'Unpin' : 'Pin'}
+            </button>
+            <button type="button" title="Rename on this device" onClick={() => run(props.rename)}>
+              <Icon name="edit" small /> Rename
+            </button>
+            <button type="button" disabled={!props.canExport} onClick={() => run(props.download)}>
+              <Icon name="download" small /> Export JSON
+            </button>
+          </div>
+        </details>
+      )}
+    </div>
   )
 }
 function Composer() {

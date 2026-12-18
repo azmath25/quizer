@@ -250,6 +250,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('.ai-latex-report:not([open]) summary').click()
   page.get_by_text("$x^2$",exact=True).last.wait_for()
   assert page.evaluate('document.documentElement.scrollWidth')<=width
+  if width<=760: page.locator('#app [data-act=sidebar]').first.click()
   page.get_by_role("button",name="Find in conversation").click()
   search=page.locator("#ai-find")
   search.fill("E")
@@ -265,6 +266,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   assert page.evaluate("document.documentElement.scrollWidth")<=width
   search.press("Escape")
   assert not search.is_visible()
+  if width<=760: page.locator('#app [data-act=sidebar]').first.click()
   page.locator('#ai-tab-history').click()
   page.locator('.usage-summary').wait_for()
   assert page.locator('.usage-summary strong').all_text_contents()==['1','1','0']
