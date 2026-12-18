@@ -280,13 +280,15 @@ body #site-footer {
     max-height: 33dvh;
     overflow-y: auto;
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding-inline-start: 27px;
     gap: 4px;
   }
   .qx-bar #desktop-nav a {
     min-height: 44px;
     justify-content: flex-start;
-    padding: 0 10px;
+    padding: 0 16px;
     white-space: normal;
   }
   .qx-bar[data-mobile='false'] #desktop-nav,

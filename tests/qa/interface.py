@@ -79,6 +79,10 @@ def check(browser,role,width):
             page.evaluate("tick()")
             page.click("h1")
             assert page.locator("#desktop-nav").is_visible()
+            logo=page.locator(".qx-logo").bounding_box()
+            items=page.locator("#desktop-nav a").evaluate_all("nodes=>nodes.map(n=>n.getBoundingClientRect().toJSON())")
+            assert items[0]["top"]>=logo["y"]+logo["height"]
+            assert all(a["left"]==b["left"] and a["bottom"]<=b["top"] for a,b in zip(items,items[1:]))
             capture(page,name+"-menu")
         assert page.locator("#desktop-nav a[href='ai.html']").count()==int(role in ("teacher","admin"))
         page.click("#theme-trigger")
@@ -145,6 +149,6 @@ def check(browser,role,width):
 if __name__=="__main__":
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"))
-        for case in [('guest',1366),('teacher',390),('admin',1280),('student',768),('guest',320)]:
+        for case in [('guest',1366),('teacher',390),('admin',1280),('student',360),('student',768),('guest',320)]:
             check(browser,*case)
         browser.close()
