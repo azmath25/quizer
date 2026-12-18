@@ -8,7 +8,7 @@ const page=read("ai.html"),client=read("js/pages/ai-studio.js");
 const shell=read("js/components/shell.js"),home=read("js/pages/home.js");
 
 test("AI Studio is a real module, not the old simulated localStorage demo",()=>{
-  assert.match(page,/src="js\/pages\/ai-studio\.js(?:\?v=[\w-]+)?"/);
+  assert.match(page,/src="js\/app\.js(?:\?v=[\w-]+)?"/);
   assert.match(client,/sendTeacherChatMessage/);
   assert.match(client,/teacherChatHistory\("chat\.list"/);
   assert.match(client,/listMimoExtractions\(/);
@@ -23,8 +23,10 @@ test("teacher-only shell, shared navigation and appearance remain intact",()=>{
   assert.doesNotMatch(home,/home-action-list|home-action-link|<nav/);
   assert.match(page,/<header id="site-header"/);
   assert.match(page,/<nav id="mobile-nav"/);
-  assert.match(client,/mountShell\(\{showAssistant:false,showBackdrop:false\}\)/);
-  assert.match(client,/mountShell\(\{showAssistant:false,showBackdrop:false\}\)/);
+  assert.match(client,/export function activate\(/);
+  assert.doesNotMatch(client,/\binitFirebase\(/);
+  assert.match(read("js/core/router.js"), /"ai\.html": \["ai", "AI Studio"/);
+  assert.doesNotMatch(client,/\bmountShell\(/);
   assert.match(client,/mimoHistoryErrorMessage\(error\)/);
   assert.match(page,/id="ai-access-gate" role="status" hidden/);
   assert.doesNotMatch(page,/class="quizer-site-menu"|data-act="theme"/);

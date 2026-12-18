@@ -1,10 +1,11 @@
 import { Fragment, memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { start } from '@controller/ai-studio'
+import { activate } from '@controller/ai-studio'
+import { onLeave } from '@app/core/router.js'
+import markup from '../../ai.html?raw'
 
-// Studio is a separate document. Its static forms stay mounted while lists
-// refresh so file selection, IME composition and keyboard focus survive.
+// Keep the static workspace mounted across route changes and list refreshes.
 const roots = new WeakMap<HTMLElement, Root>()
 function update(target: HTMLElement, content: ReactNode) {
   let root = roots.get(target)
@@ -461,4 +462,30 @@ export const studio = {
     )
   },
 }
-start(studio)
+let host: HTMLElement | undefined
+export function mount(root: HTMLElement, session: Session) {
+  if (!host) {
+    const template = document.getElementById('studio-markup') as HTMLTemplateElement | null
+      || new DOMParser().parseFromString(markup, 'text/html').querySelector<HTMLTemplateElement>('#studio-markup')
+    if (!template) throw new Error('AI Studio layout is unavailable.')
+    host = document.createElement('div')
+    host.id = 'studio-host'
+    host.append(template.content.cloneNode(true))
+    document.body.append(host)
+  }
+  const main = root.closest('main')!
+  main.hidden = true
+  host.hidden = false
+  onLeave(() => {
+    host!.hidden = true
+    main.hidden = false
+    document.dispatchEvent(new Event('studio-hidden'))
+  })
+  try {
+    activate(studio, session, host)
+  } catch (error) {
+    host.hidden = true
+    main.hidden = false
+    throw error
+  }
+}

@@ -88,7 +88,8 @@ test("AI Studio retains live history, math snip, T1 figure and PDF jobs", () => 
   assert.match(ui, /readMimoBatchImage/);
   assert.match(ui, /snipPageContent\(/);
   assert.match(ui, /submitMimoBatch\(/);
-  assert.match(ui, /mountShell\(\{showAssistant:false,showBackdrop:false\}\)/);
+  assert.match(ui, /export function activate\(/);
+  assert.doesNotMatch(ui,/\binitFirebase\(/);
   assert.match(viewer, /Retry PNG retrieval/);
   assert.doesNotMatch(ui, /localStorage\.setItem\(STORE/);
 });

@@ -1,6 +1,6 @@
 import {quizProgress,progressText} from "../../shared/quiz-fulfillment.js";
 import {appendQuizFigures} from "../components/quiz-read-figures.js";
-import {rowActionMenu,actionMenuOpen} from "../components/action-menu.js";
+import {rowActionMenu,actionMenuOpen,closeActionMenu} from "../components/action-menu.js";
 import {chatDiagram,parseDiagram} from "../components/chat-diagram.js";
 import {collectProposal} from "../services/draft-plan.js";
 import {editFromChat,findDraft} from "../services/chat-draft.js";
@@ -8,9 +8,9 @@ import {latexDiagnostics} from "../../shared/latex-quality.js";
 import {quizArtifact,recoverQuizArtifact} from "../../shared/quiz-artifact.js";
 import {startTeacherWork,previewBatch,quizIssue} from "../services/quiz-generation.js";
 import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
-import {initFirebase,getSession,watchSession} from "../firebase-client.js";
+import {getSession,watchSession} from "../firebase-client.js";
 import {loginURL} from "../core/navigation.js";
-import {mountShell} from "../components/shell.js";
+import {go,replaceRouteURL} from "../core/router.js";
 import {renderChatMarkdown,typesetChatMarkdown} from "../components/ai-chat-markdown.js";
 import {typeset} from "../components/math-content.js";
 import {sendTeacherChatMessage,teacherChatHistory,canUseMimoTeacherChat,
@@ -29,8 +29,17 @@ import {mountLocalSourcePreview} from "../components/ai-source-preview.js";
 import {createMimoPngViewer} from "../components/mimo-png-viewer.js";
 import {inspectLocalDocument,makeTeacherContext} from "../services/local-document.js";
 
-const $=id=>document.getElementById(id);
-const app=$("app"),gate=$("ai-access-gate");
+let host,app,gate,owner,viewHref="ai.html",booted=false,entry=0;
+const $=id=>host?.querySelector("#"+CSS.escape(id));
+const visible=()=>host&&!host.hidden&&document.body.dataset.page==="ai";
+function setStudioURL(href){
+  viewHref=href;
+  if(visible())replaceRouteURL(href);
+}
+function leaveStudio(href){
+  // Finishing a background job must not navigate away from the user's current page.
+  if(visible())void go(href);
+}
 let threads=[],threadId=null,messages=[],jobs=[],selectedJob=null,review=null,hasOlder=false;
 let submissionInFlight=false;
 // Until routing or upload finishes, keep the preview out of history and quiz sources.
@@ -362,8 +371,8 @@ function activeTab(tab){
     if(button){button.setAttribute("aria-selected",String(selected));
       button.classList.toggle("active",selected);}
   }
-  if(chat){studioHead();history.replaceState(null,"","ai.html"+(threadId?"?thread="+encodeURIComponent(threadId):""));}
-  else history.replaceState(null,"","ai.html?mode=job");
+  if(chat){studioHead();setStudioURL("ai.html"+(threadId?"?thread="+encodeURIComponent(threadId):""));}
+  else setStudioURL("ai.html?mode=job");
   if(!chat){const route=$("ai-route-name");if(route)route.textContent="Documents";}
 
 }
@@ -438,13 +447,14 @@ const jobPhase=job=>job.requestId?
   documentActive(job)?"active":job.state==="cancelled"?"cancelled":
   (["attention","failed","budget_exhausted"].includes(job.state)||["blocked","import_failed","review"].includes(job.draftStatus))?"attention":"ready";
 async function showHistory(quiet=false){
+  if(quiet&&!visible())return;
   if(quiet&&actionMenuOpen()){clearTimeout(historyTimer);historyTimer=setTimeout(()=>void showHistory(true),2000);return;}
   if(!quiet){
     activeTab("jobs");setDocumentView("history");
     $("ai-tab-jobs").classList.remove("active");$("ai-tab-jobs").setAttribute("aria-selected","false");
     $("ai-route-name").textContent="AI runs";
     $("ai-doc-title").textContent="AI runs";$("ai-doc-description").hidden=true;
-    history.replaceState(null,"","ai.html?mode=jobs");
+    setStudioURL("ai.html?mode=jobs");
   }
   clearTimeout(historyTimer);
   const epoch=documentEpoch,target=$("ai-job-history");
@@ -538,7 +548,7 @@ async function showHistory(quiet=false){
   if([...jobPages.values()].some(p=>p.before))target.append(olderButton(true));
   paint();target.setAttribute("aria-busy","false");
   if(focused){query.focus({preventScroll:true});query.setSelectionRange(caret,caret);}
-  if(!partial&&rows.some(j=>jobPhase(j)==="active"))historyTimer=setTimeout(()=>{
+  if(visible()&&!partial&&rows.some(j=>jobPhase(j)==="active"))historyTimer=setTimeout(()=>{
     if(!document.hidden&&epoch===documentEpoch)void showHistory(true);
   },20000);
 }
@@ -620,7 +630,7 @@ function updateQuizSelection(){
   ui.selection($("quiz-sources"),quizSelection.size,()=>{
     if(!busyChat){quizSelection.clear();updateQuizSelection();studioHead();}
   });
-  for(const button of document.querySelectorAll("[data-quiz-source]")){
+  for(const button of host.querySelectorAll("[data-quiz-source]")){
     const index=[...quizSelection.keys()].indexOf(button.dataset.quizSource);
     button.setAttribute("aria-pressed",String(index>=0));
     button.textContent=index>=0?"Selected "+(index+1):button.dataset.label;
@@ -759,7 +769,7 @@ function decorateMessage(m,body,actions){
             try{
               const key=crypto.randomUUID();
               sessionStorage.setItem("quizer.artifact."+key,JSON.stringify({uid:getSession().user.uid,source:artifact.source,at:Date.now(),threadId:bank?null:threadId}));
-              location.assign("upload.html?artifact="+key+(bank?"&bank=1":""));
+              leaveStudio("upload.html?artifact="+key+(bank?"&bank=1":""));
             }catch{status("Preview could not open. Download TeX instead.",true);}
           };box.append(b);
         }
@@ -863,7 +873,7 @@ async function openThread(id,{keepDraft=false}={}){
   if(data.pendingDraft)status("This quiz import is still pending. Reopen the chat after the job finishes.");
   if(data.linked)showLinkedDraft({...data.linked,notice:"Linked draft"},data.linked.issues);
   studioMode=autoAvailable?"auto":modeFor(messages.at(-1)?.capability);
-  history.replaceState(null,"","ai.html?thread="+encodeURIComponent(id));
+  setStudioURL("ai.html?thread="+encodeURIComponent(id));
   app.classList.remove("show-sidebar");
   activeTab("chat");drawThreads();drawMessages();void refreshRelated();
 }
@@ -888,7 +898,7 @@ function newThread(){
   app.classList.remove("show-sidebar");
   threadNavigation++;detachChat();
   threadId=null;currentThreadMeta=null;messages=[];hasOlder=false;imageContext="";selectedImage=null;
-  history.replaceState(null,"","ai.html");
+  setStudioURL("ai.html");
   drawThreads();drawMessages();$("ai-prompt").value="";
   $("ai-chat-photo").value="";$("pending").replaceChildren();activeTab("chat");
   $("ai-prompt").focus();
@@ -973,7 +983,7 @@ async function sendText(message,context="",chosenMode=studioMode){
     threadId=answer.threadId||threadId;
     pendingReply=false;drawMessages();void refreshRelated();
     if(answer.saved&&threadId){
-      if(!app.classList.contains("documents-mode"))history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
+      if(!app.classList.contains("documents-mode"))setStudioURL("ai.html?thread="+encodeURIComponent(threadId));
       void loadThreads().catch(()=>status("Reply saved, but the conversation list could not refresh.",true));
     } else status("Reply received, but history could not be saved. Copy the answer before closing.",true);
     selectedImage=null;
@@ -1041,7 +1051,7 @@ async function persistDraft(result,issues=[]){
     const saved=await teacherChatHistory("draft.link",{threadId,quizId:result.id,requestId:crypto.randomUUID(),...(result.jobId?{jobId:result.jobId}:{})});
     if(view!==chatViewEpoch)return;
     if(saved.linked&&linkedDraft===result)showLinkedDraft({...result,...saved.linked},saved.linked.issues);
-    if(!threadId){threadId=saved.threadId;history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));void loadThreads();}
+    if(!threadId){threadId=saved.threadId;setStudioURL("ai.html?thread="+encodeURIComponent(threadId));void loadThreads();}
     void refreshRelated();
   }catch{if(view===chatViewEpoch)status("Linked for this session only. Check the saved draft before retrying.",true);}
 }
@@ -1080,7 +1090,7 @@ async function autoTurn(message,file){
       if(!current())return;
       messages.push({role:"user",content:message,requestId,capability:"quiz.read"},{role:"assistant",content:answer.reply,requestId,capability:"quiz.read",figures:answer.figures});
       threadId=answer.threadId;relatedQuizzes=[answer.quiz,...relatedQuizzes.filter(q=>q.id!==answer.quiz.id)];
-      history.replaceState(null,"","ai.html?thread="+encodeURIComponent(threadId));
+      setStudioURL("ai.html?thread="+encodeURIComponent(threadId));
       finishStage();
       drawMessages();renderRelated();void loadThreads();void refreshRelated();status("");return;
     }
@@ -1226,7 +1236,7 @@ function drawJobs(){
   const visible=jobs.filter(j=>!j.removed&&!!j.archived===documentsArchived&&
     (!search||String(j.displayName||j.fileName||j.jobId).toLowerCase().includes(search))&&
     (documentFilter==="all"||(documentFilter==="active"?documentActive(j):attention.has(j.state)||["review","blocked","import_failed"].includes(j.draftStatus))));
-  for(const b of document.querySelectorAll("[data-document-filter]"))
+  for(const b of host.querySelectorAll("[data-document-filter]"))
     b.setAttribute("aria-pressed",String(b.dataset.documentFilter===documentFilter));
   $("ai-library-count").textContent=jobsLoaded?"("+visible.length+")":"";
   ui.documents($("ai-library-list"),{
@@ -1247,7 +1257,7 @@ function drawJobs(){
 }
 function scheduleLibraryRefresh(){
   clearTimeout(libraryTimer);
-  if(documentView==="library"&&app.classList.contains("documents-mode")&&!document.hidden&&jobs.some(documentActive))libraryTimer=setTimeout(()=>{if(actionMenuOpen())scheduleLibraryRefresh();else void loadJobs().catch(()=>{});},12000);
+  if(visible()&&documentView==="library"&&app.classList.contains("documents-mode")&&!document.hidden&&jobs.some(documentActive))libraryTimer=setTimeout(()=>{if(actionMenuOpen())scheduleLibraryRefresh();else void loadJobs().catch(()=>{});},12000);
 }
 async function loadJobs(){
   if(jobsLoading)return jobsLoading;
@@ -1442,8 +1452,8 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
           onProgress:progress=>status(progress),
         });
         if(saved.background){announceJob(saved.jobId,"Reviewed problem import");status("Job created — track progress in My activity / Jobs.");return;}
-        if(target==="quiz"&&saved.quizId)location.assign("upload.html?id="+encodeURIComponent(saved.quizId));
-        else location.assign("problems.html");
+        if(target==="quiz"&&saved.quizId)leaveStudio("upload.html?id="+encodeURIComponent(saved.quizId));
+        else leaveStudio("problems.html");
       }catch(e){status(String(e.message||"Import failed").slice(0,250),true);}
       finally{button.disabled=false;}
     };
@@ -1598,7 +1608,7 @@ async function selectBatch(id,summary,{silent=false}={}){
     const index=jobs.findIndex(item=>item.jobId===id);
     if(index>=0){const {pages,...metadata}=job;jobs[index]={...jobs[index],...metadata};drawJobs();}
     renderBatch(id,job);
-  }catch(e){if(silent&&isCurrentDocument(id,epoch)&&snapshot){status("Connection interrupted. Last known progress is retained.",true);quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden)void selectBatch(id,undefined,{silent:true});},15000);}else detailFailure(id,epoch,safeError(e),()=>void selectBatch(id));}
+  }catch(e){if(silent&&isCurrentDocument(id,epoch)&&snapshot){status("Connection interrupted. Last known progress is retained.",true);quizStatusTimer=setTimeout(()=>{if(visible()&&isCurrentDocument(id,epoch)&&!document.hidden)void selectBatch(id,undefined,{silent:true});},15000);}else detailFailure(id,epoch,safeError(e),()=>void selectBatch(id));}
 }
 
 let quizStatusTimer=null;
@@ -1708,12 +1718,12 @@ function renderSimpleQuizJob(id,job,stale){
     finally{refresh.disabled=false;}
   };actions.append(refresh);
   card.append(actions);target.replaceChildren(card);
-  if(active)quizStatusTimer=setTimeout(()=>{if(isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},10000);
+  if(active)quizStatusTimer=setTimeout(()=>{if(visible()&&isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},10000);
 }
 // The document has exactly one normal quiz editor destination. Do not
 // send users to the generic Jobs screen merely because import is asynchronous.
 function openSavedQuiz(id,quizId,epoch){
-  if(isCurrentDocument(id,epoch))location.assign("upload.html?id="+encodeURIComponent(quizId));
+  if(isCurrentDocument(id,epoch))leaveStudio("upload.html?id="+encodeURIComponent(quizId));
 }
 function followQuizImport(id,importJobId,epoch){
   clearTimeout(importPollTimers.get(id));
@@ -1935,8 +1945,8 @@ function renderBatch(id,job,{stale=false,manual=false}={}){
           });
           if(saved.background){announceJob(saved.jobId,"Reviewed document import");status("Job accepted — track progress in My activity / Jobs.");button.disabled=false;return;}
           if(job.target==="quiz"&&saved.quizId)
-            location.assign("upload.html?id="+encodeURIComponent(saved.quizId));
-          else location.assign("problems.html");
+            leaveStudio("upload.html?id="+encodeURIComponent(saved.quizId));
+          else leaveStudio("problems.html");
         }catch(e){status(safeError(e),true);button.disabled=false;}
       };
       target.append(button);
@@ -2174,6 +2184,7 @@ function wireOriginalChrome(){
   });
   listen("ai-workbench-extract","click",openNewExtraction);
   document.addEventListener("keydown",event=>{
+    if(!visible())return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="k"){
       event.preventDefault();openCommands();
     }else if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==="j"){
@@ -2222,7 +2233,7 @@ function wireOriginalChrome(){
   });
   // Dialogs are siblings of #app, not children. Bind their close controls
   // directly so X, Cancel and Done work in every Studio dialog.
-  for(const dialog of document.querySelectorAll("body[data-page='ai'] > dialog")){
+  for(const dialog of host.querySelectorAll("dialog")){
     for(const button of dialog.querySelectorAll('[data-act="close-dialog"]')){
       button.type="button";
       button.addEventListener("click",()=>{if(dialog.open)dialog.close();});
@@ -2283,21 +2294,19 @@ function wireOriginalChrome(){
       $("ai-chat-search").focus();
     }else if(act==="attach")$("ai-chat-photo").click();
   });
-  window.addEventListener("resize",applyStudioLayout,{passive:true});
+  window.addEventListener("resize",()=>{if(visible())applyStudioLayout();},{passive:true});
   applyStudioLayout();
 }
-async function boot(){
+function boot(session){
   try {
-    // Show the one-page workspace immediately; never gate the design behind
-    // an extra teacher-role request. Server callables enforce all real access.
-    mountShell({showAssistant:false,showBackdrop:false});
+    // The app router has already restored the shared, authorized session.
     app.hidden=false;gate.hidden=true;
     ui.composer($("ai-chat-form"));
     wireOriginalChrome();
     listen("ai-related-toggle","click",()=>setRelatedOpen(!relatedOpen));
     listen("ai-related-close","click",()=>setRelatedOpen(false));
     listen("ai-related-refresh","click",()=>void refreshRelated());
-    document.addEventListener("keydown",event=>{if(event.key==="Escape"&&relatedOpen&&innerWidth<=1100)setRelatedOpen(false);});
+    document.addEventListener("keydown",event=>{if(visible()&&event.key==="Escape"&&relatedOpen&&innerWidth<=1100)setRelatedOpen(false);});
     renderRelated();
     sourcePreview=mountLocalSourcePreview({
       input:$("ai-job-file"),container:$("ai-local-source-preview"),
@@ -2325,12 +2334,12 @@ async function boot(){
 
     listen("ai-new-extraction","click",openNewExtraction);
     listen("ai-cancel-upload","click",openDocuments);
-    document.addEventListener("visibilitychange",()=>{if(document.hidden)return;if(!app.classList.contains("documents-mode"))return;if(documentView==="history"){void showHistory(true);}else if(documentView==="library"){void loadJobs().catch(()=>{});}else if(documentView==="detail"&&selectedJob&&documentActive(detailSnapshots.get(selectedJob))&&!busyJob&&!quizDraftFlights.has(selectedJob)){void selectBatch(selectedJob,undefined,{silent:true});}});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden||!visible())return;if(!app.classList.contains("documents-mode"))return;if(documentView==="history"){void showHistory(true);}else if(documentView==="library"){void loadJobs().catch(()=>{});}else if(documentView==="detail"&&selectedJob&&documentActive(detailSnapshots.get(selectedJob))&&!busyJob&&!quizDraftFlights.has(selectedJob)){void selectBatch(selectedJob,undefined,{silent:true});}});
     listen("ai-view-jobs","click",openDocuments);
     listen("ai-library-refresh","click",()=>void loadJobs().catch(e=>status(safeError(e),true)));
     listen("ai-document-search","input",drawJobs);
     listen("ai-document-archive","click",()=>{documentsArchived=!documentsArchived;$("ai-document-archive").textContent=documentsArchived?"Recent documents":"Archived documents";drawJobs();});
-    for(const b of document.querySelectorAll("[data-document-filter]"))b.onclick=()=>{documentFilter=b.dataset.documentFilter;drawJobs();};
+    for(const b of host.querySelectorAll("[data-document-filter]"))b.onclick=()=>{documentFilter=b.dataset.documentFilter;drawJobs();};
     listen("ai-chat-form","submit",e=>void chatSubmit(e));
     listen("ai-snip-math","click",async()=>{
       try{
@@ -2359,81 +2368,81 @@ async function boot(){
         event.preventDefault();if(!busyChat&&!submissionInFlight)$("ai-chat-form").requestSubmit();
       }
     });
-    // Authentication (not a second role-verification screen) is needed for
-    // private calls. Role authorization is enforced by Firebase on each call.
-    const session=await new Promise(resolve=>{
-      let settled=false,unsub=()=>{};
-      const finish=value=>{
-        if(settled)return;
-        settled=true;clearTimeout(timeout);
-        queueMicrotask(()=>unsub());
-        resolve(value);
-      };
-      const timeout=setTimeout(()=>{status("Still connecting to your account…");},12000);
-      unsub=watchSession(value=>{
-        if(value.status==="error"||value.status==="unconfigured"||
-          (value.authResolved&&(!value.user||value.roleResolved)))finish(value);
-      });
-      void initFirebase().catch(error=>finish({
-        ...getSession(),status:"error",error:String(error?.message||error),
-      }));
-    });
-    if(session.authTimedOut||session.status==="error"||session.status==="unconfigured"){
-      status("Account services could not connect. Reload to reconnect.",true);
-      const reconnect=node("button","Reconnect","ai-secondary");reconnect.onclick=()=>location.reload();$("ai-status").append(" ",reconnect);
-      return;
-    }
-    if(!session?.user){location.replace(loginURL());return;}
-    if(session.user.emailVerified!==true){
-      status("Verify your email to use the AI Studio services.",true);
-      return;
-    }
-    if(!canUseMimoTeacherChat(session)){
-      status("Verified teacher or administrator access is required for AI Studio.",true);
-      return;
-    }
     status("");
-    const owner=session.user.uid;
+    owner=session.user.uid;
     loadLocalThreadPrefs(owner);
+    // A retained Studio contains private data. Purge it on account/access changes
+    // by reloading the common shell; ordinary route changes never reload.
     watchSession(value=>{
-      // A role refresh should not remove the workspace. Only sign-out clears
-      // the user-specific view. Server-side callables reject students.
-      if(value.authResolved&&value.user?.uid!==owner){
-        messages=[];threads=[];jobs=[];jobPages.clear();
-        for(const url of transientUrls)URL.revokeObjectURL(url);
-        transientUrls=[];
-        if(value.user)location.reload();else location.replace(loginURL());
-      }else if(value.roleResolved&&!canUseMimoTeacherChat(value)){
-        location.replace("profile.html");
+      if(!value.authResolved||!value.roleResolved)host.hidden=true;
+      if(!value.authResolved)return;
+      if(value.user?.uid!==owner || (value.roleResolved&&!canUseMimoTeacherChat(value))){
+        host.hidden=true;
+        if(document.body.dataset.page==="ai"){
+          location.replace(value.user?"profile.html":loginURL());
+        }else location.reload();
       }
     });
-    const params=new URLSearchParams(location.search);
-
-    const initialThread=params.get("thread");
-    const artifactJob=params.get("artifact");
-    // Failure of history must never block the assistant or the job UI.
-    // Avoid two document-list calls on every chat entry.
-    const historyLoad=loadThreads().catch(()=>status("Saved conversations are temporarily unavailable.",true));
-    if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
-      try{await Promise.all([historyLoad,openThread(initialThread)]);}catch(e){status("Saved chat is unavailable for this account.",true);newThread();}
-    }else{newThread();}
-    if(artifactJob&&/^[a-f0-9]{64}$/.test(artifactJob)&&canUseMimoTeacherChat(session)){
-      await loadJobs();
-      if(jobs.some(job=>job.jobId===artifactJob))await selectJob(artifactJob);
-      else {openDocuments();status("That saved extraction is not available to this account.",true);}
-    }else if(params.get("mode")==="jobs"){void showHistory();
-    }else if(params.get("mode")==="job"){
-      $("ai-destination").value=params.get("target")==="bank"?"bank":"quiz";
-      $("ai-destination").dispatchEvent(new Event("change"));
-      if(["bank","quiz"].includes(params.get("target")))openNewExtraction();
-      else openDocuments();
-    }
-    drawJobs();
+    document.addEventListener("studio-hidden",()=>{
+      closeActionMenu();
+      clearTimeout(libraryTimer);clearTimeout(historyTimer);clearTimeout(quizStatusTimer);
+    });
+    booted=true;
   }catch(error){
-    app.hidden=false;gate.hidden=true;
     status("AI Studio could not initialize. Reload the page or check your connection.",true);
     console.error("AI Studio initialization failed",error);
   }
 }
+async function openRoute(search,first){
+  const ticket=++entry;
+  const params=new URLSearchParams(search);
+  const initialThread=params.get("thread");
+  const artifactJob=params.get("artifact");
+  // Fetch the list once, independently of the selected conversation.
+  if(first)void loadThreads();
+  if(initialThread&&/^[a-f0-9-]{36}$/i.test(initialThread)){
+    if(initialThread===threadId)activeTab("chat");
+    else try{
+      await openThread(initialThread);
+    }catch{
+      if(ticket!==entry)return;
+      if(first)newThread();
+      status("Saved chat is unavailable for this account.",true);
+    }
+  }else if(first)newThread();
+  if(ticket!==entry)return;
+  if(artifactJob&&/^[a-f0-9]{64}$/.test(artifactJob)&&canUseMimoTeacherChat(getSession())){
+    await loadJobs();
+    if(ticket!==entry)return;
+    if(jobs.some(job=>job.jobId===artifactJob))await selectJob(artifactJob);
+    else {openDocuments();status("That saved extraction is not available to this account.",true);}
+  }else if(params.get("mode")==="jobs"){void showHistory();
+  }else if(params.get("mode")==="job"){
+    $("ai-destination").value=params.get("target")==="bank"?"bank":"quiz";
+    $("ai-destination").dispatchEvent(new Event("change"));
+    if(["bank","quiz"].includes(params.get("target")))openNewExtraction();
+    else openDocuments();
+  }
+  drawJobs();
+}
 let ui;
-export function start(views){ui=views;void boot();}
+export function activate(views,session,container){
+  if((booted&&owner!==session.user?.uid)||!canUseMimoTeacherChat(session)||!canUseMimoTeacherChat(getSession())||getSession().user.uid!==session.user.uid)throw Error("AI Studio access is restricted.");
+  const first=!booted;
+  if(first){
+    ui=views;host=container;app=$("app");gate=$("ai-access-gate");
+    boot(session);
+    if(!booted)return;
+  }
+  const requested="ai.html"+location.search;
+  if(first||(location.search&&requested!==viewHref)){
+    void openRoute(location.search,first).catch(()=>status("Saved work is temporarily unavailable.",true));
+  }else{
+    replaceRouteURL(viewHref);
+    applyStudioLayout();
+    if(!app.classList.contains("documents-mode"))return;
+    if(documentView==="history")void showHistory(true);
+    else if(app.classList.contains("documents-mode")&&documentView==="library")scheduleLibraryRefresh();
+    else if(documentView==="detail"&&selectedJob&&documentActive(detailSnapshots.get(selectedJob))&&!busyJob&&!quizDraftFlights.has(selectedJob))void selectBatch(selectedJob,undefined,{silent:true});
+  }
+}

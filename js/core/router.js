@@ -15,6 +15,7 @@ export const routes = {
   "results.html": ["results", "Results", css("quiz")],
   "access.html": ["access", "Request access", css("account")],
   "admin.html": ["admin", "Administration", css("admin", "reports")],
+  "ai.html": ["ai", "AI Studio", ["assets/css/ai-chat-rich.css", "assets/css/math.css", "assets/css/polish.css", "assets/css/ai-workspace-native.css"], "ai-studio"],
   "guide.html": ["guide", "LaTeX guide", css("editor")],
 };
 const base = new URL(".", location.href);
@@ -49,7 +50,7 @@ export const loadModule = (file) => {
   if (!modules.has(file))
     modules.set(
       file,
-      import(`../pages/${routes[file][0]}.js?v=15`).catch((error) => {
+      import(`../pages/${(routes[file][3] || routes[file][0])}.js?v=15`).catch((error) => {
         modules.delete(file);
         throw error;
       }),
@@ -109,6 +110,13 @@ async function show(file, t) {
   document.dispatchEvent(new Event("route-changed"));
   await render(page, file, t);
 }
+// A workspace can change its own deep link without leaving the mounted page.
+export function replaceRouteURL(href) {
+  const url = resolve(href);
+  if (!url || fileOf(url) !== fileOf(new URL(location.href))) return;
+  history.replaceState(null, "", url.href);
+  lastHref = url.href;
+}
 export function currentGuardOk() {
   for(const guard of guards){const reason=guard();if(reason&&!confirm(typeof reason==="string"?reason:"Leave this page? Unsaved changes will be lost."))return false;}
   return true;
@@ -130,7 +138,7 @@ export async function go(href, { replace = false } = {}) {
 export async function startRouter(renderPage) {
   render = renderPage;
   const first = fileOf(new URL(location.href));
-  for (const l of document.querySelectorAll('link[href*="css/pages/"],link[href*="css/problem-card.css"]'))
+  for (const l of document.querySelectorAll('link[href*="css/pages/"],link[href*="css/problem-card.css"],link[href*="css/ai-chat-rich.css"],link[href*="css/ai-workspace-native.css"],link[href*="css/math.css"],link[href*="css/polish.css"]'))
     l.dataset.routeCss = "";
   document.addEventListener("click", (event) => {
     if (
@@ -148,6 +156,7 @@ export async function startRouter(renderPage) {
     const url = resolve(a.href);
     if (!url) return;
     const here = new URL(location.href);
+    if (fileOf(url) === "ai.html" && url.href === here.href) { event.preventDefault(); return; }
     if (fileOf(url) === fileOf(here) && url.search === here.search &&
         (url.hash === here.hash || fileOf(url)!=="activity.html")) return;
     lastHref = here.href;

@@ -6,7 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 mock=r"""
 const s={epoch:1,authResolved:true,roleResolved:true,accountStatus:"active",user:{uid:"tester",emailVerified:true,email:"tester@example.invalid"},role:"teacher",capabilities:{teach:true,admin:false},profile:{displayName:"Demo"}};
-export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{},errorMessage=e=>e.message;
+export const getSession=()=>s,watchSession=f=>{queueMicrotask(()=>f(s));return ()=>{}},initFirebase=async()=>{window.authStarts=(window.authStarts||0)+1},logout=async()=>{},errorMessage=e=>e.message;
 const threadId="11111111-1111-4111-8111-111111111111";
 const data=async(name,x)=>{
 if(x.action==="chat.route"){

@@ -148,9 +148,12 @@ export function selectPageRegion() {
       if (finished) return;
       finished = true;
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("route-changed", onRoute);
+      document.removeEventListener("studio-hidden", onRoute);
       layer.remove();
       resolve(value);
     };
+    const onRoute = () => teardown(null);
     const onKey = event => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -193,6 +196,8 @@ export function selectPageRegion() {
     layer.addEventListener("pointercancel", () => teardown(null));
     cancel.onclick = () => teardown(null);
     document.addEventListener("keydown", onKey, true);
+    document.addEventListener("route-changed", onRoute, {once:true});
+    document.addEventListener("studio-hidden", onRoute, {once:true});
     document.body.append(layer);
     cancel.focus({preventScroll:true});
   });

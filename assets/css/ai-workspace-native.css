@@ -166,17 +166,17 @@ body[data-page="ai"] .skip:focus{top:10px;background:var(--surface);padding:10px
 .axiom-studio .ai-review textarea{min-height:90px;resize:vertical}
 .axiom-studio .ai-job-view img{max-width:100%;max-height:420px;object-fit:contain}
 .axiom-studio .backdrop,.axiom-studio .inspector{display:none}
-body[data-page="ai"]>dialog{width:min(540px,calc(100% - 24px));max-height:85dvh;overflow:auto;margin:auto;border:1px solid var(--border);border-radius:12px;padding:20px;color:var(--text);background:var(--surface)}
-body[data-page="ai"]>dialog::backdrop{background:var(--overlay)}
-body[data-page="ai"]>dialog .modal-head,body[data-page="ai"]>dialog .preferences-head{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
-body[data-page="ai"]>dialog h2{font-size:19px;margin:0 0 5px}
-body[data-page="ai"]>dialog p{font-size:13px;color:var(--muted)}
-body[data-page="ai"]>dialog input:not([type=checkbox]){width:100%;padding:10px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px}
-body[data-page="ai"]>dialog button{cursor:pointer;color:var(--text);background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;padding:9px 12px;font:inherit}
-body[data-page="ai"]>dialog .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
-body[data-page="ai"]>dialog .types{display:grid;gap:8px}
-body[data-page="ai"]>dialog .type-card{display:flex;align-items:center;text-align:left;gap:12px}
-body[data-page="ai"]>dialog .type-card span:last-child{display:flex;flex-direction:column}
+body[data-page="ai"] #studio-host > dialog{width:min(540px,calc(100% - 24px));max-height:85dvh;overflow:auto;margin:auto;border:1px solid var(--border);border-radius:12px;padding:20px;color:var(--text);background:var(--surface)}
+body[data-page="ai"] #studio-host > dialog::backdrop{background:var(--overlay)}
+body[data-page="ai"] #studio-host > dialog .modal-head,body[data-page="ai"] #studio-host > dialog .preferences-head{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
+body[data-page="ai"] #studio-host > dialog h2{font-size:19px;margin:0 0 5px}
+body[data-page="ai"] #studio-host > dialog p{font-size:13px;color:var(--muted)}
+body[data-page="ai"] #studio-host > dialog input:not([type=checkbox]){width:100%;padding:10px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:8px}
+body[data-page="ai"] #studio-host > dialog button{cursor:pointer;color:var(--text);background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;padding:9px 12px;font:inherit}
+body[data-page="ai"] #studio-host > dialog .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+body[data-page="ai"] #studio-host > dialog .types{display:grid;gap:8px}
+body[data-page="ai"] #studio-host > dialog .type-card{display:flex;align-items:center;text-align:left;gap:12px}
+body[data-page="ai"] #studio-host > dialog .type-card span:last-child{display:flex;flex-direction:column}
 body[data-page="ai"] #snip{display:none}
 @media(max-width:760px){
  body[data-page="ai"] #mobile-nav{position:relative;inset:auto;flex:none;margin:0;width:100%;padding-bottom:env(safe-area-inset-bottom);z-index:20}
@@ -353,3 +353,5 @@ body[data-page="ai"] #types{max-height:62dvh;overflow-y:auto}
 #app.axiom-studio :is(.studio-mode[aria-selected=true],.studio-mode[aria-expanded=true]){color:var(--brand);background:var(--brand-tint)}
 #app.axiom-studio :is(button,a):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){#app.axiom-studio button{transition:none}}
+
+body[data-page="ai"] #studio-host:not([hidden]){display:contents}

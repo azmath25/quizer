@@ -298,6 +298,7 @@ export function mountShell({ showAssistant = true, showBackdrop = true } = {}) {
     if (
       showAssistant &&
       page !== 'quiz' &&
+      page !== 'ai' &&
       s.user?.emailVerified &&
       s.roleResolved &&
       s.accountStatus === 'active' &&

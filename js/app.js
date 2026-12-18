@@ -13,6 +13,7 @@ import {
   linkButton,
   notice,
 } from "./components/ui.js";
+import { canUseMimoTeacherChat } from "./services/mimo-chat.js";
 import { loginURL } from "./core/navigation.js";
 import { startRouter, go, isStale, loadModule } from "./core/router.js";
 const pages = {
@@ -20,6 +21,7 @@ const pages = {
   catalog: "guest",
   login: "guest",
   profile: "user",
+  ai: "teacher",
   activity: "user",
   teaching: "teacher",
   "quiz-manage": "teacher",
@@ -87,7 +89,8 @@ async function renderPage(name, file, token) {
     root.querySelector("#sign-out").onclick = logout;
   } else if (
     (permission === "teacher" && !session.capabilities.teach) ||
-    (permission === "admin" && !session.capabilities.admin)
+    (permission === "admin" && !session.capabilities.admin) ||
+    (page === "ai" && !canUseMimoTeacherChat(session))
   )
     root.innerHTML =
       pageHead("Access restricted") +
@@ -106,7 +109,7 @@ async function renderPage(name, file, token) {
       await controller.mount(root, session, token);
       if (!isStale(token)) {
         mounted = true;
-        if (page !== "login" && session.user && session.accountStatus === "active")
+        if (page !== "login" && page !== "ai" && session.user && session.accountStatus === "active")
           setTimeout(() => import("./components/tour.js?v=13").then((m) => m.startTour(session)).catch(() => {}), 1200);
       }
     } catch (error) {

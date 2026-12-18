@@ -13,7 +13,8 @@ const png = read("js/components/mimo-png-viewer.js");
 test("M1: only Quizer shared shell supplies global site branding/account/navigation", () => {
   assert.match(html,/<header id="site-header"><\/header>/);
   assert.match(html,/<nav id="mobile-nav"/);
-  assert.match(ui,/mountShell\(\{showAssistant:false,showBackdrop:false\}\)/);
+  assert.match(ui,/export function activate\(/);
+  assert.doesNotMatch(ui,/\binitFirebase\(/);
   assert.match(shell,/id="desktop-nav"/);
   assert.match(html,/class="ai-chat-sidebar-primary"/);
   assert.match(html,/id="ai-new-chat"/);
@@ -40,7 +41,7 @@ test("M1: chat, old threads, PDF jobs and T1 visual artifact remain in one docum
   assert.match(ui,/mountLocalSourcePreview\(/);
   assert.match(ui,/snipPageContent\(/);
   assert.match(html,/assets\/css\/ai-workspace-native.css\?v=\d+/);
-  assert.match(html,/js\/pages\/ai-studio.js\?v=\d+/);
+  assert.match(html,/js\/app.js\?v=\d+/);
 });
 
 test("M1: completed PNG viewer exposes download and clear failure state without AI POST", () => {

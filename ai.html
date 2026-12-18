@@ -15,14 +15,17 @@
 <link rel="stylesheet" href="assets/css/components.css?v=13">
 <link rel="stylesheet" href="assets/css/math.css?v=13">
 <link rel="stylesheet" href="assets/css/polish.css?v=13">
-<script src="js/math-config.js" defer></script><script src="assets/mathjax.js" defer></script>
+<script src="js/math-config.js"></script>
 
-<script type="module" src="js/pages/ai-studio.js?v=20261216-studio47"></script>
+<script type="module" src="js/app.js?v=15"></script>
 <link rel="stylesheet" href="assets/css/atlas-v2.css?v=atlas-20261108">
 <link rel="stylesheet" href="assets/css/ai-workspace-native.css?v=20261216-studio47">
 </head>
 <body data-page="ai">
 <header id="site-header"></header>
+<main id="main" tabindex="-1"></main>
+<nav id="mobile-nav" aria-label="Mobile navigation"></nav><footer id="site-footer"></footer>
+<template id="studio-markup">
 <div id="ai-access-gate" role="status" hidden></div>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
 <symbol id="ic-spark" viewBox="0 0 24 24"><path d="m12 2 2 7 7 2-7 2-2 7-2-7-7-2 7-2 2-7ZM19 18v4m-2-2h4"/></symbol>
@@ -180,7 +183,7 @@
   </div>
 </div>
 
-<nav id="mobile-nav" aria-label="Mobile navigation"></nav><footer id="site-footer" hidden></footer>
+
 <div class="toast-area" id="toast" role="status" aria-live="polite"></div>
 <dialog id="type-dialog" aria-labelledby="type-title"><div class="modal"><div class="modal-head"><div><h2 id="type-title">What shall we work on?</h2><p>Choose the type of work for your next conversation.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><div class="types" id="types"></div></div></dialog>
 <dialog id="rename-dialog" aria-labelledby="rename-title"><div class="modal"><div class="modal-head"><div><h2 id="rename-title">Rename conversation</h2><p>Choose a name for this conversation.</p></div><button class="icon-btn" data-act="close-dialog" aria-label="Close"><svg class="ico"><use href="#ic-x"/></svg></button></div><form id="rename-form"><input id="rename-input" class="modal-input" maxlength="100" required aria-label="New conversation title"><div class="modal-actions"><button class="secondary" type="button" data-act="close-dialog">Cancel</button><button class="primary" type="submit">Save title</button></div></form></div></dialog>
@@ -208,4 +211,5 @@
     <div class="axiom-command-help">Choose an action · Esc closes · No hidden model requests</div>
   </div>
 </dialog>
+</template>
 </body></html>

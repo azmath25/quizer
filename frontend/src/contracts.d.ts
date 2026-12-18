@@ -109,7 +109,7 @@ declare module '@controller/quiz-editor' {
   ): Promise<void>
 }
 declare module '@controller/ai-studio' {
-  export function start(view: typeof import('./ai-studio').studio): void
+  export function activate(view: typeof import('./ai-studio').studio, session: Session, host: HTMLElement): void
 }
 declare module '@controller/profile' {
   export function mount(root: HTMLElement, session: Session): Promise<void>
@@ -149,3 +149,5 @@ declare module '@controller/quiz-manage' {
     ui: ReturnType<typeof import('./quiz-manage').manageView>,
   ): Promise<void>
 }
+
+declare module '*.html?raw' { const markup: string; export default markup }

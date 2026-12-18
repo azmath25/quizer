@@ -40,7 +40,8 @@ test("profile retains text size but no longer duplicates theme chooser",()=>{
 test("AI Studio uses the real shared appearance menu and does not duplicate it",()=>{
   assert.match(ai, /<header id="site-header"/);
   assert.match(ai, /<nav id="mobile-nav"/);
-  assert.match(studio, /mountShell\(\{showAssistant:false,showBackdrop:false\}\)/);
+  assert.match(studio, /export function activate\(/);
+  assert.doesNotMatch(studio,/\binitFirebase\(/);
   assert.doesNotMatch(ai, /data-act="theme"/);
   assert.match(shell, /data-theme-choice="system"/);
   assert.match(shell, /localStorage\.setItem\(THEME_KEY, theme\)/);
