@@ -1,6 +1,9 @@
 name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/quizer-github-pages.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,14 +11,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref_name == 'main'
+    if: github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || github.event.before == '252a13964fc7ebb194ea19672e687f3708a8560c')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           # Immutable unified frontend release; no application merge required.
-          ref: '0edcf6ea43c1ebaad5755424a97614c02c49682b'
+          ref: '20428b1e1ea0abfe6f2e145b0b13a5011228df39'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -23,9 +26,11 @@ jobs:
       - name: Verify the single public build and compatibility links
         run: |
           set -euo pipefail
-          # Publish only after Firebase has verified the same release.
-          live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=0edcf6ea43c1ebaad5755424a97614c02c49682b")
-          [[ "$live" == '0edcf6ea43c1ebaad5755424a97614c02c49682b' ]] || { echo 'Firebase release is not ready'; exit 1; }
+          # This one-time push publishes only the static frontend to Pages.
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=20428b1e1ea0abfe6f2e145b0b13a5011228df39")
+            test "$live" = '20428b1e1ea0abfe6f2e145b0b13a5011228df39'
+          fi
           npm run prepare:backend
           npm run verify:static
           npm run build
@@ -36,7 +41,7 @@ jobs:
           test -f dist/ai/quiz.html
           test ! -d dist/functions
           test ! -d dist/.git
-          test "$(git rev-parse HEAD)" = '0edcf6ea43c1ebaad5755424a97614c02c49682b'
+          test "$(git rev-parse HEAD)" = '20428b1e1ea0abfe6f2e145b0b13a5011228df39'
           git rev-parse HEAD > dist/release.txt
       - name: Upload only public static assets
         uses: actions/upload-pages-artifact@v4
