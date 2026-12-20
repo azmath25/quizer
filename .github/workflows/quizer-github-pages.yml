@@ -1,6 +1,9 @@
 name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/quizer-github-pages.yml']
 permissions:
   contents: read
 concurrency:
@@ -8,14 +11,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref_name == 'main'
+    if: github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || github.event.before == '718a7f58de59831f6b6487c14ecc6b8c63bfa233')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           # Immutable unified frontend release; no application merge required.
-          ref: '20428b1e1ea0abfe6f2e145b0b13a5011228df39'
+          ref: '4729efa91637dee3d07be4db2bfae83ab9d1738d'
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
