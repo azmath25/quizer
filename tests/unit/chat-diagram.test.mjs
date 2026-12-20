@@ -45,3 +45,15 @@ test("coordinate diagrams preserve radii, position, y orientation and separation
   }
   assert.equal(simpleDrawing("draw two circles with centers (1,1) and (5,6) and radii -2 and 3"),null);
 });
+
+test("Auto recognizes drawing requests across languages without overriding explicit commands",()=>{
+  for(const prompt of ["ABCD düzbucaqlısını çək","Üçbucaq çəkə bilərsən?","iki paralel düz xətt çək",
+    "Could you please plot y=x²?","Graph y=2x+1","/diagram ABC","iki cevre cek"])
+    assert.ok(drawingRequest(prompt),prompt);
+  for(const prompt of ["/chat draw a circle","/solve plot y=x","how can I draw a circle?",
+    "do not draw a circle","ABCD düzbucaqlısına aid sual yarat","quiz 1 question 5"])
+    assert.equal(drawingRequest(prompt),false,prompt);
+  const prompt="Mərkəzləri (1,1) və (5,6), radiusları müvafiq olaraq 2 və 3 olan iki çevrə çək.";
+  assert.ok(drawingRequest(prompt));
+  assert.equal(simpleDrawing(prompt).shapes.filter(s=>s[0]==="circle").length,2);
+});

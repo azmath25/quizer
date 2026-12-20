@@ -67,3 +67,17 @@ test("conflicting or cancelled edits cannot save a draft",async()=>{
   assert.match(writes[0].body.content.statementLatex,/new/);
   assert.equal(writes[1].body.expectedDraftVersion,5);
 });
+
+test("Auto may choose the diagram generator for indirect text requests only",async()=>{
+  const message="ABCD düzbucaqlısının təsvirini istəyirəm";
+  const reply='{"action":"diagram"}';
+  const plan=await routeTurn({}, {message,requestId:"route_diagram_12345"},async({data})=>{
+    assert.ok(data.message.includes(reply));
+    assert.equal(JSON.parse(data.context).request,message);
+    return {reply};
+  },fail);
+  assert.deepEqual(plan,{action:"diagram"});
+  for(const kind of ["pdf","image"])
+    assert.throws(()=>parseRoute(reply,fail,kind),/MIMO_INVALID_RESPONSE/);
+  assert.throws(()=>parseRoute('{"action":"diagram","prompt":"override"}',fail),/MIMO_INVALID_RESPONSE/);
+});

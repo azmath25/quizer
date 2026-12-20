@@ -1101,6 +1101,23 @@ async function persistDraft(result,issues=[]){
     void refreshRelated();
   }catch{if(view===chatViewEpoch)status("Linked for this session only. Check the saved draft before retrying.",true);}
 }
+function sendDiagram(prompt,previousDrawing=""){
+  const local=simpleDrawing(previousDrawing||prompt,!!previousDrawing);
+  if(local){
+    finishStage();
+    $("ai-prompt").value="";
+    unsentDraft=null;
+    messages.push({role:"user",content:prompt,capability:"chat.general"},
+      {role:"assistant",content:JSON.stringify(local),capability:"chat.general"});
+    drawMessages();
+    status("Drawn locally. Download the PNG to keep it.");
+    return true;
+  }
+  const tikz=getSession().role==="admin"&&/tikz/i.test(prompt);
+  return sendText(prompt,tikz
+    ?"Return one complete fenced latex block containing a single tikzpicture. Use only TikZ with calc, 3d, positioning, arrows.meta, angles and quotes. Construct coordinates from the constraints. Keep label boxes clear of each other, lines and markers. Use outward anchors and offsets. Check proportions. No external files, macros or preamble."
+    :drawingFormat+(previousDrawing?"\nUse arbitrary suitable dimensions for this earlier drawing request: "+previousDrawing.slice(0,800):""),"diagram");
+}
 async function autoTurn(message,file){
   const epoch=getSession().epoch,view=chatViewEpoch;
   const current=()=>view===chatViewEpoch&&epoch===getSession().epoch;
@@ -1119,6 +1136,10 @@ async function autoTurn(message,file){
     const plan=read?.title?read:imageTarget?{action:"image",title:"",number:Number(imageTarget[1])}:
       await teacherChatHistory("chat.route",{message,requestId:crypto.randomUUID(),threadId:threadId||null,attachmentKind:file?(file.type==="application/pdf"||/\.pdf$/i.test(file.name)?"pdf":"image"):null});
     if(!current())return;
+    if(plan.action==="diagram"&&!file){
+      busyChat=false;$("ai-send").disabled=false;
+      return await sendDiagram(message);
+    }
     if(plan.action==="workflow"){
       if(file){
         if($("ai-chat-photo").files?.[0]!==file)throw Error("Attachment changed. Please send again.");
@@ -1234,20 +1255,7 @@ async function submitChatTurn(){
   const previousDrawing=drawingFollowup(prompt,messages);
   if(prompt&&!file&&!attachedSource&&!selectedImage&&!revisionOf&&!quizSelection.size&&
       (studioMode==="diagram"||(["auto","chat"].includes(studioMode)&&(previousDrawing||drawingRequest(prompt))))){
-    const local=simpleDrawing(previousDrawing||prompt,!!previousDrawing);
-    if(local){
-      $("ai-prompt").value="";
-      unsentDraft=null;
-      messages.push({role:"user",content:prompt,capability:"chat.general"},
-        {role:"assistant",content:JSON.stringify(local),capability:"chat.general"});
-      drawMessages();
-      status("Drawn locally. Download the PNG to keep it.");
-      return true;
-    }
-    const tikz=getSession().role==="admin"&&/tikz/i.test(prompt);
-    return sendText(prompt,tikz
-      ?"Return one complete fenced latex block containing a single tikzpicture. Use only TikZ with calc, 3d, positioning, arrows.meta, angles and quotes. Construct coordinates from the constraints. Check labels and proportions. No external files, macros or preamble."
-      :drawingFormat+(previousDrawing?"\nUse arbitrary suitable dimensions for this earlier drawing request: "+previousDrawing.slice(0,800):""),"diagram");
+    return sendDiagram(prompt,previousDrawing);
   }
   if(attachedSource&&!file){
     if(!prompt){status("Ask a question about the document.");return;}

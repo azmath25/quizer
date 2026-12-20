@@ -77,13 +77,14 @@ export function chatDiagram(d,attach){
 
 export function drawingRequest(text){
   const t=text.trim().toLowerCase().replaceAll("i\u0307","i");
-  if(/^\/draw\s+\S/.test(t))return true;
-  if(/quiz|sual|problem|question|izah|explain|solve|həll|necə|how to|don't|do not|çəkmə/u.test(t))return false;
-  return /^(?:please |can you |could you )?(?:draw|sketch|plot|illustrate)\s+/.test(t)||
-    /(?:triangle|circle|square|diagram|figure|graph|image|şək[iı]l|şəkl|sekil|fiqur|qrafik|diaqram|üçbucaq|üçbucağ|çevrə|dairə|kvadrat|prizma|üçgen|çember|şekil|tikz)/u.test(t)&&
-    /(?:^|\s)(?:generate|create|render|make|çək|çek|cek|çiz|ciz|qur|yarat|hazırla|göstər|düzəlt|oluştur)(?:in|ın|un|ün)?(?:$|[\s.,!?])/u.test(t);
+  if(/^\/(?:draw|diagram)\s+\S/.test(t))return true;
+  if(t.startsWith("/")||/quiz|sual|problem|question|izah|explain|solve|həll|necə|how (?:to|do|can)|don['’]t|do not|çəkmə|çəkməy|çizmə|without (?:a )?(?:diagram|drawing)/u.test(t))return false;
+  if(/^(?:(?:can|could|would|will) you )?(?:please )?(?:draw|sketch|plot|illustrate|graph(?! theory)|visuali[sz]e)\s+/.test(t))return true;
+  const geometry=/(?:triangle|circle|square|polygon|rectangle|ellipse|parabola|diagram|figure|graph|image|şək[iı]l|şəkl|sekil|fiqur|qrafik|diaqram|bucaq|bucağ|bucag|çevrə|cevre|dairə|daire|kvadrat|prizma|üçgen|çember|şekil|tikz|təsvir|koordinat|kəsişən|paralel|düz xətt|parça|vektor|trapes|romb|kub|konus|silindr|piramida|ellips|hiperbol|funksiya|[xy]\s*=)/u;
+  return geometry.test(t)&&
+    /(?:^|[\s,:])(?:generate|create|render|make|draw|sketch|plot|çək|çek|cek|çiz|ciz|qur|yarat|hazırla|göstər|düzəlt|oluştur|təsvir et)(?:in|ın|un|ün|ə bilərsən(?:iz)?|ərsən(?:iz)?|sən|irsən)?(?=$|[\s.,!?:])/u.test(t);
 }
-export const drawingFormat='Draw the requested mathematical figure. Return only JSON {"schema":"quizer.diagram.v1","caption":"short caption in user language","shapes":[["line",100,250,700,250],["circle",400,250,130],["label",380,240,"O"]]}. Example syntax only. Use 1-100 shapes, only line x1 y1 x2 y2, circle cx cy radius and label x y text (32 chars max). Canvas x=0..800 y=0..500 increases downward. Fit every circle and label inside with margin. Compute positions to satisfy angles, incidence, tangency and scale. Verify before returning. Choose suitable dimensions, radii and coordinates when unspecified. Never ask for optional measurements. Return the diagram now.';
+export const drawingFormat='Draw the requested mathematical figure. Return only JSON {"schema":"quizer.diagram.v1","caption":"short caption in user language","shapes":[["line",100,250,700,250],["circle",400,250,130],["label",380,240,"O"]]}. Example syntax only. Use 1-100 shapes, only line x1 y1 x2 y2, circle cx cy radius and label x y text (32 chars max). Canvas x=0..800 y=0..500 increases downward. Fit every circle and label inside with margin. Reserve 24px-high text boxes, keep them clear of strokes and each other, offset labels outward. Compute positions to satisfy angles, incidence, tangency and scale. Verify before returning. Choose suitable dimensions, radii and coordinates when unspecified. Never ask for optional measurements. Return the diagram now.';
 
 // Only infer missing dimensions for simple, fully recognized constructions.
 export function simpleDrawing(text,random=false){
@@ -143,7 +144,7 @@ export function coordinateCircles(text){
   const sizes=radii.match(/[+-]?\d+(?:\.\d+)?/g);
   if(!pairs.length||pairs.length!==sizes?.length||pairs.length>8)return null;
   const words=t.replace(/[+-]?\d+(?:\.\d+)?/g," ").split(/[\s,;:.!?/]+/).filter(Boolean);
-  const allowed="mərkəzləri centers centres at with and olan və isə radiusları radiuskarl radiuslari radiuslar radius radii radiuses bir iki üç dörd beş altı yeddi səkkiz one two three four five six seven eight circles çevrə dairə çək çəkin göstər draw sketch plot please".split(" ");
+  const allowed="mərkəzləri centers centres at with and olan və isə radiusları müvafiq olaraq radiuskarl radiuslari radiuslar radius radii radiuses bir iki üç dörd beş altı yeddi səkkiz one two three four five six seven eight circles çevrə dairə çək çəkin göstər draw sketch plot please".split(" ");
   if(words.some(w=>!allowed.includes(w)))return null;
   const circles=pairs.map(([,x,y],i)=>({x:+x,y:+y,r:+sizes[i]}));
   if(circles.some(({x,y,r})=>!(r>0)||Math.max(Math.abs(x),Math.abs(y),r)>1e9))return null;
