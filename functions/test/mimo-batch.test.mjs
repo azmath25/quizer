@@ -750,10 +750,10 @@ test("T1: malformed Mimo media type and invalid PNG are rejected without replay"
   }
 });
 
-test("native PDF caps all revisions, schedules one private import and preserves its receipt",async()=>{
+test("native PDF shares one dollar across revisions, schedules one private import and preserves its receipt",async()=>{
   const db=firestore(),calls=[],fallback=upstream(calls),sent=[];
   const remote={id:runId(51),artifact_id:ART,document_pages:3,page_count:3,status:"completed",
-    workflow_id:"c_mw5e6wmr_wma1bg",version:3,per_page_usd:0.066666,quality_retries:0,
+    workflow_id:"c_mw5e6wmr_wma1bg",version:3,per_page_usd:1,quality_retries:0,
     pages:[1,2,3].map(n=>({page_number:n,status:"completed",run_id:runId(n),revision:1}))};
   const fetchImpl=async(url,opts)=>{
     if(url.endsWith("/v1/capabilities"))return json({run_api:{document_jobs_enabled:true}});
@@ -762,10 +762,11 @@ test("native PDF caps all revisions, schedules one private import and preserves 
     return fallback(url,opts);
   };
   const app=createBatchService({db,projectKey:secret,fetchImpl,autoDraft:true});
-  const started=await app.start({auth:auth(uid),data:request()});
+  const started=await app.start({auth:auth(uid),data:request(undefined,{perPageUsd:undefined})});
   assert.equal(sent.length,1);
   assert.equal(sent[0].quality_retries,0);
-  assert.ok(sent[0].per_page_usd>0&&sent[0].per_page_usd*5*3<=1);
+  assert.equal(sent[0].per_page_usd,1);
+  assert.equal(started.perPageUsd,1);
   assert.equal(sent[0].version,3);
   assert.equal(started.draftStatus,"pending");
   const saved=db.records.get("mimoBatchJobs/"+started.jobId);
@@ -819,6 +820,7 @@ function nativeFixture(){
     if(url.endsWith("/v1/document-jobs")||url.endsWith("/v1/document-jobs/"+remote.id))return json(remote);
     if(url.endsWith("/retry")){
       retries.push({path:url.split(remote.id).at(-1),body:JSON.parse(opts.body)});
+      if(JSON.parse(opts.body).use_document_budget)remote.per_page_usd=1;
       remote.pages[2]={page_number:3,status:"queued",run_id:null,revision:2};
       return json({});
     }
@@ -909,4 +911,15 @@ test("non-contiguous selection uses original positions, excludes intervening pag
   assert.equal(state.completed,2);
   for(const pages of [[1,4],[2,2],[101],[]])await assert.rejects(create(pages),{code:"INVALID_PAGE_NUMBER"});
   assert.equal(calls.filter(c=>c.url.endsWith("/runs")).length,2);
+});
+
+test("manual retry upgrades only the historical automatic split and keeps completed pages",async()=>{
+  const {db,app,remote,start,retries}=nativeFixture();
+  remote.pages[2].status="failed";
+  const {jobId}=await start();
+  Object.assign(db.records.get("mimoBatchJobs/"+jobId),{perPageUsd:0.30,nativePageLimit:0.066666});
+  const result=await app.retryDocument({auth:auth(uid),data:{jobId}});
+  assert.equal(result.completed,1);
+  assert.equal(result.perPageUsd,1);
+  assert.deepEqual(retries,[{path:"/pages/3/retry",body:{expected_revision:1,use_document_budget:true}}]);
 });

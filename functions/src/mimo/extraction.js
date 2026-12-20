@@ -197,10 +197,10 @@ export function createExtractionTransport(projectKey, fetchImpl = globalThis.fet
       if(!UUID.test(id))fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id));
     },
-    async retryDocumentPage(id,n,revision) {
+    async retryDocumentPage(id,n,revision,shared=false) {
       if(!UUID.test(id)||!Number.isInteger(n)||n<1||n>100||!Number.isInteger(revision)||revision<1)fail("INVALID_FIELDS");
       return call("/v1/document-jobs/"+encodeURIComponent(id)+"/pages/"+n+"/retry",
-        {method:"POST",body:JSON.stringify({expected_revision:revision}),header:{"Content-Type":"application/json"}});
+        {method:"POST",body:JSON.stringify({expected_revision:revision,...(shared?{use_document_budget:true}:{})}),header:{"Content-Type":"application/json"}});
     },
     async retryFigure(id,alias) {
       if(!UUID.test(id)||typeof alias!=="string"||!/^fig-q[1-9]\d{0,2}-[1-9]\d?\.png$/.test(alias))fail("INVALID_FIELDS");

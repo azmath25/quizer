@@ -44,16 +44,18 @@ export function publicBatchStage(timeline) {
 
 const pageId=(jobId,n)=>hash(jobId+":"+n);
 
-function validateBatch(data){
+function validateBatch(data,legacyPages){
   if(!isObj(data)||Object.keys(data).some(k=>![
     "requestId","fileName","contentType","base64","target","pageStart",
     "pageEnd","pages","perPageUsd","totalUsd"
   ].includes(k)))fail("INVALID_FIELDS");
   const target=data.target??"quiz";
   if(!["quiz","bank"].includes(target))fail("INVALID_FIELDS");
-  const totalUsd=data.totalUsd??1,perPageUsd=data.perPageUsd??0.30;
+  const totalUsd=data.totalUsd??1;
+  const nativePdf=!legacyPages&&data.contentType==="application/pdf";
+  const perPageUsd=data.perPageUsd??(nativePdf?totalUsd:0.30);
   if(!money(totalUsd)||!money(perPageUsd)||totalUsd>1||perPageUsd<0.03||
-     perPageUsd>0.50||perPageUsd>totalUsd)fail("INVALID_FIELDS");
+     (!nativePdf&&perPageUsd>0.50)||perPageUsd>totalUsd)fail("INVALID_FIELDS");
   const start=data.pageStart??1,end=data.pageEnd??0;
   if(!Number.isInteger(start)||start<1||start>100||
     !Number.isInteger(end)||end<0||end>100||(end!==0&&end<start))
@@ -114,7 +116,7 @@ export function createBatchService({
 
   async function start({auth,data}){
     const uid=await authorizeExtractionRole(db,auth);
-    const file=validateBatch(data);
+    const file=validateBatch(data,legacyPages);
     const jobId=hash(uid+":"+file.requestId);
     const ref=parentRef(jobId),quota=db.doc("mimoBatchLimits/"+uid);
     const timestamp=now(),day=new Date(timestamp).toISOString().slice(0,10);
@@ -126,7 +128,8 @@ export function createBatchService({
         if(existing.uid!==uid||existing.digest!==file.digest||
            existing.target!==file.target||
            (existing.totalUsd!=null&&existing.totalUsd!==file.totalUsd)||
-           (existing.perPageUsd!=null&&existing.perPageUsd!==file.perPageUsd)||
+           (existing.perPageUsd!=null&&existing.perPageUsd!==file.perPageUsd&&
+             !(data.perPageUsd==null&&existing.perPageUsd===0.30&&existing.nativePageLimit!=null))||
            existing.pageStart!==file.start||existing.pageEndRequested!==file.end||JSON.stringify(existing.selectedPages??null)!==JSON.stringify(file.selected))
           fail("REQUEST_ID_CONFLICT");
         return;
@@ -161,9 +164,10 @@ export function createBatchService({
         const total=(await mimo.ingest(artifact.id)).page_count;
         const count=file.selected?.length??((file.end||total)-file.start+1);
         if(!Number.isInteger(total)||total<1||total>100||count<1||file.end>total||(file.selected?.some(n=>n>total)))fail("INVALID_PAGE_NUMBER");
-        // Mimo caps each run and allows at most five revisions per page.
-        // Round down in microdollars so even a retry of every page stays in budget.
-        const nativePageLimit=Math.min(file.perPageUsd,Math.floor(file.totalUsd*1e6/(5*count))/1e6);
+        // Mimo reserves against one $1 document ledger across pages and retries.
+        // Only smaller custom totals need a fallback until Mimo accepts a lower shared cap.
+        const nativePageLimit=file.totalUsd===1?file.perPageUsd:
+          Math.min(file.perPageUsd,Math.floor(file.totalUsd*1e6/(5*count))/1e6);
         const patch={nativePageLimit,documentPages:total,artifactId:artifact.id,orchestrator:"mimo",state:"running",error:null,updatedAt:time()};
         await ref.update(patch);
         const saved={...(await ref.get()).data(),...patch};
@@ -598,7 +602,7 @@ export function createBatchService({
        remote.page_count!==remotePages.length||
        remote.workflow_id!==pageWorkflow(job)||remote.version!==job.workflowVersion||
        (job.nativePageLimit&&(!(remote.per_page_usd>0)||typeof remote.per_page_usd!=="number"||
-           remote.per_page_usd>job.nativePageLimit||remote.quality_retries!==0)))fail("MIMO_INVALID_RESPONSE");
+           remote.per_page_usd>(job.retryPageLimit??job.nativePageLimit)||remote.quality_retries!==0)))fail("MIMO_INVALID_RESPONSE");
     const runIds=remotePages.map(p=>p?.run_id).filter(Boolean);
     if(new Set(runIds).size!==runIds.length||remotePages.some(p=>!isObj(p)||
         (p.status==="completed"&&!p.run_id)))fail("MIMO_INVALID_RESPONSE");
@@ -657,6 +661,7 @@ export function createBatchService({
       const all=pages.every(p=>p.state==="completed");
       const active=pages.some(p=>["submitted","queued"].includes(p.state));
       tx.update(ref,{mimoDocumentId:remote.id,documentPages:remote.document_pages,pages,
+        ...(row.retryPageLimit===1&&remote.per_page_usd===1?{nativePageLimit:1}:{}),
         ...(all&&row.autoDraft&&!row.draftStatus?{draftStatus:"pending",draftNextAt:now()}:{}),state:all?"ready_review":active?"running":"attention",needsAttentionPolling:!active&&moreFailures,
         error:null,updatedAt:time()});
     });
@@ -720,6 +725,16 @@ export function createBatchService({
       neverStartedNewRuns:true};
   }
 
+  async function retryNativePage(ref,job,number,attempt){
+    // Migrate the old automatic split only on an authorized retry. Persist
+    // intent first so a lost response can be reconciled without resubmission.
+    const shared=job.totalUsd===1&&job.perPageUsd===0.30&&job.pages.length>0&&
+      job.nativePageLimit===Math.floor(1e6/(5*job.pages.length))/1e6;
+    if(shared)await ref.update({retryPageLimit:1});
+    await transport().retryDocumentPage(job.mimoDocumentId,number,attempt,shared);
+    if(shared)job.retryPageLimit=1;
+  }
+
   async function retryDocument({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>k!=="jobId"))fail("INVALID_FIELDS");
     const {job,ref}=await owned(auth,data.jobId);
@@ -739,7 +754,7 @@ export function createBatchService({
         const run=await transport().run(page.runId);
         if(run.id!==page.runId||blocksPaidRetry(run)||
            (run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION"))continue;
-        await transport().retryDocumentPage(current.mimoDocumentId,page.number,page.attempt);
+        await retryNativePage(ref,current,page.number,page.attempt);
         retryCount++;
       }
       if(retryCount)await syncNative(current);
@@ -767,7 +782,7 @@ export function createBatchService({
     if(run.status==="completed"&&page.error!=="MIMO_INVALID_EXTRACTION")fail("JOB_NOT_READY");
     if(job.orchestrator==="mimo"){
       if(!job.mimoDocumentId||!job.nativePageLimit)fail("JOB_NOT_READY");
-      await transport().retryDocumentPage(job.mimoDocumentId,page.number,data.expectedAttempt);
+      await retryNativePage(ref,job,page.number,data.expectedAttempt);
       await syncNative(job);
       return summarize((await ref.get()).data());
     }
