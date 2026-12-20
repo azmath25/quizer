@@ -16,7 +16,7 @@ esac
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
 MIMO_BRANCH=revision/mimo-typed-flows-20261214
-MIMO_PIN=6151a305c880de27076e5c8ca541ffdc362dbd45
+MIMO_PIN=80049d50d629d1702089b96ab19f0b90dc7e9d25
 BRANCH=revision/unified-quizer-20261214
 REGION=europe-west1
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
