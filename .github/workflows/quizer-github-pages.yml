@@ -1,9 +1,6 @@
 name: Publish Quizer to GitHub Pages
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/quizer-github-pages.yml']
 permissions:
   contents: read
 concurrency:
@@ -11,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.ref_name == 'main' && (github.event_name == 'workflow_dispatch' || github.event.before == '252a13964fc7ebb194ea19672e687f3708a8560c')
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -26,11 +23,9 @@ jobs:
       - name: Verify the single public build and compatibility links
         run: |
           set -euo pipefail
-          # This one-time push publishes only the static frontend to Pages.
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=20428b1e1ea0abfe6f2e145b0b13a5011228df39")
-            test "$live" = '20428b1e1ea0abfe6f2e145b0b13a5011228df39'
-          fi
+          # Publish only after Firebase has verified the same release.
+          live=$(curl -fsS --retry 3 --max-time 30 "https://sat-quiz-fd317.web.app/release.txt?v=20428b1e1ea0abfe6f2e145b0b13a5011228df39")
+          [[ "$live" == '20428b1e1ea0abfe6f2e145b0b13a5011228df39' ]] || { echo 'Firebase release is not ready'; exit 1; }
           npm run prepare:backend
           npm run verify:static
           npm run build
