@@ -83,7 +83,7 @@ function figureManifest(run,page){
        typeof row.alias!=="string"||!new RegExp("^fig-q"+row.question_index+"-[1-9][0-9]?\\.png$").test(row.alias))continue;
     const q=page.questions[row.question_index-1];
     if(!q.has_figure)continue;
-    const aliases=[...q.statement_latex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim());
+    const aliases=[...[q.statement_latex,...q.options.map(o=>o.latex)].join("\n").matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim());
     if(!aliases.includes(row.alias)&&!(aliases.length===0&&row.alias==="fig-q"+row.question_index+"-1.png"))continue;
     if(seen.has(row.alias))continue;
     seen.add(row.alias);
@@ -593,6 +593,10 @@ export function createBatchService({
     if(!Array.isArray(remote.pages)||remote.pages.length<1||remote.pages.length>100||
       !Number.isInteger(remote.document_pages)||remote.document_pages<1||remote.document_pages>100||
       remote.artifact_id!==job.artifactId)fail("MIMO_INVALID_RESPONSE");
+    // Reviewable PDF fragments and failed diagrams still have completed
+    // text runs. Read them for private drafts, never replay a provider call.
+    const recoverable=r=>job.autoDraft && job.contentType==="application/pdf" &&
+      r.status==="quality_failed" && Boolean(r.run_id);
     const remotePages=remote.pages;
     const end=job.pageEndRequested||remote.document_pages;
     const expectedPages=job.selectedPages??Array.from({length:Math.max(0,end-job.pageStart+1)},(_,i)=>job.pageStart+i);
@@ -638,8 +642,8 @@ export function createBatchService({
       const pages=remotePages.map(r=>{
         const before=old.get(r.page_number);
         if(before?.state==="completed"||(before?.attempt||1)>r.revision)return before;
-        if(before?.state==="attention"&&before.error==="MIMO_INVALID_EXTRACTION"&&before.runId===r.run_id&&(before.attempt||1)===r.revision&&before.recoveryAdapter===2)return before;
-        const status=r.status;
+        if(before?.state==="attention"&&before.error==="MIMO_INVALID_EXTRACTION"&&before.runId===r.run_id&&(before.attempt||1)===r.revision&&before.recoveryAdapter===3)return before;
+        const status=recoverable(r)?"completed":r.status;
         const same=before?.runId===r.run_id&&before?.attempt===r.revision;
         if(before?.runId&&before.attempt===r.revision&&!same)return before;
         const keepFailure=same&&status==="failed"&&before.failureChecked;
@@ -669,10 +673,10 @@ export function createBatchService({
     // never replaced; fetches are bounded per sweep.
     const current=(await ref.get()).data();
     if(current.state==="cancelled")return;
-    const todo=remotePages.filter(r=>r.status==="completed"&&current.pages.some(p=>p.number===r.page_number&&p.state==="submitted"&&p.runId===r.run_id));
+    const todo=remotePages.filter(r=>(r.status==="completed"||recoverable(r))&&current.pages.some(p=>p.number===r.page_number&&p.state==="submitted"&&p.runId===r.run_id));
     const pending=todo.slice(0,5);
     let packed;
-    if(pending.length>1&&process.env.QUIZER_MIMO_BATCH_OUTPUTS==="true"){
+    if(pending.length>1&&!pending.some(recoverable)&&process.env.QUIZER_MIMO_BATCH_OUTPUTS==="true"){
       packed=await mimo.pageOutputs(remote.id,pending);
     }
     for(const r of pending){
@@ -682,13 +686,19 @@ export function createBatchService({
       if(result.id!==r.run_id||result.status!=="completed")continue;
       let validated;
       try{validated=completedPageForReview(result,pageSource(current,r.page_number),{contentType:current.contentType});}catch{}
+      if(recoverable(r)&&validated){
+        const questions=validated.page.questions;
+        if(!questions.some(q=>["continued_from_previous_page","continues_next_page"].includes(q.continuation)||
+            q.has_figure&&q.figure_description))validated=null;
+        else validated.verificationUnusable=true;
+      }
       await db.runTransaction(async tx=>{
         const snap=await tx.get(ref),record=recordRef(job.jobId,r.page_number),existing=await tx.get(record),row=snap.data();
         const pages=row?.pages||[],at=pages.findIndex(p=>p.number===r.page_number),old=pages[at];
         if(row?.state==="cancelled"||!old||old.runId!==r.run_id||old.attempt!==r.revision||old.state!=="submitted")return;
         const next=pages.slice();
         if(!validated){
-          next[at]={...old,state:"attention",retryBlocked:!job.nativePageLimit||old.attempt>=3,error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed",recoveryAdapter:2};
+          next[at]={...old,state:"attention",retryBlocked:!job.nativePageLimit||old.attempt>=3,error:"MIMO_INVALID_EXTRACTION",stageStatus:"failed",recoveryAdapter:3};
         }else{
           const {page,recoveredFromCheckpoint,verificationUnusable,answerKey}=validated;
           const figures=figureManifest(result,page);

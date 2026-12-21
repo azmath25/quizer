@@ -89,13 +89,17 @@ function sourceRef(source) {
     fail("Trusted source page is out of range");
   return { ...source };
 }
-function parsedQuestion(q, index) {
+function parsedQuestion(q, index, boundary = false) {
   exact(q, QUESTION_FIELDS, "question " + index);
   if (!PRINTED.test(q.printed_number)) fail("Invalid printed question number");
-  safeLatex(q.statement_latex, "Statement", 30000);
+  // A PDF boundary can contain only choices. Approval and import still
+  // require a complete, revalidated question in toCandidate.
+  const choicesOnly = boundary && q.continuation === "continued_from_previous_page" &&
+    q.question_type === "multiple_choice" && q.statement_latex === "" && q.options?.length >= 2;
+  if (!choicesOnly) safeLatex(q.statement_latex, "Statement", 30000);
   enumeration(q.question_type, ["multiple_choice", "short_answer", "open_ended"], "question type");
   arr(q.options, "options", 12);
-  if (q.question_type === "multiple_choice" && q.options.length < 2)
+  if (q.question_type === "multiple_choice" && q.options.length < 2 && !boundary)
     fail("Multiple-choice question needs 2–12 options");
   if (q.question_type !== "multiple_choice" && q.options.length)
     fail("Only multiple-choice questions may have options");
@@ -144,7 +148,9 @@ export function validateExtractedPage(raw, source) {
   if (raw.schema !== EXTRACTED_PAGE_SCHEMA) fail("Unsupported extraction schema");
   enumeration(raw.quality_status, ["pass", "review_required", "fail"], "quality status");
   const trusted = sourceRef(source);
-  const rows = arr(raw.questions, "questions", 100).map(parsedQuestion);
+  const rows = arr(raw.questions, "questions", 100).map((q,i,list) => parsedQuestion(q,i,
+    (i === 0 && trusted.page_number > 1 && q?.continuation === "continued_from_previous_page") ||
+    (i === list.length-1 && trusted.page_number < trusted.page_count && q?.continuation === "continues_next_page")));
   const printed = new Set();
   for (const question of rows) {
     if (printed.has(question.printed_number))
@@ -178,7 +184,7 @@ function toCandidate(q, imageBindings, manualMarkingConfirmed) {
   if (q.continuation !== "complete")
     fail("Question " + q.printed_number + " crosses a page boundary; reconcile the source pages first");
   const images = bindings(imageBindings);
-  const expected = [...q.statement_latex.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)]
+  const expected = [...[q.statement_latex,...q.options.map(o=>o.latex)].join("\n").matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)]
     .map(match => match[1].trim());
   if (q.has_figure && !q.figure_description)
     fail("Question " + q.printed_number + " needs a reviewed figure description");

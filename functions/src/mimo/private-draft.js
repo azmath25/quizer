@@ -15,6 +15,8 @@ const pending=draftStatus=>({draftStatus});
 const aliases=text=>[...new Set([...text.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim()))];
 
 export async function convertPages(rows,title,bind){
+  const splitPages=new Set(rows.filter(r=>r.page.questions.some(q=>q.continuation!=="complete"))
+    .map(r=>r.page.source.page_number));
   rows=reconcile(rows,review);
   const qualityIssues=[];
   const keys=new Map(),counts=new Map(),pages=[];
@@ -43,22 +45,32 @@ export async function convertPages(rows,title,bind){
         if(!q.answer)patch.edits.answer=answer;
       }
       const reasons=[...q.review_reasons];
+      if(splitPages.has(page.source.page_number)&&q.question_type==="multiple_choice"&&q.answer===null&&!patch.edits.answer){
+        // Preserve every option in a private manually graded item. Never
+        // invent a correct choice or change the original review checkpoint.
+        if(keys.has(q.printed_number)||counts.get(q.printed_number)!==1)review();
+        const statement_latex=[q.statement_latex,...q.options.map(o=>o.label+") "+o.latex)].join("\n");
+        draftPage.questions[i]={...q,statement_latex,question_type:"open_ended",options:[]};
+        reasons.unshift("Missing answer. Choices preserved in the prompt for manual grading.");
+      }
       if(q.uncertain_spans.length)reasons.push("Uncertain transcription.");
       if(counts.get(q.printed_number)>1)reasons.push("Repeated question number. Check the answer key.");
       if(keys.has(q.printed_number)&&!answer)reasons.push("Missing or conflicting answer key.");
       if(q.review_required&&!reasons.length)reasons.push("Compare with the original page.");
       if(reasons.length)qualityIssues.push({position,page:page.source.page_number,reason:reasons.join(" ").slice(0,500)});
       if(!q.has_figure)continue;
-      const names=aliases(q.statement_latex);
+      const names=aliases([q.statement_latex,...q.options.map(o=>o.latex)].join("\n"));
       let matches=figures?.filter(f=>f.question_index===i+1);
       if(!matches&&hasReconstruction&&page.questions.filter(x=>x.has_figure).length===1&&names.length<=1)
         matches=[{alias:names[0]||"figure.png",status:"completed"}];
       const good=(matches||[]).filter(f=>f.status==="completed");
       const missing=names.filter(name=>!good.some(f=>f.alias===name));
       if(!good.length||missing.length){
-        const text=q.statement_latex.replace(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g,
+        const markMissing=value=>value.replace(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g,
           (all,key)=>missing.includes(key.trim())?"[Diagram required]":all).trim();
-        draftPage.questions[i]={...q,statement_latex:missing.length?text:text+"\n[Diagram required]",
+        const text=markMissing(draftPage.questions[i].statement_latex);
+        const options=draftPage.questions[i].options.map(o=>({...o,latex:markMissing(o.latex)}));
+        draftPage.questions[i]={...draftPage.questions[i],options,statement_latex:missing.length?text:text+"\n[Diagram required]",
           ...(!good.length?{has_figure:false,figure_description:null,diagram_requires_reconstruction:false}:{})};
         missingFigures.push({position,page:page.source.page_number,printed:q.printed_number,
           description:(q.figure_description||text).slice(0,240),...(names.length>1?{missing}: {})});
@@ -68,7 +80,7 @@ export async function convertPages(rows,title,bind){
         const asset=await bind(page.source.page_number,f);
         if(!asset){waiting=true;continue;}
         patch.figure_assets[f.alias]=asset;
-        if(!names.includes(f.alias))patch.edits.statement_latex=(patch.edits.statement_latex??q.statement_latex)+"\n\\includegraphics{"+f.alias+"}";
+        if(!names.includes(f.alias))patch.edits.statement_latex=(patch.edits.statement_latex??draftPage.questions[i].statement_latex)+"\n\\includegraphics{"+f.alias+"}";
       }
     }
   }

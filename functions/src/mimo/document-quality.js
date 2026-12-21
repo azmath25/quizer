@@ -27,22 +27,47 @@ export function compareCandidates(first,verified){
   return {...verified,questions,...(first.quality_status==="review_required"||questions.some(q=>q.review_required)?{quality_status:"review_required"}:{})};
 }
 
-// Work on private copies only. Never infer a join from repeated numbers alone.
+// Merge only adjacent, explicitly linked fragments on private draft copies.
+// Leave the joined item on the page that owns its figure and image index.
 export function reconcile(rows,review){
   const copies=rows.map(row=>({...row,page:{...row.page,questions:[...row.page.questions]}}));
   for(let i=1;i<copies.length;i++){
     const left=copies[i-1].page,right=copies[i].page,a=left.questions.at(-1),b=right.questions[0];
     if(a?.continuation!=="continues_next_page")continue;
-    if(!b||b.continuation!=="continued_from_previous_page"||b.printed_number!==a.printed_number||
-       a.has_figure||b.has_figure||a.question_type!==b.question_type||!same(a,b)||
-       left.source.document_id!==right.source.document_id||left.source.page_number+1!==right.source.page_number||
-       (a.answer&&b.answer&&a.answer!==b.answer)||clean(a.statement_latex)===clean(b.statement_latex))review();
-    left.questions[left.questions.length-1]={...a,statement_latex:a.statement_latex+"\n"+b.statement_latex,
-      answer:a.answer??b.answer,continuation:"complete",review_required:true,
+    const fromPrevious=b?.continuation==="continued_from_previous_page";
+    const sameNumber=b?.printed_number===a.printed_number;
+    const figureOnly=b?.has_figure&&b.continuation==="complete"&&sameNumber&&
+      /^\\includegraphics(?:\[[^\]]*\])?\s*\{[^}]+\}$/.test(b.statement_latex.trim());
+    if(!b||(!fromPrevious&&!figureOnly)||(!sameNumber&&!/^u1$/i.test(b.printed_number))||
+       left.source.document_id!==right.source.document_id||
+       left.source.source_artifact_id!==right.source.source_artifact_id||
+       left.source.sha256!==right.source.sha256||left.source.page_number+1!==right.source.page_number||
+       (a.has_figure&&b.has_figure)||(a.answer&&b.answer&&a.answer!==b.answer)||
+       clean(a.statement_latex)===clean(b.statement_latex))return review();
+    const choices=new Map();
+    for(const o of [...a.options,...b.options]){
+      if(choices.has(o.label)&&clean(choices.get(o.label).latex)!==clean(o.latex))return review();
+      choices.set(o.label,o);
+    }
+    const opts=[...choices.values()];
+    if(opts.length){
+      if(opts.length<2||opts.some((o,j)=>o.label!==String.fromCharCode(65+j)))return review();
+    }else if(a.question_type!==b.question_type||a.question_type==="multiple_choice")return review();
+    const joined={...(b.has_figure?b:a),printed_number:a.printed_number,
+      statement_latex:[a.statement_latex,b.statement_latex].filter(Boolean).join("\n"),
+      question_type:opts.length?"multiple_choice":a.question_type,options:opts,
+      // A model seeing only one half cannot verify the combined answer.
+      answer:figureOnly?b.answer:(a.answer===b.answer?a.answer:null),continuation:"complete",review_required:true,
       review_reasons:["Joined pages "+left.source.page_number+" and "+right.source.page_number+". Check the boundary.",
         ...a.review_reasons,...b.review_reasons].slice(0,20),uncertain_spans:[...a.uncertain_spans,...b.uncertain_spans]};
-    right.questions.shift();
-    if(copies[i].figures)copies[i].figures=copies[i].figures.map(f=>({...f,question_index:f.question_index-1}));
+    if(b.has_figure){
+      left.questions.pop();
+      right.questions[0]=joined;
+    }else{
+      left.questions[left.questions.length-1]=joined;
+      right.questions.shift();
+      if(copies[i].figures)copies[i].figures=copies[i].figures.map(f=>({...f,question_index:f.question_index-1}));
+    }
   }
   return copies;
 }

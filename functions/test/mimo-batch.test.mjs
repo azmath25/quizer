@@ -923,3 +923,66 @@ test("manual retry upgrades only the historical automatic split and keeps comple
   assert.equal(result.perPageUsd,1);
   assert.deepEqual(retries,[{path:"/pages/3/retry",body:{expected_revision:1,use_document_budget:true}}]);
 });
+
+
+test("native split PDF recovers choices-only quality failure and binds option figures in order",async()=>{
+  const {convertPages}=await import("../src/mimo/private-draft.js");
+  const db=firestore(),fallback=upstream(),receipts=[];
+  const remote={id:runId(51),artifact_id:ART,document_pages:2,page_count:2,status:"attention",
+    workflow_id:"c_mw5e6wmr_wma1bg",version:3,per_page_usd:1,quality_retries:0,
+    pages:[1,2].map(n=>({page_number:n,status:"quality_failed",run_id:runId(n),revision:1}))};
+  const left=extracted(6),right=extracted(7);
+  Object.assign(left.questions[0],{question_type:"multiple_choice",continuation:"continues_next_page"});
+  const opts=[{label:"A",latex:"1"},{label:"B",latex:"2"}];
+  right.questions.unshift({...left.questions[0],printed_number:"u1",continuation:"continued_from_previous_page",
+    options:opts,statement_latex:""});
+  Object.assign(right.questions[1],{question_type:"multiple_choice",answer:"B",has_figure:true,
+    figure_description:"Two graphs",options:opts.map((o,i)=>({...o,latex:"\\includegraphics{fig-q2-"+(i+1)+".png}"}))});
+  const fetchImpl=async(url,opts)=>{
+    if(url.endsWith("/ingest"))return json({page_count:2});
+    if(url.endsWith("/v1/capabilities"))return json({run_api:{document_jobs_enabled:true}});
+    if(url.endsWith("/v1/document-jobs")||url.endsWith("/v1/document-jobs/"+remote.id))return json(remote);
+    for(const n of [1,2])if(url.endsWith("/runs/"+runId(n))){
+      receipts.push(n);
+      const out=JSON.stringify(n===1?left:right);
+      return json({id:runId(n),status:"completed",output:{exports:{extracted_page_json:out,
+        verified_page_json:out,reconstructed_png:{figures:n===1?[]:[0,1].map(index=>({
+          index,question_index:2,alias:"fig-q2-"+(index+1)+".png",status:"completed"}))}}}});
+    }
+    return fallback(url,opts);
+  };
+  const app=createBatchService({db,projectKey:secret,fetchImpl,autoDraft:true});
+  const started=await app.start({auth:auth(uid),data:request(undefined,{perPageUsd:undefined})});
+  assert.equal(started.draftStatus,"pending");
+  assert.deepEqual(receipts,[1,2]);
+  const rows=await Promise.all([1,2].map(pageNumber=>app.getPage({auth:auth(uid),data:{jobId:started.jobId,pageNumber}})));
+  const bind=async(n,f)=>"asset_"+n+"_"+f.index;
+  const draft=await convertPages(rows,"Check",bind);
+  assert.deepEqual(draft.items.map(x=>x.printed_number),["6","7"]);
+  assert.equal(draft.items[0].content.answerMode,"manual");
+  assert.match(draft.items[0].content.statementLatex,/A\) 1/);
+  assert.equal(draft.items[1].content.questionAssetBindings["fig-q2-2.png"],"asset_2_1");
+  assert.equal(rows[1].page.questions.length,2);
+  rows[1].page.source.document_id="another";
+  await assert.rejects(convertPages(rows,"Check",bind),{review:true});
+});
+
+test("figure-only continuation retains right-page image owner and rejects ambiguous joins",async()=>{
+  const {convertPages}=await import("../src/mimo/private-draft.js");
+  const rows=[1,2].map(n=>({page:{...extracted(21),source:{document_id:"doc",source_artifact_id:"pdf",
+    page_artifact_id:null,page_number:n,page_count:2,sha256:"b".repeat(64)}}}));
+  Object.assign(rows[0].page.questions[0],{continuation:"continues_next_page",statement_latex:"Angle A is"});
+  const next=rows[1].page.questions[0];
+  Object.assign(next,{has_figure:true,figure_description:"star",statement_latex:"\\includegraphics{fig-q1-1.png}",
+    question_type:"multiple_choice",options:[{label:"A",latex:"30"},{label:"B",latex:"40"}],answer:"B"});
+  rows[1].figures=[{alias:"fig-q1-1.png",question_index:1,index:0,status:"completed"}];
+  const bind=async(n,f)=>"asset_"+n+"_"+f.index;
+  const result=await convertPages(rows,"Angles",bind);
+  assert.equal(result.items.length,1);
+  assert.match(result.items[0].content.statementLatex,/Angle A is/);
+  assert.equal(result.items[0].content.questionAssetBindings["fig-q1-1.png"],"asset_2_0");
+  next.printed_number="22";
+  await assert.rejects(convertPages(rows,"Angles",bind),{review:true});
+  next.printed_number="21";next.statement_latex="An independent question.";
+  await assert.rejects(convertPages(rows,"Angles",bind),{review:true});
+});
