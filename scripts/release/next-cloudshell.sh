@@ -10,6 +10,12 @@ case "$MODE" in
     (( $# == 1 )) || exit 2
     export QUIZER_MIMO_REVIEWED=true
     ;;
+  --finish-dec22)
+    (( $# == 1 )) || exit 2
+    original=86a65370921b4c426031f777a95180afeaae915d
+    retry=(mimoBatchImage mimoBatchRetryFigure mimoBatchRetryPage mimoBatchReviewPage mimoBatchStatus mimoExtractImage mimoExtractList mimoExtractRetry mimoExtractStatus mimoTeacherChat)
+    unset QUIZER_MIMO_REVIEWED
+    ;;
   --resume-functions)
     (( $# >= 3 )) || { echo "Usage: --resume-functions ORIGINAL_SHA FUNCTION [FUNCTION ...]" >&2; exit 2; }
     original=$2
@@ -31,7 +37,7 @@ trap 'echo "STOP $stage line $LINENO" >&2' ERR
 [[ $(git remote get-url origin) == *azmath25/quizer.git ]] || fail "Unexpected Git remote"
 [[ -z $(git status --porcelain --untracked-files=no) ]] || fail "Tracked files changed"
 QPIN=$(git rev-parse HEAD)
-if [[ $MODE == --resume-functions ]]; then
+if [[ $MODE == --resume-functions || $MODE == --finish-dec22 ]]; then
   [[ $original =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$original" HEAD ||
     fail "Original release commit missing from checkout"
   git diff --quiet "$original" HEAD -- . ':(exclude)scripts/release/next-cloudshell.sh' ||
@@ -88,6 +94,9 @@ const hubOnly=process.env.RELEASE_MODE==="--hub-only";
 if(api.QUIZER_PROD1_ENABLED!=="true")throw Error("Production backend not enabled");
 if(hubOnly&&(hub.QUIZER_PROD1_ENABLED!=="true"||hub.QUIZER_MIMO_NEXT!=="true"))
   throw Error("Expected the existing production Mimo release");
+if(process.env.RELEASE_MODE==="--finish-dec22"&&[api,hub].some(e=>
+    e.QUIZER_MIMO_REVIEWED!=="true"||e.QUIZER_MIMO_NEXT!=="true"))
+  throw Error("Both api and mimoAiHub must already be on the reviewed release");
 const settings={};
 for(const source of (hubOnly?[hub]:[api,hub]))for(const [k,v] of Object.entries(source)){
   if(!/^(QUIZER_[A-Z0-9_]+|ENFORCE_APP_CHECK|FUNCTIONS_REGION)$/.test(k))continue;
@@ -179,7 +188,7 @@ if [[ ${QUIZER_MIMO_REVIEWED:-false} == true ]]; then
     REVIEWED_MIMO_SHA="$MIMO_PIN" node scripts/release/check-router.mjs --publish-reviewed
     stage=router-smoke
     node scripts/release/check-router.mjs --smoke
-  elif [[ $MODE == --resume-reviewed ]]; then
+  elif [[ $MODE == --resume-reviewed || $MODE == --finish-dec22 ]]; then
     # Dec 22 release only. All 18 immutable graphs and grants were checked
     # directly in Neon. Require the exact verified manifest and live rollout.
     stage=verify-reviewed-rollout
@@ -193,6 +202,7 @@ assert any(c["type"]=="Ready" and c["status"]=="True" for c in s["conditions"])
 if sum(t.get("percent",0) for t in s["traffic"] if t.get("revisionName")==sys.argv[1])!=100:
     sys.exit("Unexpected traffic for "+sys.argv[1])' "$revision"
     done
+    if [[ $MODE == --resume-reviewed ]]; then
     stage=router-smoke
     node --input-type=module <<'NODE'
 import {execFileSync} from "node:child_process";
@@ -211,6 +221,7 @@ try{
   process.exitCode=1;
 }
 NODE
+    fi
   else
     node scripts/release/check-router.mjs
   fi
@@ -218,7 +229,8 @@ fi
 stage=quizer-functions
 targets=$(sed -nE 's/^export const ([A-Za-z0-9_]+) ?=.*/functions:mathquiz:\1/p' functions/src/index.js |paste -sd, -)
 [[ "$targets" == *functions:mathquiz:api,* && "$targets" == *functions:mathquiz:mimoAiHub,* && "$targets" == *functions:mathquiz:mimoBatchSweep,* ]] || fail "Incomplete function set"
-if [[ $MODE == --resume-functions ]]; then
+if [[ $MODE == --resume-functions || $MODE == --finish-dec22 ]]; then
+  failed=()
   for fn in "${retry[@]}"; do
     stage="retry-$fn"
     echo "RETRY $fn"
@@ -226,13 +238,19 @@ if [[ $MODE == --resume-functions ]]; then
       echo "Latest UpdateFunction error for $fn (if available)" >&2
       gcloud logging read "protoPayload.serviceName=\"cloudfunctions.googleapis.com\" AND protoPayload.methodName:\"UpdateFunction\" AND protoPayload.resourceName=\"projects/$PROJECT/locations/$REGION/functions/$fn\" AND protoPayload.status.code>0" \
         --project "$PROJECT" --freshness=30m --limit=1 --format='value(timestamp,protoPayload.status.code,protoPayload.status.message)' >&2 || true
-      fail "$stage"
+      failed+=("$fn")
     fi
   done
+  (( ${#failed[@]} == 0 )) || fail "Functions still failing: ${failed[*]}"
 else
   fb deploy --only "$targets"
 fi
-for fn in api mimoAiHub mimoBatchStart mimoAiMemorySweep "${retry[@]}"; do
+verify=(api mimoAiHub mimoBatchStart mimoAiMemorySweep "${retry[@]}")
+if [[ $MODE == --finish-dec22 ]]; then
+  IFS=, read -ra verify <<< "${targets//functions:mathquiz:/}"
+  (( ${#verify[@]} == 26 )) || fail "Unexpected Dec 22 function count"
+fi
+for fn in "${verify[@]}"; do
   stage="verify-$fn"
   gcloud functions describe "$fn" --gen2 --region "$REGION" --project "$PROJECT" --format=json |
     python3 -c 'import json,sys,os; d=json.load(sys.stdin); e=d["serviceConfig"]["environmentVariables"]; sys.exit(0 if e.get("QUIZER_MIMO_REVIEWED","false")==os.getenv("QUIZER_MIMO_REVIEWED","false") and d["state"]=="ACTIVE" and e.get("QUIZER_MIMO_NEXT")=="true" and e.get("QUIZER_PROD1_ENABLED")=="true" else 1)'
