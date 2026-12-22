@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Run inside a clean revision checkout. No DB changes or model calls.
+# --apply may publish workflows. Reviewed activation probes Router v3 with a fixed idempotency key.
 set -Eeuo pipefail
 umask 077
 MODE=${1:---plan}
 retry=()
 case "$MODE" in
   --plan|--apply|--hub-only) (( $# <= 1 )) || exit 2 ;;
+  --resume-reviewed)
+    (( $# == 1 )) || exit 2
+    export QUIZER_MIMO_REVIEWED=true
+    ;;
   --resume-functions)
     (( $# >= 3 )) || { echo "Usage: --resume-functions ORIGINAL_SHA FUNCTION [FUNCTION ...]" >&2; exit 2; }
     original=$2
@@ -157,7 +161,7 @@ else
   node scripts/release/check-router.mjs
 fi
 stage=indexes
-if [[ $MODE != --resume-functions ]]; then fb deploy --only firestore:indexes; fi
+if [[ $MODE == --apply ]]; then fb deploy --only firestore:indexes; fi
 # Wait until all required job queries are usable. Existing unrelated indexes stay intact.
 for attempt in {1..40}; do
   if gcloud firestore indexes composite list --project "$PROJECT" --format=json | node scripts/release/check-indexes.mjs
@@ -166,7 +170,7 @@ for attempt in {1..40}; do
   sleep 15
 done
 stage=mimo-rollout
-if [[ $MODE != --resume-functions ]]; then mimo_release --apply; fi
+if [[ $MODE == --apply ]]; then mimo_release --apply; fi
 curl -fsS --max-time 35 https://mimo-execution-993130348924.europe-west1.run.app/v1/capabilities |
   python3 -c 'import sys,json; d=json.load(sys.stdin)["run_api"]; sys.exit(0 if d.get("typed_flows_enabled") and d.get("document_jobs_enabled") else 1)'
 if [[ ${QUIZER_MIMO_REVIEWED:-false} == true ]]; then
@@ -175,6 +179,38 @@ if [[ ${QUIZER_MIMO_REVIEWED:-false} == true ]]; then
     REVIEWED_MIMO_SHA="$MIMO_PIN" node scripts/release/check-router.mjs --publish-reviewed
     stage=router-smoke
     node scripts/release/check-router.mjs --smoke
+  elif [[ $MODE == --resume-reviewed ]]; then
+    # Dec 22 release only. All 18 immutable graphs and grants were checked
+    # directly in Neon. Require the exact verified manifest and live rollout.
+    stage=verify-reviewed-rollout
+    echo '2cc0b4570579a45e6e714ccc5d1eb1b1c4253d867804c5f0872dea06e932cdfb  scripts/release/reviewed-pins.json' | sha256sum -c -
+    for revision in mimo-worker-00048-xef mimo-execution-00048-xud mimo-backend-git-00116-zom; do
+      service=${revision%-*-*}
+      gcloud run services describe "$service" --region "$REGION" --project "$MIMO_PROJECT" --format=json |
+        python3 -c 'import json,sys
+s=json.load(sys.stdin)["status"]
+assert any(c["type"]=="Ready" and c["status"]=="True" for c in s["conditions"])
+if sum(t.get("percent",0) for t in s["traffic"] if t.get("revisionName")==sys.argv[1])!=100:
+    sys.exit("Unexpected traffic for "+sys.argv[1])' "$revision"
+    done
+    stage=router-smoke
+    node --input-type=module <<'NODE'
+import {execFileSync} from "node:child_process";
+import {smokeRouter} from "./scripts/release/check-router.mjs";
+let key;
+try{
+  key=execFileSync("gcloud",["secrets","versions","access","latest","--secret","QUIZER_MIMO_PROJECT_KEY","--project","sat-quiz-fd317"],
+    {encoding:"utf8",timeout:30000,stdio:["ignore","pipe","inherit"]}).trim();
+  if(!key)throw Error();
+}catch{console.error("STOP reading Quizer project key");process.exit(1);}
+try{
+  await smokeRouter(key);
+  console.log("ROUTER_V3_PASS");
+}catch(e){
+  console.error("STOP Router v3",/^MIMO_[A-Z_]+$/.test(e.code||"")?e.code:"unexpected router reply");
+  process.exitCode=1;
+}
+NODE
   else
     node scripts/release/check-router.mjs
   fi
