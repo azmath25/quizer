@@ -153,8 +153,9 @@ if [[ $MODE == --plan ]]; then echo "Router publication and live indexes are che
 stage=router-check
 if grep -qx 'QUIZER_MIMO_REVIEWED=true' functions/.env.sat-quiz-fd317; then
   export QUIZER_MIMO_REVIEWED=true
+else
+  node scripts/release/check-router.mjs
 fi
-node scripts/release/check-router.mjs
 stage=indexes
 if [[ $MODE != --resume-functions ]]; then fb deploy --only firestore:indexes; fi
 # Wait until all required job queries are usable. Existing unrelated indexes stay intact.
@@ -168,6 +169,16 @@ stage=mimo-rollout
 if [[ $MODE != --resume-functions ]]; then mimo_release --apply; fi
 curl -fsS --max-time 35 https://mimo-execution-993130348924.europe-west1.run.app/v1/capabilities |
   python3 -c 'import sys,json; d=json.load(sys.stdin)["run_api"]; sys.exit(0 if d.get("typed_flows_enabled") and d.get("document_jobs_enabled") else 1)'
+if [[ ${QUIZER_MIMO_REVIEWED:-false} == true ]]; then
+  if [[ $MODE == --apply ]]; then
+    stage=publish-reviewed
+    REVIEWED_MIMO_SHA="$MIMO_PIN" node scripts/release/check-router.mjs --publish-reviewed
+    stage=router-smoke
+    node scripts/release/check-router.mjs --smoke
+  else
+    node scripts/release/check-router.mjs
+  fi
+fi
 stage=quizer-functions
 targets=$(sed -nE 's/^export const ([A-Za-z0-9_]+) ?=.*/functions:mathquiz:\1/p' functions/src/index.js |paste -sd, -)
 [[ "$targets" == *functions:mathquiz:api,* && "$targets" == *functions:mathquiz:mimoAiHub,* && "$targets" == *functions:mathquiz:mimoBatchSweep,* ]] || fail "Incomplete function set"
@@ -188,7 +199,7 @@ fi
 for fn in api mimoAiHub mimoBatchStart mimoAiMemorySweep "${retry[@]}"; do
   stage="verify-$fn"
   gcloud functions describe "$fn" --gen2 --region "$REGION" --project "$PROJECT" --format=json |
-    python3 -c 'import json,sys; d=json.load(sys.stdin); e=d["serviceConfig"]["environmentVariables"]; sys.exit(0 if d["state"]=="ACTIVE" and e.get("QUIZER_MIMO_NEXT")=="true" and e.get("QUIZER_PROD1_ENABLED")=="true" else 1)'
+    python3 -c 'import json,sys,os; d=json.load(sys.stdin); e=d["serviceConfig"]["environmentVariables"]; sys.exit(0 if e.get("QUIZER_MIMO_REVIEWED","false")==os.getenv("QUIZER_MIMO_REVIEWED","false") and d["state"]=="ACTIVE" and e.get("QUIZER_MIMO_NEXT")=="true" and e.get("QUIZER_PROD1_ENABLED")=="true" else 1)'
 done
 stage=hosting
 printf '%s\n' '{"hosting":{"site":"sat-quiz-fd317","public":"dist","ignore":["firebase.json","**/.*","**/node_modules/**"],"headers":[{"source":"/release.txt","headers":[{"key":"Cache-Control","value":"no-store"}]}]}}' >hosting.json
@@ -196,3 +207,4 @@ export FIREBASE_HOSTING_UPLOAD_CONCURRENCY="${FIREBASE_HOSTING_UPLOAD_CONCURRENC
 fb deploy --config hosting.json --only hosting
 [[ $(curl -fsS --retry 2 --max-time 25 "https://sat-quiz-fd317.web.app/release.txt?v=$QPIN") == "$QPIN" ]] || fail "Check hosting release marker"
 echo "NEXT_RELEASE_PASS https://sat-quiz-fd317.web.app/ai.html"
+

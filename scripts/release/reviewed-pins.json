@@ -62,5 +62,13 @@
   "qnext_results_explain": [
     2,
     "8e88bd001baaca2dfdba2d47bbbb17caa4fe17529e3d1938eeb34e2b72e600f8"
+  ],
+  "qnext_check_answer": [
+    2,
+    "9edbc435c027fc14f3610323f61919a4c71390d2d236a3bcce645693567f458f"
+  ],
+  "qnext_check_figure": [
+    2,
+    "cf2ee8644571e450849a59f8b5a997cb31b8cb2cee734c4e7ab3f27569583c04"
   ]
 }

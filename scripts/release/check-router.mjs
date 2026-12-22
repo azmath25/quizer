@@ -1,5 +1,5 @@
 import {execFileSync} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {readFileSync,readdirSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {pathToFileURL} from "node:url";
@@ -75,9 +75,58 @@ export async function smokeRouter(projectKey,fetchImpl=globalThis.fetch){
     throw Error("Wrong router response");
 }
 
+// Called only by the reviewed release after the compatible worker is serving.
+export async function publishReviewed(client,keyHash,dir){
+  if(version!==3||Object.keys(pins).length!==18)throw Error("Unexpected workflow set");
+  const graphs=readdirSync(dir).filter(f=>f.endsWith(".json")).sort().map(f=>{
+    const graph=JSON.parse(readFileSync(dir+"/"+f,"utf8"));
+    graph.edges=graph.edges.map(e=>({source_port:"out",target_port:"in",...e}));
+    const pin=pins[graph.workflow_id];
+    if(!pin||pin[0]!==graph.version||pin[1]!==digest(graph))throw Error("Workflow digest mismatch");
+    return graph;
+  });
+  if(graphs.length!==18||new Set(graphs.map(g=>g.workflow_id)).size!==18)throw Error("Incomplete workflow set");
+  await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+  try{
+    for(const graph of graphs){
+      const args=[graph.workflow_id,graph.version,keyHash];
+      const prior=await client.query(`
+        SELECT p.id FROM projects p JOIN workflows w ON p.owner_id=w.owner_id
+        JOIN project_permissions g ON g.project_id=p.id AND g.workflow_id=w.id
+        WHERE w.id=$1 AND g.version=$2::integer-1 AND g.scope='run'
+        AND p.api_key_hash=$3 AND NOT p.revoked AND p.id='chat_test'
+        FOR UPDATE OF w`,args);
+      if(prior.rows.length!==1)throw Error("Missing prior run permission");
+      const latest=await client.query("SELECT version,graph_json FROM workflow_versions WHERE workflow_id=$1 ORDER BY version DESC LIMIT 1",[args[0]]);
+      const row=latest.rows[0];
+      if(row?.version===graph.version-1){
+        await client.query("INSERT INTO workflow_versions(id,workflow_id,version,graph_json,created_at) VALUES(gen_random_uuid(),$1,$2,$3,now())",
+          [args[0],args[1],JSON.stringify(graph)]);
+      }else if(row?.version!==graph.version||digest(row.graph_json)!==digest(graph)){
+        throw Error("Conflicting publication");
+      }
+      await client.query(`INSERT INTO project_permissions(id,project_id,workflow_id,version,scope)
+        SELECT gen_random_uuid(),$1,$2,$3,'run' WHERE NOT EXISTS
+        (SELECT 1 FROM project_permissions WHERE project_id=$1 AND workflow_id=$2 AND version=$3 AND scope IN ('run','run_read'))`,
+        [prior.rows[0].id,args[0],args[1]]);
+    }
+    await client.query("COMMIT");
+  }catch(error){
+    await client.query("ROLLBACK");
+    throw error;
+  }
+  console.log("REVIEWED_PUBLICATION_PASS 18");
+}
+
 async function verify(){
   const project="mimo-backend-513412";
   const service=JSON.parse(gcloud(project,"run","services","describe","mimo-execution","--region","europe-west1","--format=json"));
+  if(process.argv[2]==="--publish-reviewed"){
+    const pin=process.env.REVIEWED_MIMO_SHA;
+    if(!/^[0-9a-f]{40}$/.test(pin||"")||
+       !service.spec.template.spec.containers[0].image.endsWith("/mimo-quizer-simple:"+pin.slice(0,12)))
+      return "Mimo execution revision mismatch";
+  }
   const ref=service.spec.template.spec.containers[0].env.find(x=>x.name==="DATABASE_URL")?.valueFrom?.secretKeyRef;
   if(!/^[\w-]+$/.test(ref?.name||"")||!/^(latest|\d+)$/.test(ref?.key||""))return "missing Mimo database secret binding";
   const secret=(project,name,version)=>gcloud(project,"secrets","versions","access",version,"--secret",name);
@@ -91,6 +140,10 @@ async function verify(){
     connectionTimeoutMillis:15000,statement_timeout:10000,query_timeout:12000});
   try{
     await client.connect();
+    if(process.argv[2]==="--publish-reviewed"){
+      await publishReviewed(client,keyHash,"private/design/quizer_next/revisions/review-20261222");
+      return null;
+    }
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const issue=await checkRouter(client,keyHash);
     if(!issue?.startsWith("missing successful named read")||process.argv[2]!=="--smoke")return issue;
@@ -109,5 +162,6 @@ async function verify(){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const issue=await verify().catch(()=>"could not verify Mimo configuration or database access");
   if(issue){console.error("STOP Router v"+version+" — "+issue);process.exitCode=1;}
-  else console.log("ROUTER_V"+version+"_PASS");
+  else if(process.argv[2]!=="--publish-reviewed")console.log("ROUTER_V"+version+"_PASS");
 }
+
