@@ -16,7 +16,7 @@ esac
 PROJECT=sat-quiz-fd317
 MIMO_PROJECT=mimo-backend-513412
 MIMO_BRANCH=revision/mimo-typed-flows-20261214
-MIMO_PIN=6dacddee3786c3c12dcfbdfe4ad14c8d851f1c3b
+MIMO_PIN=e52f7efdce9ace468bd10e4e461d91db0364d398
 BRANCH=revision/unified-quizer-20261214
 REGION=europe-west1
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
@@ -96,6 +96,11 @@ for(const source of (hubOnly?[hub]:[api,hub]))for(const [k,v] of Object.entries(
   settings[k]=v;
 }
 if(!hubOnly)for(const flag of ["NEXT","TYPED_CHAT","TYPED_INTERACTIVE","BATCH_OUTPUTS"])settings["QUIZER_MIMO_"+flag]="true";
+if(process.env.QUIZER_MIMO_REVIEWED!==undefined){
+  if(hubOnly||process.env.RELEASE_MODE==="--resume-functions"||!["true","false"].includes(process.env.QUIZER_MIMO_REVIEWED))
+    throw Error("Select a workflow set only for a full release or plan");
+  settings.QUIZER_MIMO_REVIEWED=process.env.QUIZER_MIMO_REVIEWED;
+}
 fs.writeFileSync("functions/.env.sat-quiz-fd317",Object.entries(settings).map(([k,v])=>k+"="+v+"\n").join(""),{mode:0o600});
 NODE
 rm api.json hub.json
@@ -146,6 +151,9 @@ fb functions:list >/dev/null
 echo "NEXT_PLAN_PASS quizer=$QPIN mimo=$MIMO_PIN"
 if [[ $MODE == --plan ]]; then echo "Router publication and live indexes are checked during apply."; exit 0; fi
 stage=router-check
+if grep -qx 'QUIZER_MIMO_REVIEWED=true' functions/.env.sat-quiz-fd317; then
+  export QUIZER_MIMO_REVIEWED=true
+fi
 node scripts/release/check-router.mjs
 stage=indexes
 if [[ $MODE != --resume-functions ]]; then fb deploy --only firestore:indexes; fi

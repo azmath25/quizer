@@ -6,7 +6,7 @@ import {MIMO_CHAT_CONFIG} from "./teacher-chat.js";
 // Opt-in only. No fallback from a failed visual run to another paid extraction.
 export function directImagePolicy(){
   const policy=workflowPolicy("image.direct",MIMO_CHAT_CONFIG);
-  return policy.workflowId==="qnext_image_direct"&&policy.version===1?policy:null;
+  return policy.workflowId==="qnext_image_direct"&&[1,2].includes(policy.version)?policy:null;
 }
 
 export function directImageBinding({uid,assetId,asset,storage,projectKey,fetchImpl,fail}){

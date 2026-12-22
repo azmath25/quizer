@@ -986,3 +986,15 @@ test("figure-only continuation retains right-page image owner and rejects ambigu
   next.printed_number="21";next.statement_latex="An independent question.";
   await assert.rejects(convertPages(rows,"Angles",bind),{review:true});
 });
+
+test("joined document with missing answer preserves choices for private manual grading",async()=>{
+  const {convertPages}=await import("../src/mimo/private-draft.js");
+  const page={...extracted(6),source:{document_id:"doc",source_artifact_id:"pdf",
+    page_artifact_id:null,page_number:2,page_count:2,sha256:"b".repeat(64)}};
+  Object.assign(page.questions[0],{question_type:"multiple_choice",options:[{label:"A",latex:"1"},{label:"B",latex:"2"}]});
+  const draft=await convertPages([{page}],"Check",async()=>{}, {allowManual:true});
+  assert.equal(draft.items[0].content.answerMode,"manual");
+  assert.match(draft.items[0].content.statementLatex,/A\) 1\s+B\) 2/);
+  assert.match(draft.qualityIssues[0].reason,/manual grading/);
+  assert.equal(page.questions[0].answer,null);
+});

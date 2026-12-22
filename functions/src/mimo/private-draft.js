@@ -14,7 +14,7 @@ const review=()=>{throw Object.assign(Error("Source requires review"),{review:tr
 const pending=draftStatus=>({draftStatus});
 const aliases=text=>[...new Set([...text.matchAll(/\\includegraphics(?:\[[^\]]*\])?\s*\{([^}]+)\}/g)].map(m=>m[1].trim()))];
 
-export async function convertPages(rows,title,bind){
+export async function convertPages(rows,title,bind,{allowManual=false}={}){
   const splitPages=new Set(rows.filter(r=>r.page.questions.some(q=>q.continuation!=="complete"))
     .map(r=>r.page.source.page_number));
   rows=reconcile(rows,review);
@@ -45,7 +45,7 @@ export async function convertPages(rows,title,bind){
         if(!q.answer)patch.edits.answer=answer;
       }
       const reasons=[...q.review_reasons];
-      if(splitPages.has(page.source.page_number)&&q.question_type==="multiple_choice"&&q.answer===null&&!patch.edits.answer){
+      if((allowManual||splitPages.has(page.source.page_number))&&q.question_type==="multiple_choice"&&q.answer===null&&!patch.edits.answer){
         // Preserve every option in a private manually graded item. Never
         // invent a correct choice or change the original review checkpoint.
         if(keys.has(q.printed_number)||counts.get(q.printed_number)!==1)review();
@@ -146,7 +146,7 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
   const prepared=await convertPages(rows,title,(n,f)=>asset([n,f.alias],f.alias,"image",async()=>{
     const image=await batch.image({auth,data:{jobId:job.jobId,pageNumber:n,...(f.index==null?{}:{figureIndex:f.index})}});
     return Buffer.from(image.base64,"base64");
-  }));
+  }),{allowManual:job.workflowId==="qnext_document_page"&&job.workflowVersion===2});
   if(!prepared)return pending("figures");
   const {missingFigures,qualityIssues=[],...approved}=prepared;
   const records=buildApprovedImportRecords(approved,{title});

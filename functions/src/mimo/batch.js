@@ -689,7 +689,9 @@ export function createBatchService({
       if(recoverable(r)&&validated){
         const questions=validated.page.questions;
         if(!questions.some(q=>["continued_from_previous_page","continues_next_page"].includes(q.continuation)||
-            q.has_figure&&q.figure_description))validated=null;
+            q.has_figure&&q.figure_description||
+            current.workflowId==="qnext_document_page"&&current.workflowVersion===2&&
+              q.question_type==="multiple_choice"&&q.answer===null))validated=null;
         else validated.verificationUnusable=true;
       }
       await db.runTransaction(async tx=>{

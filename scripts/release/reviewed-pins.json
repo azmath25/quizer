@@ -1,0 +1,66 @@
+{
+  "qnext_chat_general": [
+    2,
+    "ed10a3df08e5e8710ff413d156a42fb1d1ca04fe1a409b0f9727d9639b619023"
+  ],
+  "qnext_chat_memory": [
+    2,
+    "7c641878ae0ce8f5fe3f45be9ea3fcc6660847691b32cd0dcb71de65a0dd604e"
+  ],
+  "qnext_chat_route": [
+    3,
+    "58d0e4310f6fef35271dd09cd4f7bab4aad877deb85c75b557259ad518f0982a"
+  ],
+  "qnext_document_discuss": [
+    2,
+    "9ea7ddacd872e7b64282f6d0e2f30a79924abb50190dd1bdc000f731e7162ecb"
+  ],
+  "qnext_document_page": [
+    2,
+    "d962c43aaf563778cc8851472204b204daa59cbe732126c14e80b762ee40a6a5"
+  ],
+  "qnext_draft_plan": [
+    2,
+    "8969af81af8d6dfffaa0f01829230ba22a380b855255fce55b4ae8f7694ce466"
+  ],
+  "qnext_image_direct": [
+    2,
+    "06ac960ad5afdfc1bf87ca81ccf894206f82228440df32bf49f558fe3c5eb80b"
+  ],
+  "qnext_image_understand": [
+    2,
+    "8dcd5905c9bc7f949091d80fd435dcc71f0fadefb12108c5a72091aec8912317"
+  ],
+  "qnext_latex_check": [
+    2,
+    "107e3e492462d9de4de825569eae9fa28fbda7bb15fe402b32197595623a56a5"
+  ],
+  "qnext_math_hint": [
+    2,
+    "dc7d008215251674782a8a7df968ce2951efed811bf509508ac9363ac9d58d13"
+  ],
+  "qnext_math_proof_review": [
+    2,
+    "4094486692eeb968ba7e586bdc4d1252333790fddc77f8d506e6e870ab293c2f"
+  ],
+  "qnext_math_solve": [
+    2,
+    "3cdb8ef63062dbc10439a019a5320dfebad524b8642a8f95f85934ea40dfade1"
+  ],
+  "qnext_problem_generate": [
+    2,
+    "5c35964559fed6cbc41f83ccfae86d776bf68f4e9ce2c76d9b611dcd7ee1d6f4"
+  ],
+  "qnext_quiz_audit": [
+    2,
+    "4a024cea6310f2aa850b054940b4bf0aac53d36fe5a4216b5f53278092613d6f"
+  ],
+  "qnext_quiz_generate": [
+    2,
+    "2cb6d087b5222cc9f6814a1bfb70fe05b06ecacd09a43aee4be344742c457d7f"
+  ],
+  "qnext_results_explain": [
+    2,
+    "8e88bd001baaca2dfdba2d47bbbb17caa4fe17529e3d1938eeb34e2b72e600f8"
+  ]
+}

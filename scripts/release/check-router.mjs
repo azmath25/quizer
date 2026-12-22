@@ -1,4 +1,5 @@
 import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {createRequire} from "node:module";
 import {pathToFileURL} from "node:url";
@@ -10,24 +11,30 @@ const canonical=value=>Array.isArray(value)?value.map(canonical):
   value&&typeof value==="object"?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 export const digest=graph=>sha(JSON.stringify(canonical(graph)));
 // Mimo WorkflowDefinition.model_dump(mode="json") for chat.route.v2.json.
-const expected="43ef072f7d791a458e878708491c908d1a773a800ccd9346c96d880c3268365b";
+const original="43ef072f7d791a458e878708491c908d1a773a800ccd9346c96d880c3268365b";
 const workflow="qnext_chat_route";
+const pins=process.env.QUIZER_MIMO_REVIEWED==="true"?
+  JSON.parse(readFileSync(new URL("./reviewed-pins.json",import.meta.url),"utf8")):{[workflow]:[2,original]};
+const [version,expected]=pins[workflow];
 const requestId="release_router_"+expected.slice(0,32);
 const probeKey="quizer-"+sha(JSON.stringify(["release_test",requestId]));
 const isProbeReply=route=>route.action==="read"&&route.number===17&&route.title==="Algebra Practice"&&!route.source;
 
 export async function checkRouter(client,keyHash){
-  const params=[keyHash,workflow,2];
-  const versions=await client.query(`
-    SELECT v.graph_json FROM workflow_versions v
-    JOIN workflows w ON w.id=v.workflow_id
-    JOIN projects p ON p.owner_id=w.owner_id
-    WHERE p.api_key_hash=$1 AND NOT p.revoked AND v.workflow_id=$2 AND v.version=$3
-      AND EXISTS (SELECT 1 FROM project_permissions g WHERE g.project_id=p.id
-        AND g.workflow_id=v.workflow_id AND g.version=v.version AND g.scope IN ('run','run_read'))
-    LIMIT 2`,params);
-  if(versions.rows.length!==1)return "missing version, unique publish or explicit grant";
-  if(digest(versions.rows[0].graph_json)!==expected)return "unexpected published workflow";
+  for(const [id,[revision,hash]] of Object.entries(pins)){
+    const params=[keyHash,id,revision];
+    const versions=await client.query(`
+      SELECT v.graph_json FROM workflow_versions v
+      JOIN workflows w ON w.id=v.workflow_id
+      JOIN projects p ON p.owner_id=w.owner_id
+      WHERE p.api_key_hash=$1 AND NOT p.revoked AND v.workflow_id=$2 AND v.version=$3
+        AND EXISTS (SELECT 1 FROM project_permissions g WHERE g.project_id=p.id
+          AND g.workflow_id=v.workflow_id AND g.version=v.version AND g.scope IN ('run','run_read'))
+      LIMIT 2`,params);
+    if(versions.rows.length!==1)return "missing version, unique publish or explicit grant for "+id;
+    if(digest(versions.rows[0].graph_json)!==hash)return "unexpected published workflow "+id;
+  }
+  const params=[keyHash,workflow,version];
   // Only inspect a bounded set of router replies for this project. Never log content.
   const runs=await client.query(`
     SELECT r.idempotency_key,r.output_json->'exports'->>'reply' AS reply FROM runs r JOIN projects p ON p.id=r.project_id
@@ -39,7 +46,7 @@ export async function checkRouter(client,keyHash){
       if(idempotency_key===probeKey ? isProbeReply(route) : route.action==="read"&&route.title.trim())return null;
     }catch{ /* Other routes are not evidence of a successful named read. */ }
   }
-  return "missing successful named read in latest 30 completed Router v2 runs";
+  return "missing successful named read in latest 30 completed Router v"+version+" runs";
 }
 
 function gcloud(project,...args){
@@ -52,7 +59,7 @@ function gcloud(project,...args){
 // the same allowlist as the live callable. It does not read any user quiz.
 export async function smokeRouter(projectKey,fetchImpl=globalThis.fetch){
   const client=createMimoClient({origin:"https://mimo-execution-993130348924.europe-west1.run.app",
-    projectKey,workflowId:workflow,version:2,costLimitUsd:0.003,timeoutMs:95000,fetchImpl});
+    projectKey,workflowId:workflow,version,costLimitUsd:0.003,timeoutMs:95000,fetchImpl});
   const title="Algebra Practice";
   let called=false;
   const route=await routeTurn(null,{message:"In Algebra Practice, what does the seventeenth question say? Please show its wording only.",requestId},
@@ -60,7 +67,7 @@ export async function smokeRouter(projectKey,fetchImpl=globalThis.fetch){
       called=true;
       const result=await client.start({uid:"release_test",requestId,background:false,
         input:JSON.stringify({message:data.message,recent_history:[],authorized_context:data.context})});
-      if(result.version!==2||result.status!=="completed")throw Error("Incomplete router test");
+      if(result.version!==version||result.status!=="completed")throw Error("Incomplete router test");
       return {reply:result.output?.exports?.reply};
     },()=>{throw Error("Invalid router output")},async()=>({
       linked_quiz:null,related_quizzes:[],quiz_candidates:[{title,question_count:20}],catalogue_partial:false}));
@@ -88,7 +95,7 @@ async function verify(){
     const issue=await checkRouter(client,keyHash);
     if(!issue?.startsWith("missing successful named read")||process.argv[2]!=="--smoke")return issue;
     await client.query("ROLLBACK");
-    console.log("Testing Router v2 once with synthetic input, hard cap USD 0.003");
+    console.log("Testing Router v"+version+" once with synthetic input, hard cap USD 0.003");
     try{await smokeRouter(key);}
     catch(error){
       const label=/^MIMO_[A-Z_]+$/.test(error?.code||"")?error.code:"invalid or incomplete reply";
@@ -101,6 +108,6 @@ async function verify(){
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const issue=await verify().catch(()=>"could not verify Mimo configuration or database access");
-  if(issue){console.error("STOP Router v2 — "+issue);process.exitCode=1;}
-  else console.log("ROUTER_V2_PASS");
+  if(issue){console.error("STOP Router v"+version+" — "+issue);process.exitCode=1;}
+  else console.log("ROUTER_V"+version+"_PASS");
 }

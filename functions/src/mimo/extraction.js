@@ -1,3 +1,4 @@
+import {nextVersion} from "./workflow-policy.js";
 import {historyPage} from "./job-history.js";
 /**
  * Teacher-only PDF/image -> published Mimo workflow bridge.
@@ -19,13 +20,13 @@ export const EXTRACTION_WORKFLOW = Object.freeze({
 });
 export function pagePin(version){
   return process.env.QUIZER_MIMO_NEXT==="true"?
-    {workflowId:"qnext_document_page",workflowVersion:1}:
+    {workflowId:"qnext_document_page",workflowVersion:nextVersion("document.page")}:
     {workflowId:EXTRACTION_WORKFLOW.id,workflowVersion:version};
 }
 // Missing pins belong to jobs submitted before the upgrade.
 export function pageWorkflow(job){
   const key=job.workflowId??EXTRACTION_WORKFLOW.id;
-  if(key===EXTRACTION_WORKFLOW.id||key==="qnext_document_page"&&job.workflowVersion===1)return key;
+  if(key===EXTRACTION_WORKFLOW.id||key==="qnext_document_page"&&[1,2].includes(job.workflowVersion))return key;
   fail("INVALID_FIELDS");
 }
 const MIME = Object.freeze({
