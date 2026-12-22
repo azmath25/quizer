@@ -11,9 +11,14 @@ case "$MODE" in
     export QUIZER_MIMO_REVIEWED=true
     ;;
   --finish-dec22)
-    (( $# == 1 )) || exit 2
     original=86a65370921b4c426031f777a95180afeaae915d
     retry=(mimoBatchImage mimoBatchRetryFigure mimoBatchRetryPage mimoBatchReviewPage mimoBatchStatus mimoExtractImage mimoExtractList mimoExtractRetry mimoExtractStatus mimoTeacherChat)
+    if (( $# > 1 )); then
+      for name in "${@:2}"; do
+        [[ " ${retry[*]} " == *" $name "* ]] || { echo "Unexpected retry target $name" >&2; exit 2; }
+      done
+      retry=("${@:2}")
+    fi
     unset QUIZER_MIMO_REVIEWED
     ;;
   --resume-functions)
@@ -235,9 +240,16 @@ if [[ $MODE == --resume-functions || $MODE == --finish-dec22 ]]; then
     stage="retry-$fn"
     echo "RETRY $fn"
     if ! fb deploy --only "functions:mathquiz:$fn"; then
-      echo "Latest UpdateFunction error for $fn (if available)" >&2
-      gcloud logging read "protoPayload.serviceName=\"cloudfunctions.googleapis.com\" AND protoPayload.methodName:\"UpdateFunction\" AND protoPayload.resourceName=\"projects/$PROJECT/locations/$REGION/functions/$fn\" AND protoPayload.status.code>0" \
-        --project "$PROJECT" --freshness=30m --limit=1 --format='value(timestamp,protoPayload.status.code,protoPayload.status.message)' >&2 || true
+      {
+        echo "BEGIN DEPLOY DIAGNOSTICS $fn"
+        gcloud functions describe "$fn" --gen2 --project "$PROJECT" --region "$REGION" \
+          --format='yaml(state,stateMessages,updateTime,buildConfig.build,serviceConfig.revision)' || true
+        gcloud run services describe "${fn,,}" --project "$PROJECT" --region "$REGION" \
+          --format='yaml(status.conditions,status.latestCreatedRevisionName,status.latestReadyRevisionName)' || true
+        gcloud logging read "protoPayload.status.code>0 AND (protoPayload.resourceName:\"/functions/$fn\" OR protoPayload.resourceName:\"/services/${fn,,}\")" \
+          --project "$PROJECT" --freshness=4h --limit=4 --format='value(timestamp,protoPayload.status.code,protoPayload.status.message)' || true
+        echo "END DEPLOY DIAGNOSTICS $fn"
+      } >&2
       failed+=("$fn")
     fi
   done
