@@ -1,3 +1,4 @@
+import {setTimeout as delay} from "node:timers/promises";
 import {reconcile} from "./document-quality.js";
 // D14, D16, D19–21, J11. Only existing Quizer operations can reserve
 // assets or create quizzes. A worker can restart after any external write.
@@ -88,7 +89,7 @@ export async function convertPages(rows,title,bind,{allowManual=false}={}){
   try{return {...preparePrivateExtractionDraft(pages,{title}),...(qualityIssues.length?{qualityIssues}:{}),missingFigures};}catch{review();}
 }
 
-export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
+export async function advanceDraft(job,{db,dispatch,batch,storage,account,onTransfer,waitForSource}){
   const partial=job.partialPages?.length&&job.omittedPages?.length;
   if(job.target!=="quiz"||(!partial&&job.state!=="ready_review")||job.removed||!job.autoDraft||!job.pages?.length)review();
   const user=await account(job.uid);
@@ -138,8 +139,19 @@ export async function advanceDraft(job,{db,dispatch,batch,storage,account}){
       }
       saved={assetId};
       await checkpoint.set(saved);
+      onTransfer?.();
     }
-    const row=(await db.doc("assets/"+saved.assetId).get()).data();
+    const ref=db.doc("assets/"+saved.assetId);
+    let row=(await ref.get()).data();
+    // Validation of the small TeX source typically finishes just after
+    // finalize. Recheck the same asset briefly before yielding a whole sweep.
+    if(kind==="source"&&waitForSource){
+      for(const ms of [500,1000,2000]){
+        if(row?.status!=="processing"||row.ownerId!==job.uid||row.kind!==kind)break;
+        await waitForSource(ms);
+        row=(await ref.get()).data();
+      }
+    }
     if(row?.ownerId!==job.uid||row.kind!==kind||!["processing","ready"].includes(row.status))review();
     return row.status==="ready"?saved.assetId:null;
   }
@@ -174,12 +186,18 @@ export async function sweepDrafts(deps){
       return row;
     });
     if(!job)return;
-    let patch;
-    try{patch={...await advanceDraft(job,deps),draftErrors:0};}
+    let patch,transferred=false;
+    try{patch={...await advanceDraft(job,{waitForSource:delay,...deps,onTransfer:()=>{transferred=true;}}),draftErrors:0};}
     catch(error){
       const draftErrors=(job.draftErrors||0)+1;
       patch={draftErrors,draftStatus:error.review?"review":draftErrors>=5?"blocked":"retrying"};
     }
+    // Waiting for an unchanged asset is not progress. Bound these retries
+    // without cancelling a sealed import or resetting its idempotency keys.
+    patch.draftProgressAt=transferred||job.draftStatus!==patch.draftStatus?
+      Date.now():job.draftProgressAt||Date.now();
+    if(["figures","source"].includes(patch.draftStatus)&&Date.now()-patch.draftProgressAt>600000)
+      patch.draftStatus="blocked";
     const done=["ready","review","import_failed","blocked"].includes(patch.draftStatus);
     await db.runTransaction(async tx=>{
       if((await tx.get(ref)).data()?.draftLease!==lease)return;

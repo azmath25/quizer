@@ -222,3 +222,5 @@ body[data-ai-disabled] :is(a[href^="ai.html"],[data-ask-ai],[data-ask-ai-result]
 .preview-replace>span:last-child{font-size:.82rem;text-decoration:underline;text-underline-offset:3px}
 .preview-replace:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .preview-replace img{max-width:100%;height:auto}
+.preview-replace .diagram-slot{display:grid;place-content:center;gap:8px;width:min(240px,100%);min-height:110px;border:2px dashed currentColor;border-radius:10px;padding:14px;background:var(--surface-alt);color:var(--muted);text-align:center}
+.preview-replace .diagram-slot::before{content:"";display:block;width:44px;height:32px;margin:auto;border:2px solid currentColor;border-radius:4px;background:linear-gradient(135deg,transparent 50%,currentColor 51% 55%,transparent 56%),radial-gradient(circle at 25% 30%,currentColor 3px,transparent 4px)}

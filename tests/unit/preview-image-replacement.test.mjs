@@ -30,3 +30,23 @@ test("two slots may use the same original problem without both being updated",()
   const next={...row,problemId:"prb_private",problemRevisionId:"prv_private"};
   assert.deepEqual(changedQuizSlots([next,other],[row,other],[row.itemId,other.itemId]),[next]);
 });
+
+test("missing diagrams preserve order, existing assets, and unfilled option slots",async()=>{
+  const {diagramSlots}=await import("../../js/components/preview-images.js");
+  const source=structuredClone(row);
+  const c=source.content;
+  c.statementLatex+=" [Diagram required]";
+  c.options[0].textLatex+=" [Diagram required]";
+  c.options[1].textLatex+=" [Diagram required]";
+  c.questionAssetBindings["missing-diagram-1.png"]="ast_bound";
+  c.statementLatex+=" \\includegraphics{missing-diagram-1.png}";
+  const {aliases}=diagramSlots(source);
+  assert.deepEqual([...aliases],["missing-diagram-2.png","missing-diagram-3.png","missing-diagram-4.png"]);
+  const copy=privateDiagramCopy(source,new Map([["missing-diagram-3.png","ast_new"]]),"Triangle");
+  validateProblem(copy.content,copy.grading);
+  assert.equal(copy.content.statementLatex,c.statementLatex);
+  assert.equal(copy.content.options[0].textLatex,"30 \\includegraphics{missing-diagram-3.png}");
+  assert.equal(copy.content.options[1].textLatex,"60 [Diagram required]");
+  assert.equal(copy.content.questionAssetBindings["missing-diagram-3.png"],"ast_new");
+  assert.deepEqual(copy.grading.solutionAssetBindings,source.grading.solutionAssetBindings);
+});

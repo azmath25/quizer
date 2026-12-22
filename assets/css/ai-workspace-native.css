@@ -409,3 +409,31 @@ body[data-page="ai"] #studio-host:not([hidden]){display:contents}
 #pending details {max-height:8rem;overflow:auto;overflow-wrap:anywhere;flex-basis:100%} #pending details p {white-space:pre-wrap}
 #tikz-result:not([hidden]){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:8px;max-height:40dvh;overflow:auto}
 #tikz-result img{width:100%;height:27dvh;object-fit:contain;background:white;border-radius:10px}
+.axiom-studio .studio-jobs-content:has(.document-comparison){max-width:1680px;padding:16px;container-type:inline-size}
+.document-comparison>.ai-secondary{margin-bottom:12px}
+.document-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.document-columns>section{padding:14px;min-width:0;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.document-columns h3{font-size:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 10px}
+.document-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin:6px 0 10px;font-size:.88rem;min-height:36px}
+.document-toolbar select{max-width:112px;padding:6px;background:var(--surface);color:inherit;border:1px solid var(--border);border-radius:6px}
+.document-sheet{min-width:0;max-height:65dvh;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}
+.document-sheet canvas{display:block;margin:auto}
+.document-columns .document-sheet{height:calc(100dvh - 320px);min-height:300px;max-height:none}
+.document-columns .ai-original-preview img{max-height:none}
+.document-columns .preview-question{padding:10px;margin:0}
+.document-columns .ai-muted:empty{display:none}
+@container (max-width:630px){
+  .document-columns{grid-template-columns:minmax(0,1fr);gap:8px}
+  .document-columns>section{padding:8px}
+  .document-columns .document-sheet{height:calc(50dvh - 200px);min-height:165px}
+  .document-columns .document-toolbar{gap:4px;font-size:.8rem}
+  .document-columns .document-toolbar select{max-width:90px}
+}
+.axiom-studio .studio-jobs-content:has(.document-comparison) .ai-doc-header{display:none}
+.document-columns .preview-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--muted);font-size:.84rem;margin-bottom:14px}
+.document-columns .preview-options{display:grid;gap:10px;list-style:none;padding:0}
+.document-columns .preview-options li{display:flex;gap:10px}
+.document-columns .answer-key{margin-top:16px}
+.document-columns .answer-key summary{cursor:pointer;font-weight:600}
+.document-columns .preview-replace{display:flex;margin:12px auto}
+.document-columns .preview-replace img{max-width:100%;height:auto}

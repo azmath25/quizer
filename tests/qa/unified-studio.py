@@ -23,6 +23,33 @@ if(x.schema&&window.holdRoute){
   return {status:window.holdRoute,threadId,requestId:x.request_id,
     ...(window.holdRoute==="completed"?{reply:"Reply received",saved:true}:{})};
 }
+if(x.action==="document.source"){
+  window.sourceReads=(window.sourceReads||0)+1;
+  const parts=["%PDF-1.4\n"],offsets=[];
+  const stream="0 0 1 rg 20 20 100 100 re f\n";
+  for(const obj of ["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    ...[1,2].map(i=>"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources <<>> /Contents 5 0 R >>"),
+    "<< /Length "+stream.length+" >>\nstream\n"+stream+"endstream"]){
+    offsets.push(parts.join("").length);
+    parts.push(offsets.length+" 0 obj\n"+obj+"\nendobj\n");
+  }
+  const xref=parts.join("").length;
+  parts.push("xref\n0 6\n0000000000 65535 f \n",...offsets.map(n=>String(n).padStart(10,"0")+" 00000 n \n"),
+    "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF");
+  return {fileName:"Test.pdf",contentType:"application/pdf",base64:btoa(parts.join(""))};
+}
+if(name==="api"&&x.action==="getQuizDraft"&&x.quizId==="cloud-001"){
+  const items=[1,2].map(i=>({itemId:"item_"+i,problemId:"prob_"+i,problemRevisionId:"rev_"+i,points:3}));
+  return {data:{draft:{title:"Test",version:4,itemOrder:items.map(r=>r.itemId)},items,
+    questions:items.map((r,i)=>({...r,content:{type:"short",answerMode:"auto",statementLatex:i?"Second question":"Find x. [Diagram required]",questionAssetBindings:{}},grading:{acceptedAnswers:["2"]}}))}};
+}
+if(name==="api"&&x.action==="createAssetUpload")return {data:{assetId:"new-diagram",stagingPath:"local"}};
+if(name==="api"&&x.action==="finalizeAssetUpload")return {data:{}};
+if(name==="api"&&x.action==="createProblem"){
+  window.copied=x;return {data:{problemId:"private",revisionId:"newrev"}};
+}
+if(name==="api"&&x.action==="getAssetLinks"&&x.context.kind==="quiz_draft")
+  return {data:{links:[{assetId:"new-diagram",expiresAt:"2099-01-01T00:00:00Z",url:window.diagramUrl}]}};
 if(name==="api"&&x.action==="listMyQuizzes")return {data:{items:[{quizId:"q1",title:"Algebra"},{quizId:"q2",title:"Functions – General Quiz"}]}};
 if(name==="api"&&x.action==="saveQuizDraft"){
   (window.saves??=[]).push(x);return {data:{draftVersion:4+window.saves.length}};
@@ -92,7 +119,7 @@ if(name==="mimoBatchStatus")return (await data("mimoBatchList",{})).jobs[0];
 if(name==="mimoExtractList")return {jobs:[]};
 throw Error("unexpected "+name+" "+x.action);
 };
-export const getFirebaseServices=async()=>({functionsSDK:{httpsCallable:(f,name)=>async x=>({data:await data(name,x)})}});
+export const getFirebaseServices=async()=>({storageSDK:{ref:()=>null,uploadBytesResumable:()=>({on:(a,b,c,done)=>done()})},functionsSDK:{httpsCallable:(f,name)=>async x=>({data:await data(name,x)})}});
 """
 dist = Path(__file__).resolve().parents[2] / "dist"
 assert (dist / "ai.html").exists(), "Run npm run build first"
@@ -335,6 +362,34 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, dir
   page.locator('#studio-history .job-select').first.click()
   page.get_by_text('Open quiz',exact=True).wait_for()
   assert page.locator('a[href="upload.html?id=cloud-001"]').count()==1
+  downloads=[]
+  page.on("download",lambda d:downloads.append(d))
+  page.get_by_role("button",name="Compare with quiz").click()
+  page.locator(".document-columns canvas").wait_for(timeout=15000)
+  page.get_by_text("Missing diagram",exact=True).wait_for()
+  left,right=page.locator(".document-columns>section").all()
+  if width>760: assert left.bounding_box()["x"] < right.bounding_box()["x"]
+  else: assert left.bounding_box()["y"] < right.bounding_box()["y"]
+  assert page.evaluate("document.documentElement.scrollWidth")<=width
+  page.get_by_role("button",name="Next PDF page").click()
+  page.locator('canvas[aria-label="Original PDF page 2"]').wait_for()
+  page.locator(".document-columns").get_by_text("Next",exact=True).click()
+  page.get_by_text("Second question",exact=True).wait_for()
+  page.locator(".document-columns").get_by_text("Previous",exact=True).click()
+  with page.expect_file_chooser() as chooser:
+   page.get_by_text("Add diagram",exact=True).click()
+  import base64
+  png=page.evaluate('window.diagramUrl=document.querySelector(".document-columns canvas").toDataURL()')
+  chooser.value.set_files(dict(name="diagram.png",mimeType="image/png",buffer=base64.b64decode(png.split(",")[1])))
+  page.get_by_role("button",name="Save diagram").click()
+  page.get_by_text("Diagram saved to this private draft.",exact=True).wait_for()
+  assert page.evaluate('copied.content.questionAssetBindings["missing-diagram-1.png"]')=="new-diagram"
+  assert page.evaluate('saves.at(-1).upsertItems[0].itemId')=="item_1"
+  page.get_by_text("Back to document",exact=True).click()
+  page.get_by_text("Preview original",exact=True).click()
+  page.locator(".ai-original-preview canvas").wait_for()
+  assert page.evaluate("window.sourceReads")==1 and len(page.context.pages)==1 and not downloads
+  page.get_by_text("Hide original",exact=True).click()
   page.evaluate("window.timeoutFixture=true")
   page.get_by_role("button",name="Refresh status",exact=True).click()
   page.get_by_text("Page 2 · Writing TikZ",exact=False).wait_for()

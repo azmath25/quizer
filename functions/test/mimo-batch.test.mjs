@@ -797,8 +797,12 @@ test("native PDF shares one dollar across revisions, schedules one private impor
       return {data};
     }};
   assert.equal((await advanceDraft(saved,deps)).draftStatus,"source");
-  db.records.get("assets/ast_source").status="ready";
-  const queued=await advanceDraft(saved,deps);
+  const waits=[];
+  const queued=await advanceDraft(saved,{...deps,waitForSource:async ms=>{
+    waits.push(ms);
+    db.records.get("assets/ast_source").status="ready";
+  }});
+  assert.deepEqual(waits,[500]);
   assert.equal(queued.importJobId,"import_1");
   assert.deepEqual(await advanceDraft(saved,deps),queued);
   assert.equal(actions.filter(x=>x==="createImportJob").length,1);
@@ -997,4 +1001,48 @@ test("joined document with missing answer preserves choices for private manual g
   assert.match(draft.items[0].content.statementLatex,/A\) 1\s+B\) 2/);
   assert.match(draft.qualityIssues[0].reason,/manual grading/);
   assert.equal(page.questions[0].answer,null);
+});
+
+test("quiz status and history use the owned import receipt without reading extracted pages",async()=>{
+  const db=firestore(),jobId="b".repeat(64),service=createBatchService({db,projectKey:secret});
+  const parent={uid,jobId,target:"quiz",state:"ready_review",autoDraft:true,draftStatus:"saving",
+    importJobId:"import_1",createdAt:new Date().toISOString(),pages:[{number:1,state:"completed"}]};
+  db.records.set("mimoBatchJobs/"+jobId,parent);
+  const read=()=>service.status({auth:auth(uid),data:{jobId}});
+  const receipt={kind:"import",requestedBy:uid2,status:"succeeded",result:{quizId:"private"},input:{background:true}};
+  db.records.set("jobs/import_1",receipt);
+  db.getAll=async(...refs)=>{
+    assert.deepEqual(refs.map(r=>r.path),["jobs/import_1"]);
+    return Promise.all(refs.map(r=>r.get()));
+  };
+  assert.equal((await read()).quizId,null);
+  receipt.requestedBy=uid;
+  assert.equal((await read()).quizId,"private");
+  assert.equal((await service.list({auth:auth(uid),data:{}})).jobs[0].draftStatus,"ready");
+  receipt.status="failed";
+  assert.equal((await read()).draftStatus,"import_failed");
+  receipt.status="running";receipt.progress={processed:3,total:6};
+  receipt.updatedAt={toMillis:()=>Date.now()-300000};
+  const pending=await read();
+  assert.equal(pending.draftDelayed,true);
+  assert.deepEqual(pending.importProgress,receipt.progress);
+  assert.equal(parent.draftStatus,"saving");
+});
+
+test("resume only requeues an owned, blocked auto-draft without a sealed import",async()=>{
+  const {createAiHub}=await import("../src/mimo/ai-hub.js");
+  const db=firestore(),jobId="c".repeat(64),key="mimoBatchJobs/"+jobId;
+  const row={uid,jobId,target:"quiz",state:"ready_review",autoDraft:true,draftStatus:"blocked",draftErrors:5};
+  const hub=createAiHub({db,projectKey:secret});
+  const resume=who=>hub({auth:auth(who),data:{action:"draft.resume",jobId}});
+  for(const invalid of [{draftLease:"reserved"},{importJobId:"import_1"},{quizId:"q1"},{draftStatus:"review"},{removed:true}]){
+    db.records.set(key,{...row,...invalid});
+    await assert.rejects(resume(uid));
+  }
+  db.records.set(key,row);
+  await assert.rejects(resume(uid2));
+  await resume(uid);
+  assert.equal(db.records.get(key).draftStatus,"pending");
+  assert.equal(db.records.get(key).draftErrors,0);
+  await assert.rejects(resume(uid));
 });

@@ -33,9 +33,14 @@ for (const name of ["assets", "js", "shared", "examples"])
 const frontend = new URL("frontend/", root);
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const options = {cwd:fileURLToPath(frontend),stdio:"inherit"};
-if (!existsSync(new URL("node_modules/vite/package.json",frontend)))
+if (!existsSync(new URL("node_modules/vite/package.json",frontend)) ||
+    !existsSync(new URL("node_modules/pdfjs-dist/build/pdf.min.mjs",frontend)))
   execFileSync(npm,["ci","--ignore-scripts","--no-audit","--no-fund"],options);
 execFileSync(npm,["run","build"],options);
+// Serve PDF.js and its worker locally. Document bytes stay in the browser.
+for (const file of ["build/pdf.min.mjs","build/pdf.worker.min.mjs","LICENSE","cmaps","standard_fonts","wasm","iccs"]) {
+  await cp(new URL("node_modules/pdfjs-dist/"+file,frontend),new URL("assets/pdfjs/"+file,dist),{recursive:true});
+}
 await cp(new URL("node_modules/@fontsource-variable/dm-sans/LICENSE",frontend),new URL("assets/fonts/DM-Sans-LICENSE.txt",dist));
 for (const pkg of ["react", "react-dom", "scheduler", "lucide-react"]) {
   await cp(new URL(`node_modules/${pkg}/LICENSE`, frontend), new URL(`assets/${pkg}-LICENSE.txt`, dist));

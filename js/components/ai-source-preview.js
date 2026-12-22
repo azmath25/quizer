@@ -1,3 +1,4 @@
+import {mountDocumentPreview} from "./document-preview.js";
 /* P1 one-page Document Lab: local-only PDF/image inspection and image cropping.
  * No network calls. Nothing is uploaded until the user submits the separate
  * authenticated extraction form with its explicit consent checkbox.
@@ -121,14 +122,18 @@ export function mountLocalSourcePreview({input,container,onSourceChange=()=>{}})
          (meta.kind==="image"&&!/\.(png|jpe?g)$/i.test(file.name)))
         throw Error("Extraction supports PDF, PNG and JPEG sources only.");
       valid=true;
-      url=URL.createObjectURL(file);
+
       if(meta.kind==="pdf"){
         const details=make("details","ai-local-pdf-details");
         details.append(make("summary","","Preview PDF"));
-        details.addEventListener("toggle",()=>{if(!details.open||details.querySelector("iframe"))return;const preview=make("iframe","axiom-preview-pdf");preview.title="Local PDF preview — "+file.name;preview.src=url;details.append(preview);});
+        const pane=make("div","ai-original-preview");
+        details.append(pane);
+        details.addEventListener("toggle",()=>{
+          if(details.open&&!pane.childElementCount&&version===token)mountDocumentPreview(pane,file);
+        });
         container.append(details);
         feedback("Choose a page in chat or select pages for extraction.");
-      }else await addImage(file,token);
+      }else {url=URL.createObjectURL(file);await addImage(file,token);}
     }catch(error){
       valid=false;
       feedback(String(error?.message||"Cannot inspect source locally.").slice(0,180),true);

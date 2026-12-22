@@ -1,4 +1,4 @@
-import {attachDiagramPicker,privateDiagramCopy} from "../components/preview-images.js";
+import {attachDiagramPicker,privateDiagramCopy,diagramSlots} from "../components/preview-images.js";
 import {openQuizPdf} from "../services/quiz-pdf.js";
 import {announceJob,rememberJob} from "../services/job-receipts.js";
 import { installEditorWorkspace } from "../components/workspace-controls.js";
@@ -984,9 +984,10 @@ async function edit(root, quizId, ui) {
     const placeholder="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100"><rect width="400" height="100" rx="8" fill="#e6eff5"/><text x="200" y="56" font-family="sans-serif" font-size="15" text-anchor="middle" fill="#33516a">Loading diagram…</text></svg>');
     const part = document.createElement("div");
     const rowBindings=result.items.map(row=>({...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings}));
+    const diagrams=result.items.map(row=>diagramSlots(row));
     ui.preview(part,result.items.map((row,i)=>{
       const images = Object.fromEntries(Object.keys(rowBindings[i]).map(alias=>[alias,placeholder]));
-      return {content:row.content,grading:row.grading,images,index:previewOffset+i,score:row.points};
+      return {content:diagrams[i].content,grading:row.grading,images,index:previewOffset+i,score:row.points};
     }));
     [...part.querySelectorAll(".preview-question")].forEach((article,i)=>{
       article.dataset.position=String(previewOffset+i);
@@ -995,7 +996,14 @@ async function edit(root, quizId, ui) {
       const showChanges=()=>{
         const entry=replacements.get(row.itemId);
         if(!entry)return;
-        for(const img of article.querySelectorAll(".problem-image img")){
+        for(const slot of article.querySelectorAll(".diagram-slot")){
+          const alias=slot.dataset.imageAlias;
+          if(!entry.files.has(alias))continue;
+          const img=document.createElement("img");
+          img.alt=alias;img.src=entry.files.get(alias).url;
+          slot.replaceWith(img);
+        }
+        for(const img of article.querySelectorAll(".preview-replace img")){
           const change=entry.files.get(img.alt.trim());
           if(change)img.src=change.url;
         }
@@ -1015,7 +1023,7 @@ async function edit(root, quizId, ui) {
         const slot=slots.find(x=>x.itemId===row.itemId);
         if(savingDraft||!order.includes(row.itemId)||slot?.problemRevisionId!==row.problemRevisionId)
           throw Error("Refresh the saved draft before replacing this image.");
-        if(!Object.hasOwn(rowBindings[i],alias))throw Error("Image reference unavailable.");
+        if(!diagrams[i].aliases.has(alias)&&!Object.hasOwn(rowBindings[i],alias))throw Error("Image reference unavailable.");
         const entry=replacements.get(row.itemId)??{row,files:new Map()};
         const previous=entry.files.get(alias);
         if(previous)URL.revokeObjectURL(previous.url);

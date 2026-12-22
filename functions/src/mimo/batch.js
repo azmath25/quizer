@@ -217,6 +217,8 @@ export function createBatchService({
       completed:(job.pages||[]).filter(x=>x.state==="completed").length,
       attention:(job.pages||[]).filter(x=>x.state==="attention").length,
       totalUsd:job.totalUsd??null,reservedUsd:job.reservedUsd??0,perPageUsd:job.nativePageLimit??job.perPageUsd??null,
+      ...(job.autoDraft&&!job.quizId&&!job.importJobId&&["pending","figures","source","retrying"].includes(job.draftStatus)
+        ?{draftDelayed:now()-(job.draftProgressAt||Date.parse(job.updatedAt||job.createdAt))>180000}:{}),
       omittedPages:job.omittedPages||[],qualityIssues:job.qualityIssues||[],missingFigures:job.missingFigures||[],autoDraft:job.autoDraft===true,draftStatus:job.draftStatus||null,quizId:job.quizId||null,importJobId:job.importJobId||null,
       budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",canCancel:job.orchestrator==="mimo"&&!!job.mimoDocumentId&&["running","attention","budget_exhausted"].includes(job.state)&&!job.draftStatus,
       pages:(job.pages||[]).map(p=>({
@@ -237,6 +239,29 @@ export function createBatchService({
       })),
     };
   }
+  // A background import can finish between sweeps. Read only the owner's
+  // receipts and never start a second import from a status request.
+  async function draftReceipts(rows,uid){
+    const waiting=rows.filter(row=>row.importJobId&&!row.quizId&&row.target==="quiz");
+    if(!waiting.length)return;
+    const refs=waiting.map(row=>db.doc("jobs/"+row.importJobId));
+    const snaps=db.getAll?await db.getAll(...refs):await Promise.all(refs.map(ref=>ref.get()));
+    waiting.forEach((row,i)=>{
+      const receipt=snaps[i]?.data();
+      if(receipt?.kind!=="import"||receipt.requestedBy!==uid||!receipt.input?.background)return;
+      if(receipt.status==="succeeded"&&receipt.result?.quizId){
+        row.quizId=receipt.result.quizId;
+        row.draftStatus="ready";
+      }else if(["failed","cancelled"].includes(receipt.status)){
+        row.draftStatus="import_failed";
+      }else if(["queued","running"].includes(receipt.status)){
+        row.draftStatus="saving";
+        row.importProgress={processed:receipt.progress?.processed||0,total:receipt.progress?.total||0};
+        const changed=receipt.updatedAt?.toMillis?.();
+        row.draftDelayed=Number.isFinite(changed)&&now()-changed>180000;
+      }
+    });
+  }
   async function list({auth,data}){
     const uid=await authorizeExtractionRole(db,auth);
     if(data&&(!isObj(data)||Object.keys(data).some(k=>k!=="limit"&&k!=="before")))
@@ -244,7 +269,9 @@ export function createBatchService({
     const limit=data?.limit??20;
     if(!Number.isInteger(limit)||limit<1||limit>30)fail("INVALID_FIELDS");
     const {docs,before}=await historyPage(db,"mimoBatchJobs",uid,data?.before,limit,fail);
-    return {...(before?{before}:{}),jobs:docs.map(x=>summarize(x.data())).map(({pages,...rest})=>rest)};
+    const jobs=docs.map(x=>summarize(x.data())).map(({pages,...rest})=>rest);
+    await draftReceipts(jobs,uid);
+    return {...(before?{before}:{}),jobs};
   }
   async function status({auth,data}){
     if(!isObj(data)||Object.keys(data).some(k=>k!=="jobId"))fail("INVALID_FIELDS");
@@ -252,6 +279,8 @@ export function createBatchService({
     if(job.state==="accepted"&&now()-Date.parse(job.createdAt)>180000)
       return {...summarize(job),state:"attention",error:"MIMO_OUTCOME_UNKNOWN"};
     const summary=summarize(job);
+    await draftReceipts([summary],job.uid);
+    if(job.target==="quiz"&&job.autoDraft&&job.draftStatus&&job.draftStatus!=="review")return summary;
     // Backward compatible with jobs reviewed before parent summaries existed.
     if(job.state==="ready_review"){
       const missing=summary.pages.filter(p=>typeof p.reviewSaved!=="boolean");

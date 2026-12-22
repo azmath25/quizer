@@ -23,7 +23,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "quiz.plan","quiz.start","quiz.review","quiz.delete","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
+  "quiz.plan","quiz.start","quiz.review","quiz.delete","draft.resume","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -100,6 +100,20 @@ export function createAiHub({
       if(typeof data.requestId!=="string"||!/^[-a-zA-Z0-9_]{16,100}$/.test(data.requestId)||
         !Number.isInteger(data.version)||typeof data.allowPartial!=="boolean")fail("INVALID_FIELDS");
       return jobs.review(auth,data.requestId,data.version,data.allowPartial);
+    }
+    if(data.action==="draft.resume"){
+      object(data,["action","jobId"]);
+      if(typeof data.jobId!=="string"||!/^[a-f0-9]{64}$/.test(data.jobId))fail("INVALID_FIELDS");
+      const ref=db.doc("mimoBatchJobs/"+data.jobId);
+      return db.runTransaction(async tx=>{
+        const row=(await tx.get(ref)).data();
+        if(!row||row.uid!==uid||row.removed)fail("JOB_NOT_FOUND");
+        if(row.target!=="quiz"||!row.autoDraft||row.importJobId||row.quizId||
+           row.draftStatus!=="blocked"||row.draftLease||
+           !(row.state==="ready_review"||row.partialPages?.length&&row.omittedPages?.length))fail("JOB_NOT_READY");
+        tx.update(ref,{draftStatus:"pending",draftNextAt:Date.now(),draftProgressAt:Date.now(),draftErrors:0});
+        return {jobId:data.jobId};
+      });
     }
     if(data.action==="draft.partial"){
       object(data,["action","jobId","numbers"]);

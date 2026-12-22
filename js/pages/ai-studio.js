@@ -1,3 +1,5 @@
+import {mountDocumentPreview} from "../components/document-preview.js";
+import {showDocumentQuiz} from "../components/document-quiz.js";
 import {localQuizRead} from "../../shared/quiz-intent.js";
 import {quizProgress,progressText} from "../../shared/quiz-fulfillment.js";
 import {appendQuizFigures} from "../components/quiz-read-figures.js";
@@ -72,8 +74,8 @@ function showJobStage(mode,receipt){
   if(label&&label.textContent!==pendingStage)label.textContent=pendingStage;
 }
 const originalSources=new Map();
-const originalSourceUrls=new Set();
-function clearOriginalSources(){originalSources.clear();for(const url of originalSourceUrls)URL.revokeObjectURL(url);originalSourceUrls.clear();}
+const sourceFlights=new Map();
+function clearOriginalSources(){originalSources.clear();sourceFlights.clear();}
 document.addEventListener("session-cleared",clearOriginalSources);
 const batchReviews=new Map();
 let transientUrls=[];
@@ -120,7 +122,7 @@ let libraryTimer=null,jobListError=false;
 const ACTIVE_DOCUMENT_STATES=new Set(["queued","running","submitted","accepted","pending","processing"]);
 const preparing=job=>["pending","figures","source","saving","retrying"].includes(job?.draftStatus);
 const documentActive=job=>ACTIVE_DOCUMENT_STATES.has(job?.state)||preparing(job);
-const draftLabel=job=>({ready:"Quiz ready",review:"Check source",blocked:"Needs attention",import_failed:"Import stopped"})[job.draftStatus]||(preparing(job)?"Saving quiz":documentLabel(job.state));
+const draftLabel=job=>job.draftDelayed&&preparing(job)?"Save delayed":({pending:"Waiting to save",figures:"Saving diagrams",source:"Preparing quiz source",retrying:"Retrying save",ready:"Quiz ready",review:"Check source",blocked:"Needs attention",import_failed:"Import stopped"})[job.draftStatus]||(preparing(job)?"Saving quiz":documentLabel(job.state));
 const documentLabel=state=>({attention:"Needs repair",ready_review:"Extracted",queued:"Queued",running:"Processing",submitted:"Submitted",accepted:"Preparing",pending:"Queued",processing:"Processing",budget_exhausted:"Budget paused",failed:"Failed",completed:"Completed",succeeded:"Completed",cancelled:"Cancelled"})[state]||"Status unavailable";
 const detailSnapshots=new Map();
 const isCurrentDocument=(id,epoch)=>selectedJob===id&&documentEpoch===epoch&&documentView==="detail"&&app.classList.contains("documents-mode");
@@ -360,7 +362,10 @@ function safeError(err){
 }
 function activeTab(tab){
   clearTimeout(historyTimer);
-  if(tab==="chat")++documentEpoch;
+  if(tab==="chat"){
+    ++documentEpoch;
+    if(documentView==="detail")$("ai-job-result").replaceChildren();
+  }
   const chat=tab==="chat";
   $("ai-tab-history").classList.remove("active");$("ai-tab-history").setAttribute("aria-pressed","false");
   clearTimeout(libraryTimer);clearTimeout(quizStatusTimer);
@@ -402,6 +407,7 @@ function setDocumentView(view){
 
   $("ai-extraction-panel").hidden=view!=="new";
   $("ai-job-result").hidden=view!=="detail";
+  if(view!=="detail")$("ai-job-result").replaceChildren();
   $("ai-view-jobs").hidden=view==="library"||view==="history";
 
   $("ai-new-extraction").hidden=view==="new";
@@ -1384,17 +1390,24 @@ function scheduleLibraryRefresh(){
 }
 async function loadJobs(){
   if(jobsLoading)return jobsLoading;
+  const epoch=getSession().epoch;
+  async function loadKind(kind){
+    const page=await pageJobs(kind,jobLists[kind]);
+    if(epoch!==getSession().epoch)return;
+    const next=page.jobs.map(job=>({...job,kind}));
+    const ids=new Set(next.map(job=>job.jobId));
+    jobs=[...next,...jobs.filter(j=>j.kind!==kind||(j.localReceipt&&!ids.has(j.jobId)))]
+      .sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+    jobsLoaded=true;
+    drawJobs();
+  }
   jobsLoading=(async()=>{
-    const [single,batches]=await Promise.allSettled([pageJobs("single",jobLists.single),pageJobs("batch",jobLists.batch)]);
-    if(single.status==="rejected"&&batches.status==="rejected"){jobListError=true;drawJobs();throw batches.reason;}
-    const previous=jobs.slice();
-    const next=(result,kind)=>result.status==="fulfilled"&&Array.isArray(result.value?.jobs)?result.value.jobs.map(x=>({...x,kind})):previous.filter(x=>x.kind===kind);
-    const combined=[...next(single,"single"),...next(batches,"batch")];
-    // Preserve the optimistic receipt while the list catches up.
-    for(const item of previous)if(item.localReceipt&&!combined.some(x=>x.jobId===item.jobId))combined.push(item);
-    jobs=combined.sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
-    jobListError=batches.status==="rejected"||single.status==="rejected";jobsLoaded=true;jobsLoadedAt=Date.now();drawJobs();
+    const results=await Promise.allSettled([loadKind("batch"),loadKind("single")]);
+    if(epoch!==getSession().epoch)return;
+    jobListError=results.some(r=>r.status==="rejected");
+    if(results.every(r=>r.status==="rejected"))throw results[0].reason;
     if(jobListError)status("Some document history could not refresh. Existing documents are retained.",true);
+    else jobsLoadedAt=Date.now();
   })();
   drawJobs();
   try{return await jobsLoading;}finally{jobsLoading=null;drawJobs();scheduleLibraryRefresh();}
@@ -1719,13 +1732,21 @@ function documentTaskLabel(page,jobState){
   return String(page.state||"Unknown");
 }
 async function selectBatch(id,summary,{silent=false}={}){
-  const epoch=++documentEpoch,target=$("ai-job-result");
-  const snapshot=detailSnapshots.get(id);
-  if(!silent){if(snapshot?.pages){renderBatch(id,snapshot,{stale:true});}
+  const target=$("ai-job-result");
+  if(silent&&target.querySelector(".document-comparison"))return;
+  const epoch=++documentEpoch,snapshot=detailSnapshots.get(id);
+  if(!silent){if(summary?.quizId&&summary.target==="quiz"){
+    renderBatch(id,snapshot?.quizId===summary.quizId?snapshot:summary);
+  }else if(snapshot?.pages){renderBatch(id,snapshot,{stale:true});}
   else target.replaceChildren(documentPlaceholder(id,summary||jobs.find(x=>x.jobId===id),"Loading document…"));}
   try{
     const job=await readMimoBatch(id);
     if(!isCurrentDocument(id,epoch))return;
+    if(job.target==="quiz"&&!job.autoDraft&&!job.quizId&&job.state==="ready_review"){
+      const saved=await existingExtractionDraft(id).catch(()=>null);
+      if(!isCurrentDocument(id,epoch))return;
+      if(saved?.quizId)Object.assign(job,{quizId:saved.quizId,draftStatus:"ready"});
+    }
     detailSnapshots.set(id,job);
     // Keep the sidebar and selected detail in agreement after every refresh.
     // The list request may be older than this durable status read.
@@ -1774,7 +1795,11 @@ function renderSimpleQuizJob(id,job,stale){
   const done=Math.max(0,Number(job.completed)||0),total=Math.max(0,Number(job.pageCount)||0);
   if(total){const progress=node("progress");progress.max=total;progress.value=Math.min(done,total);progress.setAttribute("aria-label","Document progress");
     card.append(node("p",done+" of "+total+" pages completed","ai-progress-label"),progress);}
-  const message=job.quizId?"Your private quiz is ready. Check the questions before publishing.":preparing(job)?"Saving your private quiz in the background. You can leave this page.":job.draftStatus==="review"?"Check the extracted questions, answers and diagrams before importing.":job.autoDraft&&ready?"Open My activity → Jobs to check the saved import.":ready?"Extraction complete. Open quiz to save or reopen the private draft.":job.state==="attention"?(canRepairDocument(job)?"Retry only the failed pages eligible for repair. Completed pages are saved.":"Processing paused. No pages will be resent automatically."):job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
+  const progress=job.importProgress;
+  const saving=job.draftDelayed?"Saving is taking longer than expected. Your extraction is retained. Refresh to check again.":
+    progress?.total?"Saving quiz · "+progress.processed+" of "+progress.total+" questions saved.":
+    draftLabel(job)+". You can leave this page while work continues.";
+  const message=job.quizId?"Your private quiz is ready. Check the questions before publishing.":preparing(job)?saving:job.draftStatus==="blocked"?"Saving stopped before import. Resume from the saved extraction without rerunning AI.":job.draftStatus==="import_failed"?"Import stopped. Check the existing import in Jobs.":job.draftStatus==="review"?"Check the extracted questions, answers and diagrams before importing.":job.autoDraft&&ready?"Open My activity → Jobs to check the saved import.":ready?"Extraction complete. Open quiz to save or reopen the private draft.":job.state==="attention"?(canRepairDocument(job)?"Retry only the failed pages eligible for repair. Completed pages are saved.":"Processing paused. No pages will be resent automatically."):job.state==="budget_exhausted"?"Processing is paused by the spending limit. Existing results are safe.":job.state==="failed"?"Processing stopped before the quiz was ready.":job.state==="cancelled"?"This document was cancelled.":active?"Processing in the background. You can leave this page.":"Check the current document status.";
   card.append(node("p",message,"ai-document-message"));
   if(Number.isFinite(job.totalUsd)&&job.totalUsd>0){
     const policy=node("details","","ai-cost-policy");
@@ -1799,7 +1824,7 @@ function renderSimpleQuizJob(id,job,stale){
       for(const q of job.qualityIssues)report.append(node("p","Page "+q.page+" · Q"+q.position+" · "+q.reason));
       card.append(report);
     }
-    if(issues.length)card.append(node("p","Missing diagrams · "+issues.map(x=>"Page "+x.page+", Q"+x.position).join(" · "),"ai-error"));
+    if(issues.length)card.append(node("p","Missing diagrams at extraction · "+issues.map(x=>"Page "+x.page+", Q"+x.position).join(" · "),"ai-error"));
     if(autoAvailable){
       const chat=node("button","Edit in chat","ai-secondary");chat.type="button";
       chat.onclick=()=>{
@@ -1809,6 +1834,16 @@ function renderSimpleQuizJob(id,job,stale){
       };
       actions.append(chat);
     }
+  }else if(job.draftStatus==="blocked"&&!job.importJobId){
+    const resume=node("button","Resume save","ai-primary");resume.type="button";
+    resume.onclick=async()=>{
+      resume.disabled=true;
+      try{
+        await teacherChatHistory("draft.resume",{jobId:id});
+        if(isCurrentDocument(id,epoch))await selectBatch(id,undefined,{silent:true});
+      }catch(e){if(isCurrentDocument(id,epoch)){status(safeError(e),true);resume.disabled=false;}}
+    };
+    actions.append(resume);
   }else if(job.draftStatus==="review"){
     const check=node("button","Review extraction","ai-primary");check.onclick=()=>renderBatch(id,job,{manual:true});actions.append(check);
   }else if(job.importJobId){
@@ -1841,8 +1876,16 @@ function renderSimpleQuizJob(id,job,stale){
     }catch(error){if(isCurrentDocument(id,epoch))status(extractionError(error),true);}
     finally{refresh.disabled=false;}
   };actions.append(refresh);
+  // Keep the displayed page and zoom while the background save advances.
+  const existing=target.querySelector(".ai-original-source:has(.ai-original-preview:not(:empty))");
+  const current=card.querySelector(".ai-original-source");
+  if(existing?.dataset.jobId===id&&current){
+    const oldPreview=existing.querySelector(".ai-original-preview");
+    current.querySelector(".ai-original-preview").replaceWith(oldPreview);
+    current.querySelector("[data-preview]").textContent="Hide original";
+  }
   card.append(actions);target.replaceChildren(card);
-  if(active)quizStatusTimer=setTimeout(()=>{if(visible()&&isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},10000);
+  if(active)quizStatusTimer=setTimeout(()=>{if(visible()&&isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},job.draftDelayed?60000:10000);
 }
 // The document has exactly one normal quiz editor destination. Do not
 // send users to the generic Jobs screen merely because import is asynchronous.
@@ -1858,6 +1901,7 @@ function followQuizImport(id,importJobId,epoch){
   back.type="button";back.onclick=openDocuments;actions.append(back);card.append(actions);
   const label=node("p","","ai-muted");card.append(label);target.replaceChildren(card);
   let failures=0;
+  const deadline=Date.now()+120000;
   const poll=async()=>{
     if(!isCurrentDocument(id,epoch)){importPollTimers.delete(id);return;}
     try{
@@ -1869,8 +1913,16 @@ function followQuizImport(id,importJobId,epoch){
         progress.remove();label.textContent="Quiz saving stopped. Your Mimo extraction is retained; no new AI processing is needed.";
         const resume=node("a","Open saved import","ai-secondary");resume.href="activity.html#jobs";actions.append(resume);importPollTimers.delete(id);return;
       }
-      label.textContent="Saving private quiz…";
+      label.textContent=receipt.progress?.total?"Saved "+receipt.progress.processed+" of "+receipt.progress.total+" questions.":"Saving private quiz…";
     }catch(e){if(!isCurrentDocument(id,epoch))return;failures++;label.textContent="Connection interrupted. The saved job is retained.";}
+    if(failures>=3||Date.now()>=deadline){
+      importPollTimers.delete(id);progress.remove();
+      label.textContent="Save still unconfirmed. Check the existing import before trying again.";
+      const link=node("a","View import","ai-secondary");link.href="activity.html#jobs";
+      const refresh=node("button","Check again","ai-secondary");refresh.type="button";
+      refresh.onclick=()=>followQuizImport(id,importJobId,epoch);
+      actions.append(refresh,link);return;
+    }
     importPollTimers.set(id,setTimeout(()=>void poll(),Math.min(20000,4000+failures*4000)));
   };
   void poll();
@@ -2234,40 +2286,77 @@ function discussPage(id,job,numbers,loaded){
 }
 function originalSourcePanel(id,kind,job={}){
   const panel=node("section","","ai-original-source"),title=node("h3","Input · original source");
+  panel.dataset.jobId=id;
   panel.append(title,node("p",job.fileName||job.displayName||"Original PDF or image","ai-muted"));
   if(job.selectedPages?.length)panel.append(node("p","Selected pages: "+job.selectedPages.join(", "),"ai-muted"));
   const actions=node("div","","ai-buttons");
-  const load=node("button","Load original","ai-secondary");load.type="button";
-  const preview=node("div","","ai-original-preview");
-  actions.append(load);panel.append(actions,preview);
+  const load=node("button","Preview original","ai-secondary");load.type="button";
+  load.dataset.preview="";actions.append(load);panel.append(actions,node("div","","ai-original-preview"));
   const pages=kind==="batch"?(job.pages||[]).filter(p=>p.state==="completed").map(p=>p.number):
     job.state==="completed"&&job.page?.questions?.length?[job.pageNumber||job.page.source?.page_number||1]:[];
   if(pages.length)panel.insertBefore(discussPage(id,job,pages,job.page),actions);
-  const epoch=getSession().epoch;
-  load.onclick=async()=>{
-    load.disabled=true;load.textContent="Loading input…";
-    try{
-      let file=originalSources.get(id);
-      if(!file){
-        const raw=await teacherChatHistory("document.source",{jobId:id,kind});
-        if(!panel.isConnected||epoch!==getSession().epoch)return;
-        if(!["application/pdf","image/png","image/jpeg"].includes(raw.contentType)||typeof raw.base64!=="string"||raw.base64.length>11200000)throw Error("Invalid source file.");
-        const bytes=Uint8Array.from(atob(raw.base64),c=>c.charCodeAt(0));
-        file=new File([bytes],raw.fileName,{type:raw.contentType});
-        originalSources.set(id,file);
-      }
-      if(!panel.isConnected||epoch!==getSession().epoch)return;
-      const url=URL.createObjectURL(file);originalSourceUrls.add(url);
-      const open=node("a","Open original","ai-secondary");open.href=url;open.target="_blank";open.rel="noopener noreferrer";
-      const download=node("a","Download","ai-secondary");download.href=url;download.download=file.name;
-      actions.replaceChildren(open,download);
-      if(file.type.startsWith("image/")){const img=node("img");img.src=url;img.alt="Original uploaded image";preview.replaceChildren(img);}
-      else preview.replaceChildren(node("p","Open the original PDF in a separate tab to inspect all pages.","ai-muted"));
-      const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();URL.revokeObjectURL(url);originalSourceUrls.delete(url);}});
-      observer.observe(document.body,{childList:true,subtree:true});
-    }catch(e){if(panel.isConnected){preview.replaceChildren(node("p",safeError(e),"ai-error"));load.disabled=false;load.textContent="Load original";}}
+  const canCompare=job.quizId||(kind==="batch"&&job.target==="quiz"&&pages.length);
+  if(canCompare){
+    const compare=node("button",job.quizId?"Compare with quiz":"Compare with extraction","ai-primary");
+    compare.type="button";
+    compare.onclick=()=>{
+      clearTimeout(quizStatusTimer);
+      ++documentEpoch;
+      const wrap=node("section","","document-comparison");
+      const back=node("button","Back to document","ai-secondary");
+      back.type="button";back.onclick=()=>void selectJob(id);
+      const grid=node("div","","document-columns"),left=node("section"),right=node("section");
+      const source=node("div","","ai-original-preview"),questions=node("div");
+      left.append(node("h3","Original · "+(job.fileName||"Document")),source);
+      right.append(node("h3",job.quizId?"Private quiz":"Extracted questions"),questions);
+      grid.append(left,right);wrap.append(back,grid);
+      $("ai-job-result").replaceChildren(wrap);
+      $("ai-jobs-panel").scrollTop=0;
+      void showSource(id,kind,source,pages[0]||job.selectedPages?.[0]);
+      void showDocumentQuiz(questions,job);
+    };
+    actions.prepend(compare);
+  }
+  load.onclick=()=>{
+    const preview=panel.querySelector(".ai-original-preview");
+    if(preview.childElementCount){
+      preview.replaceChildren();load.textContent="Preview original";
+    }else{
+      load.textContent="Hide original";
+      void showSource(id,kind,preview,pages[0]||job.selectedPages?.[0]||job.pageNumber);
+    }
   };
   return panel;
+}
+
+async function showSource(id,kind,pane,first){
+  const epoch=getSession().epoch;
+  const pending=node("p","Loading original…","ai-muted");
+  pane.replaceChildren(pending);
+  try{
+    let file=originalSources.get(id);
+    if(!file){
+      if(!sourceFlights.has(id)){
+        const flight=teacherChatHistory("document.source",{jobId:id,kind}).then(raw=>{
+          if(epoch!==getSession().epoch)throw Error("Account changed.");
+          if(!["application/pdf","image/png","image/jpeg"].includes(raw.contentType)||typeof raw.base64!=="string"||raw.base64.length>11200000)throw Error("Invalid source file.");
+          const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(raw.base64):Uint8Array.from(atob(raw.base64),c=>c.charCodeAt(0));
+          const source=new File([bytes],raw.fileName,{type:raw.contentType});
+          originalSources.set(id,source);
+          return source;
+        }).finally(()=>{if(sourceFlights.get(id)===flight)sourceFlights.delete(id);});
+        sourceFlights.set(id,flight);
+      }
+      file=await sourceFlights.get(id);
+    }
+    if(pending.isConnected&&epoch===getSession().epoch)mountDocumentPreview(pane,file,first);
+  }catch{
+    if(!pending.isConnected||epoch!==getSession().epoch)return;
+    pending.textContent="Original unavailable.";
+    const retry=node("button","Retry preview","mini-btn");
+    retry.type="button";retry.onclick=()=>void showSource(id,kind,pane,first);
+    pane.append(retry);
+  }
 }
 function updateDestination(){
   const destination=$("ai-destination").value,chat=destination==="chat";
@@ -2552,6 +2641,12 @@ function boot(session){
     listen("ai-more-chats","click",()=>void loadThreads({append:true}));
     listen("ai-archive-chats","click",()=>{archivedOnly=!archivedOnly;pinnedOnly=false;$("ai-chat-search").value="";void loadThreads();});
     listen("ai-tab-chat","click",()=>{app.classList.remove("show-sidebar");pinnedOnly=false;activeTab("chat");drawThreads();if(!threads.length&&canUseMimoTeacherChat(getSession()))void loadThreads();});
+    const warmDocuments=()=>{
+      if(!jobsLoading&&(!jobsLoaded||Date.now()-jobsLoadedAt>30000)&&canUseMimoTeacherChat(getSession()))
+        void loadJobs().catch(()=>{});
+    };
+    listen("ai-tab-jobs","pointerenter",warmDocuments);
+    listen("ai-tab-jobs","focus",warmDocuments);
     listen("ai-tab-jobs","click",()=>{openDocuments();if(innerWidth<=760)app.classList.add("show-sidebar");});
     listen("ai-tab-history","click",()=>{
       if($("ai-tab-history").getAttribute("aria-pressed")!=="true")void showHistory();
