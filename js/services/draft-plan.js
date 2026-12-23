@@ -88,7 +88,7 @@ export async function applyPlan(target,plan,{api,current,approve}){
       if("answer" in op&&(adding||(c.type==="choice"?g.correctOptionId!==op.answer:
         c.answerMode!=="auto"||g.acceptedAnswers.length!==1||g.acceptedAnswers[0]!==op.answer))){
         check(valid(op.answer));diff.push(label+" answer: "+(g.correctOptionId||g.acceptedAnswers.join(", "))+" → "+op.answer);
-        if(c.type==="choice")g.correctOptionId=op.answer;
+        if(c.type==="choice"){g.correctOptionId=op.answer;c.answerMode="auto";}
         else{g.acceptedAnswers=[op.answer];c.answerMode="auto";}
       }
       if(!adding&&prior===diff.length)copy=null;

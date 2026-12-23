@@ -98,10 +98,14 @@ export function validateQuiz(input) {
         ids.add(option.id);
         return option;
       });
-      result.answer = str(q.answer, 100);
-      if (!ids.has(result.answer))
-        throw new Error(`Question ${i + 1} needs one correct choice.`);
-      result.answerMode = "auto";
+      if (result.answerMode === "manual" && q.answer == null) {
+        result.answer = null;
+      } else {
+        result.answer = str(q.answer, 100);
+        if (!ids.has(result.answer))
+          throw new Error(`Question ${i + 1} needs one correct choice.`);
+        result.answerMode = "auto";
+      }
     } else {
       result.answers = (Array.isArray(q.answers) ? q.answers : [])
         .map((a) => str(a, 500).trim())

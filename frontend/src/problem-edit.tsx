@@ -59,7 +59,8 @@ function Form({ m, c, g, mode, initial, readOnly }: EditProps) {
               />
               <div id="choice-area">
                 <h3>Choices</h3>
-                <p className="muted small">Select the correct answer.</p>
+                <p className="muted small">Select the correct answer or mark responses yourself.</p>
+                <label className="check"><input id="manual-choice" name="correct" type="radio" value="" disabled={readOnly} />Teacher marked</label>
                 <div className="choice-edit-list" />
                 <button type="button" className="button ghost" id="add-choice">
                   <Plus size={16} />

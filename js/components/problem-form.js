@@ -52,7 +52,7 @@ export async function problemForm(
           { id: crypto.randomUUID(), textLatex: "" },
           { id: crypto.randomUUID(), textLatex: "" },
         ],
-    correct = choices.some(o=>o.id===g.correctOptionId)?g.correctOptionId:(choices[0]?.id??null);
+    correct = choices.some(o=>o.id===g.correctOptionId)?g.correctOptionId:null;
   let questionBindings = { ...c.questionAssetBindings },
     solutionBindings = { ...g.solutionAssetBindings },
     images = {};
@@ -77,7 +77,7 @@ export async function problemForm(
       },
       content: {
         type: mode === "choice" ? "choice" : "open",
-        answerMode: mode === "manual" ? "manual" : "auto",
+        answerMode: mode === "manual" || (mode==="choice"&&!correct) ? "manual" : "auto",
         statementLatex: f.get("statementLatex"),
         options: mode === "choice" ? choices : [],
         defaultPoints: Number(f.get("defaultPoints")),
@@ -139,6 +139,7 @@ export async function problemForm(
   }
   function choiceRows() {
     ui.choices(root.querySelector(".choice-edit-list"),choices,correct,readOnly);
+    root.querySelector("#manual-choice").checked=!correct;
     root.querySelectorAll("[data-choice]").forEach(
       (n) =>
         (n.oninput = () => {
@@ -149,7 +150,7 @@ export async function problemForm(
     root.querySelectorAll("[name=correct]").forEach(
       (n) =>
         (n.onchange = () => {
-          correct = n.value;
+          correct = n.value||null;
           changed();
         }),
     );
@@ -157,7 +158,7 @@ export async function problemForm(
       (n) =>
         (n.onclick = () => {
           choices = choices.filter((o) => o.id !== n.dataset.remove);
-          if (!choices.some((o) => o.id === correct)) correct = choices[0].id;
+          if (!choices.some((o) => o.id === correct)) correct = null;
           choiceRows();
           changed();
         }),

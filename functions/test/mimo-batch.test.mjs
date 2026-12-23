@@ -964,7 +964,9 @@ test("native split PDF recovers choices-only quality failure and binds option fi
   const draft=await convertPages(rows,"Check",bind);
   assert.deepEqual(draft.items.map(x=>x.printed_number),["6","7"]);
   assert.equal(draft.items[0].content.answerMode,"manual");
-  assert.match(draft.items[0].content.statementLatex,/A\) 1/);
+  assert.equal(draft.items[0].content.type,"choice");
+  assert.equal(draft.items[0].content.options[0].textLatex,"1");
+  assert.doesNotMatch(draft.items[0].content.statementLatex,/A\) 1/);
   assert.equal(draft.items[1].content.questionAssetBindings["fig-q2-2.png"],"asset_2_1");
   assert.equal(rows[1].page.questions.length,2);
   rows[1].page.source.document_id="another";
@@ -998,7 +1000,9 @@ test("joined document with missing answer preserves choices for private manual g
   Object.assign(page.questions[0],{question_type:"multiple_choice",options:[{label:"A",latex:"1"},{label:"B",latex:"2"}]});
   const draft=await convertPages([{page}],"Check",async()=>{}, {allowManual:true});
   assert.equal(draft.items[0].content.answerMode,"manual");
-  assert.match(draft.items[0].content.statementLatex,/A\) 1\s+B\) 2/);
+  assert.equal(draft.items[0].content.statementLatex,page.questions[0].statement_latex);
+  assert.deepEqual(draft.items[0].content.options.map(o=>o.textLatex),["1","2"]);
+  assert.equal(draft.items[0].grading.correctOptionId,null);
   assert.match(draft.qualityIssues[0].reason,/manual grading/);
   assert.equal(page.questions[0].answer,null);
 });
@@ -1045,4 +1049,27 @@ test("resume only requeues an owned, blocked auto-draft without a sealed import"
   assert.equal(db.records.get(key).draftStatus,"pending");
   assert.equal(db.records.get(key).draftErrors,0);
   await assert.rejects(resume(uid));
+});
+
+test("flat A–E options become selectable choices and bind only a verified matching label",async()=>{
+  const {convertPages}=await import("../src/mimo/private-draft.js");
+  const {gradeSnapshotAnswer}=await import("../shared/grading.js");
+  const {buildApprovedImportRecords}=await import("../shared/ai-reviewed-import-core.js");
+  const page={...extracted(3),source:{document_id:"doc",source_artifact_id:"pdf",
+    page_artifact_id:null,page_number:1,page_count:1,sha256:"b".repeat(64)}};
+  const prompt="Select a value.\nA) $1$ B) $2$ C) $3$ D) $4$ E) $5$";
+  page.questions[0].statement_latex=prompt;
+  for(const keyed of [false,true]){
+    const draft=await convertPages([{page,answerKey:keyed?{"3":"D"}:{}}],"Choices",async()=>{},{allowManual:true});
+    const [record]=buildApprovedImportRecords(draft);
+    assert.equal(record.content.type,"choice");
+    assert.equal(record.content.statementLatex,"Select a value.");
+    assert.deepEqual(record.content.options.map(o=>o.textLatex),["$1$","$2$","$3$","$4$","$5$"]);
+    assert.equal(record.grading.correctOptionId,keyed?"o4":null);
+    const item={...record.content,points:3};
+    assert.equal(gradeSnapshotAnswer(item,record.grading,"o4").status,keyed?"correct":"pending");
+    assert.equal(gradeSnapshotAnswer(item,record.grading,"o1").status,keyed?"incorrect":"pending");
+    if(!keyed)assert.equal(gradeSnapshotAnswer(item,record.grading,"o1",2).awarded,2);
+    assert.equal(page.questions[0].statement_latex,prompt);
+  }
 });

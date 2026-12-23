@@ -79,7 +79,7 @@ function ImportForm({ bankOnly, ai }: { bankOnly: boolean; ai: boolean }) {
           tabIndex={-1}
           data-create="blank"
         >
-          Empty quiz
+          Enter questions
         </button>
       </div>
       <div className="page-heading">
@@ -119,9 +119,9 @@ function ImportForm({ bankOnly, ai }: { bankOnly: boolean; ai: boolean }) {
         <form id="blank-form" className="stack">
           <Text label="Quiz title" name="title" required maxLength={200} />
           <p className="muted small">
-            The quiz starts as a private draft. Add problems, set the time limit and publish when ready.
+            Type, paste or handwrite one question at a time. Each saved question goes into your private draft.
           </p>
-          <button className="button primary">Create private draft</button>
+          <button className="button primary">Start entering questions</button>
         </form>
       </div>
       <div id="import-panel" role="tabpanel" aria-labelledby="create-import-tab">
@@ -405,6 +405,10 @@ function DraftForm({ quiz, draft, quizId }: DraftProps) {
                 Add from bank <Plus className="icon" />
               </a>
             </div>
+            <div className="actions">
+              <button id="add-question" disabled={locked} type="button" className="button primary"><Plus className="icon" />Add question</button>
+              <span className="small muted">Type, paste or handwrite</span>
+            </div>
             <div id="slots"></div>
             <div className="actions">
               <a
@@ -466,7 +470,7 @@ type Rows = { quizId: string; slots: Slot[]; order: string[] }
 function ProblemList({ quizId, slots, order }: Rows) {
   if (!order.length)
     return (
-      <Empty title="No problems added" detail="Select problems from your bank.">
+      <Empty title="No problems added" detail="Enter a question above or select problems from your bank.">
         <a className="button primary" href={'problems.html?quiz=' + encodeURIComponent(quizId)}>
           Open problem bank
         </a>
@@ -511,7 +515,7 @@ function ProblemList({ quizId, slots, order }: Rows) {
               >
                 Edit problem
               </a>
-              <p className="slot-subtitle">{slot.problemId.slice(-8)} · saved revision</p>
+              <p className="slot-subtitle" data-excerpt="">{slot.problemId.slice(-8)} · saved revision</p>
             </div>
             <label className="field">
               <span className="sr-only">Points for problem {index + 1}</span>
@@ -526,6 +530,9 @@ function ProblemList({ quizId, slots, order }: Rows) {
               />
             </label>
             <div className="slot-actions">
+              <button type="button" className="button secondary small" data-text-edit={itemId}>Edit text</button>
+              <button type="button" className="button secondary small" data-replace={itemId}>Replace</button>
+              <button type="button" className="button secondary small" data-move={itemId} disabled={order.length<2}>Move to</button>
               <button
                 type="button"
                 className="icon-button"

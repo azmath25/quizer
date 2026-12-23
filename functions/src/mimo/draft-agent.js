@@ -40,10 +40,10 @@ export async function draftPlan({auth,dispatch,data,send,fail}){
     const choices=row.content.options||[];
     const options=choices.map(({textLatex},index)=>({id:"C"+(index+1),textLatex}));
     const key=choices.findIndex(c=>c.id===row.grading.correctOptionId);
-    if(choices.length&&key<0)fail("INVALID_FIELDS");
+    if(choices.length&&key<0&&row.content.answerMode!=="manual")fail("INVALID_FIELDS");
     if(choices.length)aliases.set(selected[i],new Map(options.map((o,index)=>[o.id,choices[index].id])));
     return {number:selected[i],statement:row.content.statementLatex,choices:choices.length?options:undefined,
-      answer:choices.length?options[key].id:row.grading.acceptedAnswers,solution:row.grading.explanationLatex||undefined,points:row.points};
+      answer:choices.length?options[key]?.id:row.grading.acceptedAnswers,solution:row.grading.explanationLatex||undefined,points:row.points};
   });
   // Partition by the actual escaped transport size as well as operation count.
   // A single callable makes at most one paid request, pinned to the inspected version.

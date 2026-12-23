@@ -7,6 +7,7 @@
  * not the model output or browser-supplied identity. A future authenticated
  * server adapter must revalidate reviewer identity and owned asset IDs.
  */
+import {splitLabeledChoices} from "./labeled-choices.js";
 import { validateProblem } from "./schema.js";
 import { parseLatex } from "./latex-parser.js";
 
@@ -199,7 +200,7 @@ function toCandidate(q, imageBindings, manualMarkingConfirmed) {
   for (const alias of Object.keys(images)) {
     if (!expected.includes(alias)) fail("Unused figure binding: " + alias);
   }
-  if (q.question_type === "multiple_choice" && q.answer === null)
+  if (q.question_type === "multiple_choice" && q.answer === null && !manualMarkingConfirmed)
     fail("Multiple-choice question " + q.printed_number + " needs a teacher-verified answer");
   if (q.question_type !== "multiple_choice" && q.answer === null && !manualMarkingConfirmed)
     fail("Missing answer requires explicit manual-marking confirmation");
@@ -208,12 +209,12 @@ function toCandidate(q, imageBindings, manualMarkingConfirmed) {
   const right = isChoice ? q.options.findIndex(o => o.label === q.answer) : -1;
   return validateProblem({
     type: isChoice ? "choice" : "open",
-    answerMode: !isChoice && q.answer === null ? "manual" : "auto",
+    answerMode: q.answer === null ? "manual" : "auto",
     statementLatex: q.statement_latex,
     options, defaultPoints: 1,
     questionAssetBindings: images,
   }, {
-    correctOptionId: isChoice ? options[right].id : null,
+    correctOptionId: right>=0 ? options[right].id : null,
     acceptedAnswers: !isChoice && q.answer !== null ? [q.answer] : [],
     tolerance: 0.000001,
     explanationLatex: "", rubricLatex: "", solutionAssetBindings: {},
@@ -369,6 +370,17 @@ export function prepareReviewedExtractionImport(session, {title = "Reviewed math
 }
 
 
+// Only recover intact A–D or longer sequences. Keep ambiguous source text
+// available for review instead of silently dropping a non-label answer.
+export function recoverLabeledQuestion(q){
+  if(q.question_type==="multiple_choice"||q.options.length||q.continuation!=="complete")return q;
+  const split=splitLabeledChoices(q.statement_latex);
+  if(!split)return q;
+  const options=split.choices.map((latex,i)=>({label:String.fromCharCode(65+i),latex}));
+  if(q.answer!==null&&!options.some(o=>o.label===q.answer))return q;
+  return {...q,question_type:"multiple_choice",statement_latex:split.statement,options};
+}
+
 /** Convert valid extraction into a PRIVATE editable draft, without claiming human review. */
 export function preparePrivateExtractionDraft(pages,{title="Imported mathematics quiz"}={}){
   if(!Array.isArray(pages)||!pages.length||!/^[\p{L}\p{N} ._-]{1,120}$/u.test(title))fail("Invalid quiz draft");
@@ -378,8 +390,8 @@ export function preparePrivateExtractionDraft(pages,{title="Imported mathematics
     if(page.quality_status==="fail")fail("Page "+page.source.page_number+" requires retry");
     for(let i=0;i<page.questions.length;i++){
       const original=page.questions[i], patch=entry.edits?.[i]||{};
-      const question=confirmedChanges(original,patch.edits||{});
-      const candidate=toCandidate(question,patch.figure_assets||{},question.question_type!=="multiple_choice"&&question.answer===null);
+      const question=recoverLabeledQuestion(confirmedChanges(original,patch.edits||{}));
+      const candidate=toCandidate(question,patch.figure_assets||{},question.answer===null);
       items.push({draft_id:"page"+page.source.page_number+"_item"+(i+1),printed_number:original.printed_number,content:candidate.content,grading:candidate.grading,tex:toTex(question,candidate)});
     }
   }

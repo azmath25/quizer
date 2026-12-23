@@ -1492,8 +1492,8 @@ function reviewUI(container,result,sourceVerified,{batchJobId=null,reviewVersion
     const inspected=node("input");inspected.type="checkbox";inspected.disabled=!sourceVerified;
     const inspectedLabel=node("label"," I checked this question against the original page");
     inspectedLabel.prepend(inspected);card.append(inspectedLabel);
-    const manual=node("input");manual.type="checkbox";manual.disabled=!sourceVerified||q.question_type==="multiple_choice";
-    const manualLabel=node("label"," Teacher will mark this open-ended answer manually");
+    const manual=node("input");manual.type="checkbox";manual.disabled=!sourceVerified;
+    const manualLabel=node("label"," Teacher will mark this answer manually");
     manualLabel.prepend(manual);card.append(manualLabel);
     const makeDecision=(action,verified)=>({action,edits:{statement_latex:statement.value,answer:answer.value.trim()||null,
       ...(options?{options:JSON.parse(options.value)}:{}),...(figure?{figure_description:figure.value.trim()||null}:{})},

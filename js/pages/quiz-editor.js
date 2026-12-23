@@ -1,3 +1,4 @@
+import {questionEntry} from "../components/quiz-question-entry.js";
 import {attachDiagramPicker,privateDiagramCopy,diagramSlots} from "../components/preview-images.js";
 import {openQuizPdf} from "../services/quiz-pdf.js";
 import {announceJob,rememberJob} from "../services/job-receipts.js";
@@ -32,6 +33,7 @@ import {
   e,
   points,
   dialog,
+  sheet,
   toast
 } from "../components/ui.js";
 import {
@@ -66,7 +68,7 @@ async function importPage(root, ui) {
   }
   bindForm(root.querySelector("#blank-form"), async (values) => {
     const q = await api("createQuiz", { title: values.get("title") });
-    go(`upload.html?id=${q.quizId}`);
+    go(`upload.html?id=${q.quizId}&entry=1`);
   });
   bindAccessibleTabs(root,"[data-create]",b=>{
     const blank=b.dataset.create==="blank";
@@ -654,8 +656,88 @@ async function edit(root, quizId, ui) {
   window.addEventListener("beforeunload", unload);
   onLeaveGuard(() => dirty || savingDraft || replacements.size>0);
   onLeave(() => window.removeEventListener("beforeunload", unload));
+  function moveTo(id){
+    const from=order.indexOf(id);
+    if(from<0)return;
+    const {node,close}=sheet({title:"Move question "+(from+1),
+      body:'<form id="move-question"><label class="field">New position<input type="number" name="position" min="1" max="'+order.length+'" step="1" required value="'+(from+1)+'"></label></form>',
+      footer:'<button type="submit" class="button primary" form="move-question">Move</button>'});
+    const move=node.querySelector("form");
+    move.onsubmit=event=>{
+      event.preventDefault();
+      const to=Number(move.elements.position.value)-1;
+      if(to!==from&&order[from]===id){
+        order.splice(to,0,...order.splice(from,1));
+        markDirty();rows();
+        listRow(id)?.scrollIntoView({block:"nearest"});
+      }
+      close();
+    };
+    move.elements.position.focus();move.elements.position.select();
+  }
+  const listRow=id=>root.querySelector('[data-slot="'+CSS.escape(id)+'"]');
+  const shown=new Map((data.questions||[]).map(row=>[row.itemId,row]));
+  function excerpt(slot){
+    const row=shown.get(slot.itemId);
+    const p=listRow(slot.itemId)?.querySelector("[data-excerpt]");
+    if(p&&row?.problemRevisionId===slot.problemRevisionId)
+      p.textContent=row.content.statementLatex.replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]+\}/g,"[Image]").slice(0,110);
+  }
+  async function enterQuestion(id=null,editText=false){
+    if(savingDraft||!root.isConnected)return;
+    if(quiz.publishingJobId||quiz.lifecycle==="trashed")throw Error("This draft is locked.");
+    if(!id&&order.length>=500)throw Error("Quiz limit reached.");
+    const epoch=getSession().epoch;
+    const slot=slots.find(r=>r.itemId===id);
+    const number=id?order.indexOf(id)+1:order.length+1;
+    const revision=slot?.problemRevisionId;
+    const current=()=>root.isConnected&&epoch===getSession().epoch&&(!id||order.includes(id)&&slot.problemRevisionId===revision);
+    if(id&&(!slot||!number))throw Error("Reopen the draft before editing.");
+    if(id&&replacements.has(id))throw Error("Save or undo the pending diagram change first.");
+    let row;
+    if(editText){
+      row=shown.get(id);
+      if(!row||row.problemRevisionId!==revision){
+        const {items}=await api("getQuizDraftItems",{quizId,itemIds:[id]});
+        row=items[0];
+        if(row?.itemId!==id||row.problemRevisionId!==revision)throw Error("The draft changed. Reopen it before editing.");
+      }
+    }
+    if(!current())return;
+    questionEntry({number,points:slot?.points??1,row,quizId,replace:!!id&&!editText,
+      onNext:!id&&order.length<499?()=>void enterQuestion().catch(err=>message(root,err.message,"error")):null,
+      commit:async candidate=>{
+        if(!current()||savingDraft)throw Error("Reopen the draft before saving.");
+        if(!form.checkValidity())throw Error("Check the quiz settings and points before saving.");
+        await exclusiveSave(async()=>{
+          const title=("Question "+number+" · "+draft.title).slice(0,200);
+          const problem=await api("createProblem",{...candidate,metadata:{title,bankVisibility:"private",tags:[]}});
+          if(!current())throw Error("The draft changed. Reopen it before saving.");
+          const target=slot||{itemId:"new_"+crypto.randomUUID()};
+          Object.assign(target,{problemId:problem.problemId,problemRevisionId:problem.revisionId,points:candidate.content.defaultPoints});
+          if(!slot){slots.push(target);order.push(target.itemId);}
+          markDirty();
+          try{await save();}
+          catch(error){
+            rows();message(root,"The problem is in your unsaved draft. Retry Save draft. "+error.message,"error");
+            throw Object.assign(error,{staged:true});
+          }
+          shown.set(target.itemId,{...target,...candidate});
+          excerpt(target);
+          listRow(target.itemId)?.scrollIntoView({block:"nearest"});
+          toast("Question "+number+" saved");
+        });
+      }
+    });
+  }
+  action(root,"#add-question",()=>enterQuestion());
   function rows() {
     ui.rows({quizId,order,slots});
+    for(const slot of slots)excerpt(slot);
+    for(const b of root.querySelectorAll("[data-move]"))b.onclick=()=>moveTo(b.dataset.move);
+    for(const b of root.querySelectorAll("[data-text-edit],[data-replace]")){
+      b.onclick=()=>busy(b,()=>enterQuestion(b.dataset.textEdit||b.dataset.replace,!!b.dataset.textEdit),root);
+    }
     const bulk = (fn) => {
       const v = Number(root.querySelector("#bulk-points")?.value);
       if (!(v > 0)) return;
@@ -974,6 +1056,7 @@ async function edit(root, quizId, ui) {
       result={items:ids.map(id=>previewCache.get(id))};
     }
     if (!preview.isConnected) return;
+    for(const row of result.items){shown.set(row.itemId,row);excerpt(row);}
     // One authorized link lookup per page (batches of at most 20 IDs).
     // Aliases are local to each problem, so key the shared lookup by asset ID.
     const bindings = {};
@@ -1117,6 +1200,7 @@ async function edit(root, quizId, ui) {
       void previewPage().catch(error=>message(root,error.message));
   });
   rows();
+  if(!order.length&&new URLSearchParams(location.search).get("entry")==="1")await enterQuestion();
   if(window.matchMedia("(min-width: 901px)").matches)
     void previewPage().catch(error=>message(root,error.message));
   else ui.placeholder(preview,"Preview your saved draft","Open Preview or select Refresh to load the mathematics.");

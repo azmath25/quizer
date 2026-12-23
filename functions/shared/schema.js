@@ -207,9 +207,9 @@ export function validateProblem(content, grading) {
     "answer mode",
   );
   assert(
-    type !== "choice" || answerMode === "auto",
+    type !== "choice" || answerMode === "auto" || grading.correctOptionId == null,
     "INVALID_FIELDS",
-    "Multiple choice questions use automatic marking.",
+    "Choose automatic marking when a correct option is supplied.",
   );
   const options = content.options ?? [];
   assert(
@@ -228,9 +228,9 @@ export function validateProblem(content, grading) {
     return { id: o.id, textLatex: markup(o.textLatex, "Choice", 10000, true) };
   });
   const correctOptionId =
-    type === "choice" ? id(grading.correctOptionId, "correct choice") : null;
+    type === "choice" && answerMode === "auto" ? id(grading.correctOptionId, "correct choice") : null;
   assert(
-    type !== "choice" || seen.has(correctOptionId),
+    type !== "choice" || answerMode === "manual" || seen.has(correctOptionId),
     "INVALID_FIELDS",
     "Select one of the choices as the answer.",
   );

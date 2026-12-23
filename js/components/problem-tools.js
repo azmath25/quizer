@@ -45,6 +45,7 @@ export async function quickEdit(row, { onSaved }) {
     if (choice) {
       c.options = content.options.map((o) => ({ ...o, textLatex: form.querySelector(`[data-option="${CSS.escape(o.id)}"]`).value }));
       g.correctOptionId = f.get("correct");
+      if(g.correctOptionId)c.answerMode="auto";
     } else if (!manual) g.acceptedAnswers = String(f.get("acceptedAnswers")).split("\n").map((s) => s.trim()).filter(Boolean);
     return {
       metadata: {

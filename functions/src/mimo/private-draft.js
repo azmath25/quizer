@@ -4,7 +4,7 @@ import {reconcile} from "./document-quality.js";
 // assets or create quizzes. A worker can restart after any external write.
 import {createHash,randomUUID} from "node:crypto";
 import {DEFAULT_SETTINGS} from "../../shared/schema.js";
-import {preparePrivateExtractionDraft} from "../../shared/mimo-extraction.js";
+import {preparePrivateExtractionDraft,recoverLabeledQuestion} from "../../shared/mimo-extraction.js";
 import {buildApprovedImportRecords} from "../../shared/ai-reviewed-import-core.js";
 import {planImportBatches} from "../../shared/import-batches.js";
 import {latexDiagnostics} from "../../shared/latex-quality.js";
@@ -18,7 +18,8 @@ const aliases=text=>[...new Set([...text.matchAll(/\\includegraphics(?:\[[^\]]*\
 export async function convertPages(rows,title,bind,{allowManual=false}={}){
   const splitPages=new Set(rows.filter(r=>r.page.questions.some(q=>q.continuation!=="complete"))
     .map(r=>r.page.source.page_number));
-  rows=reconcile(rows,review);
+  rows=reconcile(rows,review).map(row=>({...row,page:{...row.page,
+    questions:row.page.questions.map(recoverLabeledQuestion)}}));
   const qualityIssues=[];
   const keys=new Map(),counts=new Map(),pages=[];
   for(const {page,answerKey} of rows){
@@ -46,13 +47,10 @@ export async function convertPages(rows,title,bind,{allowManual=false}={}){
         if(!q.answer)patch.edits.answer=answer;
       }
       const reasons=[...q.review_reasons];
-      if((allowManual||splitPages.has(page.source.page_number))&&q.question_type==="multiple_choice"&&q.answer===null&&!patch.edits.answer){
-        // Preserve every option in a private manually graded item. Never
-        // invent a correct choice or change the original review checkpoint.
+      if(q.question_type==="multiple_choice"&&q.answer===null&&!patch.edits.answer){
+        if(!allowManual&&!splitPages.has(page.source.page_number))review();
         if(keys.has(q.printed_number)||counts.get(q.printed_number)!==1)review();
-        const statement_latex=[q.statement_latex,...q.options.map(o=>o.label+") "+o.latex)].join("\n");
-        draftPage.questions[i]={...q,statement_latex,question_type:"open_ended",options:[]};
-        reasons.unshift("Missing answer. Choices preserved in the prompt for manual grading.");
+        reasons.unshift("No answer key. Choices retained for manual grading.");
       }
       if(q.uncertain_spans.length)reasons.push("Uncertain transcription.");
       if(counts.get(q.printed_number)>1)reasons.push("Repeated question number. Check the answer key.");

@@ -754,3 +754,23 @@ body[data-page="quiz-editor"] #main{max-width:1440px}
   }
   body[data-page="problems"] #toggle-selection { scroll-margin-block: 120px; }
 }
+
+/* Keep the question position, excerpt and actions visible on touch screens. */
+#quiz-form .quiz-problem-list .slot-row{grid-template-columns:16px 32px minmax(0,1fr) 72px;gap:8px}
+#quiz-form .quiz-problem-list .slot-actions{grid-column:2/-1;justify-content:flex-start;align-items:center;gap:5px}
+#quiz-form .slot-actions .button{width:auto;padding:6px 10px;min-height:36px;height:auto}
+#quiz-form .slot-actions .icon-button{width:36px;height:36px;min-width:36px;min-height:36px}
+#quiz-form .slot-subtitle{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+#question-entry .answer-area{min-width:0;margin:0;padding:0}
+#question-entry .question-entry-choice{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:8px;font-weight:600}
+#question-entry [data-options]>.actions{margin:10px 0}
+#question-entry textarea{resize:vertical;min-width:0;width:100%;font-weight:400}
+#question-entry .quick-edit__preview{align-self:start;position:sticky;top:0;overflow-wrap:anywhere}
+.dialog:has(#question-entry) .dialog-footer{flex-wrap:wrap;gap:8px}
+.dialog:has(#question-entry) [role=status]{color:var(--muted);margin-right:auto;overflow-wrap:anywhere}
+@media(max-width:680px){
+  #question-entry{grid-template-columns:minmax(0,1fr)}
+  #question-entry .quick-edit__preview{position:static}
+  #quiz-form .quiz-problem-list .slot-actions{grid-column:1/-1}
+  .dialog:has(#question-entry) .dialog-footer .button{padding:8px;font-size:.84rem}
+}

@@ -228,11 +228,13 @@ export function parseLatex(source, { filename = "Untitled quiz" } = {}) {
         : /^[A-La-l]$/.test(answer.value?.trim() || "")
           ? answer.value.trim().toUpperCase().charCodeAt(0) - 65
           : Number(answer.value) - 1;
-      if (!Number.isInteger(index) || !question.options[index])
+      const manual = question.answerMode === "manual" && !corrects.length && !answer.value && !accepted.value;
+      if (!manual && (!Number.isInteger(index) || !question.options[index]))
         throw new Error(
           `Question ${i + 1}: mark one \\correctchoice, or use \\answer{B}.`,
         );
-      question.answer = question.options[index].id;
+      question.answer = manual ? null : question.options[index].id;
+      if (!manual) question.answerMode = "auto";
       content = content.slice(0, choices.start) + content.slice(choices.end);
     } else {
       question.answers = [answer.value, accepted.value]
