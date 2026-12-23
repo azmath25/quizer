@@ -102,3 +102,9 @@ test("review graph pins the registered 3.8 model without the Lite task router or
   assert.equal(ai.length,1);assert.equal(ai[0].config.model_id,"gemini_test");
   assert.equal(ai[0].config.task_kind,undefined);assert.deepEqual(ai[0].config.fallback_model_ids,[]);
 });
+
+test("the scheduled review can read the hybrid draft with the existing PROD1 bindings",()=>{
+  const entry=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const sweep=entry.split("export const mimoBatchSweep=onSchedule({")[1].split("},async()=>")[0];
+  assert.match(sweep,/secrets:\[\.\.\.extractionSecrets,\.\.\.PROD1_BOUND_SECRETS\]/);
+});

@@ -279,7 +279,8 @@ export const mimoBatchReviewPage=batchCallable("reviewPage");
 export const mimoBatchPrepared=batchCallable("prepared","512MiB");
 export const mimoBatchSweep=onSchedule({
   schedule:"every 1 minutes",region:REGION,memory:"512MiB",
-  timeoutSeconds:120,maxInstances:1,secrets:extractionSecrets,
+  // Import completion and final review both read the private draft through PROD1.
+  timeoutSeconds:120,maxInstances:1,secrets:[...extractionSecrets,...PROD1_BOUND_SECRETS],
 },async()=>{
   try {
     const batch=createBatchService({db,autoDraft:prod1.enabled,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
