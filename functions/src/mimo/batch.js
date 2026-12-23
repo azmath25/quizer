@@ -219,6 +219,7 @@ export function createBatchService({
       totalUsd:job.totalUsd??null,reservedUsd:job.reservedUsd??0,perPageUsd:job.nativePageLimit??job.perPageUsd??null,
       ...(job.autoDraft&&!job.quizId&&!job.importJobId&&["pending","figures","source","retrying"].includes(job.draftStatus)
         ?{draftDelayed:now()-(job.draftProgressAt||Date.parse(job.updatedAt||job.createdAt))>180000}:{}),
+      ...(job.finalCheck?{reviewStatus:job.finalCheck.status}:{}),
       omittedPages:job.omittedPages||[],qualityIssues:job.qualityIssues||[],missingFigures:job.missingFigures||[],autoDraft:job.autoDraft===true,draftStatus:job.draftStatus||null,quizId:job.quizId||null,importJobId:job.importJobId||null,
       budgetAuthority:"mimo",orchestrator:job.orchestrator||"legacy",canCancel:job.orchestrator==="mimo"&&!!job.mimoDocumentId&&["running","attention","budget_exhausted"].includes(job.state)&&!job.draftStatus,
       pages:(job.pages||[]).map(p=>({
@@ -280,6 +281,11 @@ export function createBatchService({
       return {...summarize(job),state:"attention",error:"MIMO_OUTCOME_UNKNOWN"};
     const summary=summarize(job);
     await draftReceipts([summary],job.uid);
+    if(job.finalCheck?.status==="complete"){
+      const {version,count,findings}=job.finalCheck;
+      summary.reviewReport={version,count,findings};
+    }
+    if(summary.quizId&&!job.quizId&&process.env.QUIZER_MIMO_FINAL_REVIEW==="true")summary.reviewStatus="pending";
     if(job.target==="quiz"&&job.autoDraft&&job.draftStatus&&job.draftStatus!=="review")return summary;
     // Backward compatible with jobs reviewed before parent summaries existed.
     if(job.state==="ready_review"){

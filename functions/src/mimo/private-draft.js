@@ -1,4 +1,5 @@
 import {setTimeout as delay} from "node:timers/promises";
+import {finalCheck} from "./quiz-review.js";
 import {reconcile} from "./document-quality.js";
 // D14, D16, D19–21, J11. Only existing Quizer operations can reserve
 // assets or create quizzes. A worker can restart after any external write.
@@ -179,11 +180,30 @@ export async function sweepDrafts(deps){
     const ref=doc.ref,lease=randomUUID();
     const job=await db.runTransaction(async tx=>{
       const row=(await tx.get(ref)).data();
-      if(!Number.isFinite(row?.draftNextAt)||row.draftNextAt>Date.now()||row.quizId)return null;
+      if(!Number.isFinite(row?.draftNextAt)||row.draftNextAt>Date.now())return null;
+      if(row.removed||(row.quizId&&!["pending","running"].includes(row.finalCheck?.status))){
+        tx.update(ref,{draftLease:null,draftNextAt:null});
+        return null;
+      }
       tx.update(ref,{draftLease:lease,draftNextAt:Date.now()+180000});
       return row;
     });
     if(!job)return;
+    if(job.quizId){
+      let check;
+      try{
+        check=process.env.QUIZER_MIMO_FINAL_REVIEW==="true"?await finalCheck(job,deps):{status:"skipped"};
+      }catch(error){
+        check=job.finalCheck.runId&&job.finalCheck.polls<15&&["MIMO_OUTCOME_UNKNOWN","MIMO_RATE_LIMITED","MIMO_UPSTREAM_UNAVAILABLE"].includes(error.code)?
+          {...job.finalCheck,polls:job.finalCheck.polls+1}:{status:error.message==="DRAFT_SELECTION_LIMIT"?"too_large":"unavailable"};
+      }
+      await db.runTransaction(async tx=>{
+        const current=(await tx.get(ref)).data();
+        if(current?.draftLease!==lease||current.removed)return;
+        tx.update(ref,{finalCheck:check,draftLease:null,draftNextAt:check.status==="running"?Date.now()+15000:null});
+      });
+      return;
+    }
     let patch,transferred=false;
     try{patch={...await advanceDraft(job,{waitForSource:delay,...deps,onTransfer:()=>{transferred=true;}}),draftErrors:0};}
     catch(error){
@@ -196,7 +216,9 @@ export async function sweepDrafts(deps){
       Date.now():job.draftProgressAt||Date.now();
     if(["figures","source"].includes(patch.draftStatus)&&Date.now()-patch.draftProgressAt>600000)
       patch.draftStatus="blocked";
-    const done=["ready","review","import_failed","blocked"].includes(patch.draftStatus);
+    const queued=patch.draftStatus==="ready"&&patch.quizId&&process.env.QUIZER_MIMO_FINAL_REVIEW==="true";
+    if(queued)patch.finalCheck={status:"pending"};
+    const done=!queued&&["ready","review","import_failed","blocked"].includes(patch.draftStatus);
     await db.runTransaction(async tx=>{
       if((await tx.get(ref)).data()?.draftLease!==lease)return;
       tx.update(ref,{...patch,draftLease:null,draftNextAt:done?null:Date.now()+30000,updatedAt:new Date().toISOString()});

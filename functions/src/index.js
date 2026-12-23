@@ -284,7 +284,7 @@ export const mimoBatchSweep=onSchedule({
   try {
     const batch=createBatchService({db,autoDraft:prod1.enabled,projectKey:QUIZER_MIMO_PROJECT_KEY.value()});
     await Promise.all([batch.sweep(6),...(prod1.enabled?[sweepDrafts({
-      db,batch,dispatch:prod1.dispatch,account:uid=>getAuth().getUser(uid),storage:bucket(),
+      db,batch,projectKey:QUIZER_MIMO_PROJECT_KEY.value(),dispatch:prod1.dispatch,account:uid=>getAuth().getUser(uid),storage:bucket(),
     })]:[])]);
   }catch(error) {
     // Do not log database documents, provider URLs, credentials or exception messages.

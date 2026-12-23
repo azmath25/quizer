@@ -1,3 +1,4 @@
+import {questionEntry} from "./quiz-question-entry.js";
 import {api} from "../services/api.js";
 import {getSession} from "../firebase-client.js";
 import {readMimoBatchPage} from "../services/mimo-extraction.js";
@@ -88,7 +89,28 @@ export async function showDocumentQuiz(container,job){
     const row=rows.get(id),slots=diagramSlots(row);
     const bindings={...row.content.questionAssetBindings,...row.grading?.solutionAssetBindings};
     const view=el("div"),edit=el("div");
-    body.replaceChildren(view,edit);
+    const improve=button("Edit text · AI review",()=>{
+      if(!current()||saving)return;
+      questionEntry({row,quizId,number:i+1,points:row.points,commit:async candidate=>{
+        if(!current()||saving)throw Error("Reopen the draft.");
+        saving=true;controls(i);
+        try{
+          await saveCopy({...candidate,metadata:{title:("Problem "+(i+1)+" · "+draft.title).slice(0,200),bankVisibility:"private",tags:[]}});
+        }finally{saving=false;if(current())controls(i);}
+      }});
+    });
+    body.replaceChildren(improve,view,edit);
+    async function saveCopy(copy){
+      const problem=await api("createProblem",copy,crypto.randomUUID());
+      if(!current())throw Error("Reopen the draft.");
+      const slot={itemId:id,problemId:problem.problemId,problemRevisionId:problem.revisionId,points:copy.content.defaultPoints};
+      const saved=await api("saveQuizDraft",{quizId,expectedDraftVersion:draft.version,upsertItems:[slot]},crypto.randomUUID());
+      if(!current())return;
+      draft.version=saved.draftVersion;
+      pins.set(id,slot.problemRevisionId);
+      rows.set(id,{...row,...slot,content:copy.content,grading:copy.grading});
+      saving=false;move(i);
+    }
     message.textContent=slots.aliases.size?"Select a missing diagram to add an image.":"";
     view.innerHTML=problemPreview(slots.content,row.grading,{},i,row.points);
     const found=await resolveImages(bindings,{kind:"quiz_draft",id:quizId}).catch(()=>null);
@@ -110,15 +132,8 @@ export async function showDocumentQuiz(container,job){
           const asset=await uploadAsset(file);
           if(!current())return;
           const copy=privateDiagramCopy(row,new Map([[alias,asset]]),"Problem "+(i+1)+" · "+draft.title);
-          const problem=await api("createProblem",copy,crypto.randomUUID());
-          if(!current())return;
-          const slot={itemId:id,problemId:problem.problemId,problemRevisionId:problem.revisionId,points:row.points};
-          const saved=await api("saveQuizDraft",{quizId,expectedDraftVersion:draft.version,upsertItems:[slot]},crypto.randomUUID());
-          if(!current())return;
-          draft.version=saved.draftVersion;
-          pins.set(id,slot.problemRevisionId);
-          rows.set(id,{...row,...slot,content:copy.content,grading:copy.grading});
-          saving=false;move(i);
+          copy.content.defaultPoints=row.points;
+          await saveCopy(copy);
           message.textContent="Diagram saved to this private draft.";
         }catch{
           if(current()){

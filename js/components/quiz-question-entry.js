@@ -1,3 +1,4 @@
+import {mountQuestionReview} from "./question-review.js";
 import {sheet,e} from "./ui.js";
 import {problemPreview,typeset,clearMath} from "./math-content.js";
 import {mountHandwriting} from "./handwriting.js";
@@ -22,6 +23,7 @@ export function questionEntry({number,points=1,row,quizId,replace=false,commit,o
     title:heading,wide:true,
     body:`<form id="question-entry" class="quick-edit">
       <div class="stack">
+        <div data-review></div>
         <div class="answer-area stack">
           <label class="field">Question · text or LaTeX
             <textarea name="prompt" rows="5" maxlength="30000" placeholder="Type or paste a question, including any A–E choices.">${e(content?.statementLatex||"")}</textarea>
@@ -110,6 +112,39 @@ export function questionEntry({number,points=1,row,quizId,replace=false,commit,o
     clearTimeout(timer);timer=setTimeout(render,160);
   }
   setChoices(content?.options.length?content.options.map(o=>o.textLatex):["","","",""],grading?.correctOptionId);
+  let drawing;
+  if(row)mountQuestionReview({node,host:$("[data-review]"),row,quizId,live:()=>live()&&!saving,
+    images:()=>images,stage:p=>{
+      if(saving||!live())return;
+      if((p.options||p.key&&content.type==="choice")&&(f.mode.value!=="choice"||choices().length!==content.options.length))
+        throw Error("Restore the original choice count before applying.");
+      if(drawing&&(p.file||p.statement||p.options))
+        throw Error("A diagram is staged. Save it or reopen before changing its references.");
+      if(p.file){
+        const targets=[prompt,...form.querySelectorAll("[data-choice]")];
+        const old=p.diagram;
+        const alias=old||p.file.name;
+        const marker="[Diagram required]";
+        if(!old){
+          const fields=targets.filter(t=>t.value.includes(marker));
+          if(fields.length>1||fields[0]?.value.split(marker).length>2)throw Error("Keep only the placeholder you want to replace.");
+          const ref="\\includegraphics{"+alias+"}";
+          if(fields.length)fields[0].value=fields[0].value.replace(marker,ref);
+          else prompt.value+="\n"+ref;
+        }
+        content.questionAssetBindings[alias]="pending";
+        drawing={file:p.file,alias};
+        images[alias]=p.url;
+      }
+      if(p.statement)prompt.value=p.statement;
+      if(p.options)setChoices(p.options,f.key.value);
+      if(p.solution)f.solution.value=p.solution;
+      if(p.key){
+        if(content.type==="choice")f.key.value=choiceIds[p.key.charCodeAt(0)-65];
+        else{f.mode.value="auto";f.accepted.value=p.key;}
+      }
+      dirty=true;update();
+    }});
   function split(){
     const match=splitLabeledChoices(prompt.value,{minimum:2});
     if(!match||choices().some(Boolean))return;
@@ -150,7 +185,13 @@ export function questionEntry({number,points=1,row,quizId,replace=false,commit,o
         c.statementLatex=(c.statementLatex+"\n\\includegraphics{"+name+"}").trim();
         c.questionAssetBindings[name]="pending";
       }
+      if(drawing&&!Object.hasOwn(c.questionAssetBindings,drawing.alias))throw Error("The staged diagram is missing from the question.");
       validateProblem(c,candidate.grading);
+      if(drawing){
+        status.textContent="Uploading diagram…";
+        c.questionAssetBindings[drawing.alias]=await uploadAsset(drawing.file);
+        if(!live())return;
+      }
       if(ink?.hasInk){
         status.textContent="Uploading handwriting…";
         const file=await ink.file(name);
@@ -168,6 +209,6 @@ export function questionEntry({number,points=1,row,quizId,replace=false,commit,o
     }finally{node.inert=false;saving=false;}
   };
   if(row)void resolveImages({...content.questionAssetBindings,...grading.solutionAssetBindings},{kind:"quiz_draft",id:quizId})
-    .then(urls=>{images=urls;render();}).catch(()=>{});
+    .then(urls=>{images={...urls,...images};render();}).catch(()=>{});
   update();prompt.focus();
 }

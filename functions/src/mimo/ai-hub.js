@@ -4,6 +4,7 @@ import {taskContext} from "./task-context.js";
 import {createHash} from "node:crypto";
 import {historyPage} from "./job-history.js";
 import {directImagePolicy,directImageBinding} from "./direct-image.js";
+import {suggestQuestion} from "./quiz-review.js";
 import {draftPlan,linkDoc,saveLink,draftLinkSnapshot} from "./draft-agent.js";
 import {routeTurn,routingMetadata} from "./route-turn.js";
 import {readQuizTurn} from "./quiz-read.js";
@@ -23,7 +24,7 @@ export class AiHubError extends Error {
 }
 function fail(code) { throw new AiHubError(code); }
 const ACTIONS = new Set([
-  "quiz.plan","quiz.start","quiz.review","quiz.delete","draft.resume","draft.partial","draft.link","draft.plan","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
+  "quiz.plan","quiz.start","quiz.review","quiz.delete","draft.resume","draft.partial","draft.link","draft.plan","question.suggest","draft.read","chat.route","chat.jobs","chat.related","chat.status","chat.cancel","chat.send","chat.list","chat.get","chat.update","chat.delete","job.update","job.cancel","document.create_text","document.list","document.get","document.source",
 ]);
 const MODES = Object.freeze({
   explain:"",
@@ -134,6 +135,10 @@ export function createAiHub({
       object(data,["action","quizId","importJobId","threadId","requestId","jobId"]);
       if(data.threadId!=null)uuid(data.threadId);
       return saveLink({db,uid,data,store:store(),auth,dispatch,fail});
+    }
+    if(data.action==="question.suggest"){
+      object(data,["action","quizId","itemId","revision","requestId","diagram"]);
+      return suggestQuestion({auth,db,dispatch,send:sendMimo,fail,storage,projectKey,fetchImpl},data);
     }
     if(data.action==="draft.plan"){
       object(data,["action","quizId","numbers","message","requestId","version","expectedVersion","part"]);

@@ -9,16 +9,20 @@ export function directImagePolicy(){
   return policy.workflowId==="qnext_image_direct"&&[1,2].includes(policy.version)?policy:null;
 }
 
-export function directImageBinding({uid,assetId,asset,storage,projectKey,fetchImpl,fail}){
+export function directImageBinding(deps){
   const policy=directImagePolicy();
-  if(!policy||!storage)fail("MIMO_NOT_CONFIGURED");
+  if(!policy)deps.fail("MIMO_NOT_CONFIGURED");
+  return {...policy,id:"image.direct",execution:"background",instruction:"",...imageUpload(deps)};
+}
+
+export function imageUpload({uid,assetId,asset,storage,projectKey,fetchImpl,fail}){
+  if(!storage)fail("MIMO_NOT_CONFIGURED");
   const type=asset.contentType,ext=type==="image/png"?"png":type==="image/jpeg"?"jpg":null;
   if(!ext||asset.ownerId!==uid||asset.status!=="ready"||asset.kind!=="image"||
       asset.storagePath!==`assets/${uid}/${assetId}/image.${ext}`||!asset.generation||
       !Number.isSafeInteger(asset.sizeBytes)||asset.sizeBytes<8||asset.sizeBytes>8*1024*1024)
     fail("INVALID_IMAGE_ASSET");
-  return {...policy,id:"image.direct",execution:"background",instruction:"",
-    imageIdentity:assetId+":"+asset.sha256,
+  return {imageIdentity:assetId+":"+asset.sha256,
     uploadImage:async()=>{
       const [bytes]=await storage().file(asset.storagePath,{generation:asset.generation}).download();
       if(bytes.length!==asset.sizeBytes||createHash("sha256").update(bytes).digest("hex")!==asset.sha256||

@@ -108,6 +108,18 @@ export function createMimoClient({
   }
 
   return Object.freeze({
+    startFinalCheck({input,documentId,jobId}) {
+      if(typed||cfg.workflowId!=="qnext_quiz_audit"||cfg.version!==3||
+        !/^[a-f0-9]{64}$/.test(jobId)||(documentId!==null&&!RUN_ID.test(documentId))||
+        typeof input!=="string"||!input.trim()||Buffer.byteLength(input)>180000)
+        throw new MimoTransportError("MIMO_INVALID_INPUT");
+      // The four-part doc key is the server's accounting contract in
+      // app/accounting/budgets.py (_document_guard and _document_used).
+      return request("POST","/v1/workflows/qnext_quiz_audit/runs",{
+        body:{input,version:cfg.version,background:true,cost_limit_usd:cfg.costLimitUsd,cost_mode:"hard"},
+        idempotencyKey:documentId?"doc:"+documentId+":audit:1":"quizer-image-audit-"+jobId,
+      });
+    },
     /** Use the SAME requestId on ambiguous retries, otherwise charges can duplicate. */
     start({ uid, requestId, input, background = true, imageArtifactId = null }) {
       if (typeof uid !== 'string' || !uid || uid.length > 128 ||

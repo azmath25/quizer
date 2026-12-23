@@ -530,7 +530,7 @@ function ProblemList({ quizId, slots, order }: Rows) {
               />
             </label>
             <div className="slot-actions">
-              <button type="button" className="button secondary small" data-text-edit={itemId}>Edit text</button>
+              <button type="button" className="button secondary small" data-text-edit={itemId}>Edit text · AI review</button>
               <button type="button" className="button secondary small" data-replace={itemId}>Replace</button>
               <button type="button" className="button secondary small" data-move={itemId} disabled={order.length<2}>Move to</button>
               <button

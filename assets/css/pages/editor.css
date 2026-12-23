@@ -774,3 +774,8 @@ body[data-page="quiz-editor"] #main{max-width:1440px}
   #quiz-form .quiz-problem-list .slot-actions{grid-column:1/-1}
   .dialog:has(#question-entry) .dialog-footer .button{padding:8px;font-size:.84rem}
 }
+#question-entry .question-review{padding:12px;border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere;gap:10px}
+#question-entry .question-review label{font-weight:600;cursor:pointer}
+#question-entry .question-review img{display:block;max-width:100%;max-height:320px;object-fit:contain}
+#question-entry .question-review select{max-width:100%;min-width:0}
+#question-entry [data-review]:empty{display:none}

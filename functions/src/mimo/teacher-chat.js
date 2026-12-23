@@ -34,7 +34,7 @@ function validatePayload(data,binding) {
       Object.keys(data).some(key => !["message","history","context","requestId"].includes(key)))
     fail("INVALID_FIELDS");
   const message = boundedString(data.message, 3000).trim();
-  const context = boundedString(data.context ?? "", ["quiz.generate","draft.plan"].includes(binding?.id)?9000:4000, true).trim();
+  const context = boundedString(data.context ?? "", ["quiz.generate","draft.plan","question.suggest"].includes(binding?.id)?9000:4000, true).trim();
   const history = data.history ?? [];
   if (!Array.isArray(history) || history.length > 8) fail("INVALID_FIELDS");
   const previous = history.map(entry => {
@@ -139,9 +139,17 @@ export function createTeacherChat({
     });
     try {
       const imageArtifactId=binding?.uploadImage?await binding.uploadImage():null;
-      const result = await client.start({imageArtifactId,
-        uid, requestId: body.requestId, input: replayOriginal ? body.original : body.input, background: binding?.execution==="background",
+      const visualReview=binding?.id==="question.suggest"&&!!imageArtifactId;
+      let result = await client.start({imageArtifactId,
+        uid, requestId: body.requestId, input: replayOriginal ? body.original : body.input, background: visualReview||binding?.execution==="background",
       });
+      if(visualReview){
+        const deadline=Date.now()+80000;
+        while(["queued","started","running"].includes(result.status)&&Date.now()<deadline){
+          await new Promise(resolve=>setTimeout(resolve,1500));
+          result=await client.getRun({runId:result.runId});
+        }
+      }
       if(binding?.execution==="background")return {runId:result.runId,policy,...(result.transport?{transport:result.transport}:{})};
       return {reply: requireReply(result), runId: result.runId};
     } catch (error) {

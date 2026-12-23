@@ -1817,6 +1817,19 @@ function renderSimpleQuizJob(id,job,stale){
   const actions=node("div","","ai-buttons ai-document-primary-actions");
   if(job.quizId){
     const link=node("a","Open quiz","ai-primary");link.href="upload.html?id="+encodeURIComponent(job.quizId);actions.append(link);
+    if(job.reviewReport){
+      const {count,version,findings}=job.reviewReport;
+      const report=node("details","","ai-cost-policy");
+      report.open=!!findings.length;
+      report.append(node("summary","Final check · "+count+" questions · "+findings.length+" findings"),
+        node("p","Gemini 3.8 Flash reviewed the extracted text in draft version "+version+". Check diagrams against the original. Later edits are excluded."));
+      for(const f of findings)report.append(node("p",(f.number?"Q"+f.number:"Quiz")+" · "+f.issue+" "+f.fix));
+      card.append(report);
+    }else if(job.reviewStatus){
+      const states={pending:"Final check queued",running:"Checking questions in the background",budget:"Final check skipped or stopped by the document budget",
+        skipped:"Final check skipped",too_large:"Quiz too large for one review",unavailable:"Final check unavailable. Review the draft manually."};
+      card.append(node("p",states[job.reviewStatus]||"Loading final check…","ai-muted"));
+    }
     const issues=job.missingFigures||[];
     if(job.qualityIssues?.length){
       const report=node("details");
@@ -1885,7 +1898,7 @@ function renderSimpleQuizJob(id,job,stale){
     current.querySelector("[data-preview]").textContent="Hide original";
   }
   card.append(actions);target.replaceChildren(card);
-  if(active)quizStatusTimer=setTimeout(()=>{if(visible()&&isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},job.draftDelayed?60000:10000);
+  if(active||["pending","running"].includes(job.reviewStatus))quizStatusTimer=setTimeout(()=>{if(visible()&&isCurrentDocument(id,epoch)&&!document.hidden&&!busyJob&&!quizDraftFlights.has(id))void selectBatch(id,undefined,{silent:true});},job.draftDelayed?60000:10000);
 }
 // The document has exactly one normal quiz editor destination. Do not
 // send users to the generic Jobs screen merely because import is asynchronous.

@@ -118,6 +118,42 @@ export async function publishReviewed(client,keyHash,dir){
   console.log("REVIEWED_PUBLICATION_PASS 18");
 }
 
+// Explicit release only. Never replace a published graph or modify the existing
+// quiz.audit chat binding, which remains pinned to v2.
+export async function publishQuizReview(client,keyHash){
+  const graph=JSON.parse(readFileSync(new URL("./quiz-review-v3.json",import.meta.url),"utf8"));
+  const expected="bd75f551883b9a7cab60235f96e36b506b8a5df2e606a97494fe7185e222bcb4";
+  if(digest(graph)!==expected)throw Error("Review graph changed");
+  await client.query("BEGIN");
+  try{
+    const id=graph.workflow_id;
+    const prior=await client.query(`
+      SELECT v.graph_json FROM workflow_versions v JOIN workflows w ON w.id=v.workflow_id
+      JOIN projects p ON p.owner_id=w.owner_id
+      WHERE p.id='chat_test' AND p.api_key_hash=$1 AND NOT p.revoked AND w.id=$2 AND v.version=2
+        AND EXISTS (SELECT 1 FROM project_permissions g WHERE g.project_id=p.id
+          AND g.workflow_id=w.id AND g.version=2 AND g.scope IN ('run','run_read'))
+        AND EXISTS (SELECT 1 FROM models WHERE id='gemini_test' AND enabled
+          AND remote_model_id='gemini-3.8-flash' AND capabilities->>'image_understanding'='true')
+      FOR UPDATE OF w`,[keyHash,id]);
+    if(prior.rows.length!==1||digest(prior.rows[0].graph_json)!=="4a024cea6310f2aa850b054940b4bf0aac53d36fe5a4216b5f53278092613d6f")
+      throw Error("Unexpected base graph, grant or model");
+    const latest=await client.query("SELECT version,graph_json FROM workflow_versions WHERE workflow_id=$1 ORDER BY version DESC LIMIT 1",[id]);
+    const row=latest.rows[0];
+    if(row?.version===2){
+      await client.query("INSERT INTO workflow_versions(id,workflow_id,version,graph_json,created_at) VALUES(gen_random_uuid(),$1,3,$2,now())",[id,JSON.stringify(graph)]);
+    }else if(row?.version!==3||digest(row.graph_json)!==expected)throw Error("Conflicting publication");
+    await client.query(`INSERT INTO project_permissions(id,project_id,workflow_id,version,scope)
+      SELECT gen_random_uuid(),'chat_test',$1,3,'run' WHERE NOT EXISTS
+        (SELECT 1 FROM project_permissions WHERE project_id='chat_test' AND workflow_id=$1 AND version=3 AND scope IN ('run','run_read'))`,[id]);
+    await client.query("COMMIT");
+    console.log("QUIZ_REVIEW_V3_PUBLISHED");
+  }catch(error){
+    await client.query("ROLLBACK");
+    throw error;
+  }
+}
+
 async function verify(){
   const project="mimo-backend-513412";
   const service=JSON.parse(gcloud(project,"run","services","describe","mimo-execution","--region","europe-west1","--format=json"));
@@ -140,6 +176,10 @@ async function verify(){
     connectionTimeoutMillis:15000,statement_timeout:10000,query_timeout:12000});
   try{
     await client.connect();
+    if(process.argv[2]==="--publish-quiz-review"){
+      await publishQuizReview(client,keyHash);
+      return null;
+    }
     if(process.argv[2]==="--publish-reviewed"){
       await publishReviewed(client,keyHash,"private/design/quizer_next/revisions/review-20261222");
       return null;
@@ -162,6 +202,6 @@ async function verify(){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const issue=await verify().catch(()=>"could not verify Mimo configuration or database access");
   if(issue){console.error("STOP Router v"+version+" — "+issue);process.exitCode=1;}
-  else if(process.argv[2]!=="--publish-reviewed")console.log("ROUTER_V"+version+"_PASS");
+  else if(!["--publish-reviewed","--publish-quiz-review"].includes(process.argv[2]))console.log("ROUTER_V"+version+"_PASS");
 }
 
