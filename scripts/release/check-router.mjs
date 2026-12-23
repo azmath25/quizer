@@ -120,10 +120,16 @@ export async function publishReviewed(client,keyHash,dir){
 
 // Explicit release only. Never replace a published graph or modify the existing
 // quiz.audit chat binding, which remains pinned to v2.
-export async function publishQuizReview(client,keyHash){
+export function checkQuizReviewPin(){
   const graph=JSON.parse(readFileSync(new URL("./quiz-review-v3.json",import.meta.url),"utf8"));
   const expected="bd75f551883b9a7cab60235f96e36b506b8a5df2e606a97494fe7185e222bcb4";
   if(digest(graph)!==expected)throw Error("Review graph changed");
+  return graph;
+}
+
+export async function publishQuizReview(client,keyHash){
+  const graph=checkQuizReviewPin();
+  const expected=digest(graph);
   await client.query("BEGIN");
   try{
     const id=graph.workflow_id;
@@ -200,8 +206,24 @@ async function verify(){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const issue=await verify().catch(()=>"could not verify Mimo configuration or database access");
-  if(issue){console.error("STOP Router v"+version+" — "+issue);process.exitCode=1;}
-  else if(!["--publish-reviewed","--publish-quiz-review"].includes(process.argv[2]))console.log("ROUTER_V"+version+"_PASS");
+  const mode=process.argv[2];
+  if(mode==="--check-quiz-review-pin"){
+    // Offline release check. Live publication and grants are verified separately.
+    const graph=checkQuizReviewPin();
+    console.log("LOCAL_REVIEW_PIN_PASS",graph.workflow_id,graph.version);
+  }else{
+    const label=mode==="--publish-quiz-review"?"Quiz review v3 publication":"Router v"+version;
+    const issue=await verify().catch(error=>{
+      // Never print gcloud stderr, credential values, connection strings or queries.
+      if(mode==="--publish-quiz-review"){
+        if(["Review graph changed","Unexpected base graph, grant or model","Conflicting publication"].includes(error.message))
+          return error.message;
+        if(error.cmd?.startsWith("gcloud "))return "Cloud Run or Secret Manager lookup failed";
+        if(/^(?:[0-9A-Z]{5}|E[A-Z_]{4,24})$/.test(error.code||""))return "database check failed ("+error.code+")";
+      }
+      return "could not verify Mimo configuration or database access";
+    });
+    if(issue){console.error("STOP "+label+" — "+issue);process.exitCode=1;}
+    else if(!["--publish-reviewed","--publish-quiz-review"].includes(mode))console.log("ROUTER_V"+version+"_PASS");
+  }
 }
-

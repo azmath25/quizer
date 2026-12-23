@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {cpSync,readFileSync,mkdtempSync,rmSync,symlinkSync,existsSync} from "node:fs";
+import {cpSync,readFileSync,writeFileSync,mkdtempSync,rmSync,symlinkSync,existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -41,4 +41,23 @@ test("Cloud Shell bounds concurrent Hosting uploads on the normal and retry path
     const bound = text.indexOf('export FIREBASE_HOSTING_UPLOAD_CONCURRENCY="${FIREBASE_HOSTING_UPLOAD_CONCURRENCY:-2}"');
     assert.ok(bound >= 0 && bound < text.indexOf("--only hosting"), name);
   }
+});
+
+test("the Firebase review rollout validates the pinned graph offline without republishing", t => {
+  const sh=script("document-review-cloudshell.sh");
+  const check="node scripts/release/check-router.mjs --check-quiz-review-pin";
+  assert.ok(sh.includes(check)&&sh.indexOf(check)<sh.indexOf("fb deploy"));
+  assert.doesNotMatch(sh,/--publish-|--smoke/);
+  const dir=mkdtempSync(join(tmpdir(),"review-release-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const graph="scripts/release/quiz-review-v3.json";
+  for(const path of ["package.json","shared","scripts/sync-functions-shared.mjs",
+    "scripts/release/check-router.mjs",graph,"functions/package.json","functions/src"])
+    cpSync(join(root,path),join(dir,path),{recursive:true});
+  const run=args=>execFileSync(process.execPath,args,{cwd:dir,env:{PATH:""},encoding:"utf8",stdio:"pipe"});
+  run(["scripts/sync-functions-shared.mjs"]);
+  const verify=()=>run(check.split(" ").slice(1));
+  assert.match(verify(),/LOCAL_REVIEW_PIN_PASS qnext_quiz_audit 3/);
+  writeFileSync(join(dir,graph),"{}");
+  assert.throws(verify,/Review graph changed/);
 });

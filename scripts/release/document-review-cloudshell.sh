@@ -59,6 +59,11 @@ stage=build
 npm ci --no-audit --no-fund
 npm ci --prefix functions --no-audit --no-fund
 npm run prepare:backend
+# The v3 graph and its project grant were verified in Mimo before this release.
+# Never republish or require the database owner's credentials during a Firebase rollout.
+stage=review-pin
+node scripts/release/check-router.mjs --check-quiz-review-pin
+stage=build
 npm run verify:static
 node --test functions/test/quiz-review.test.mjs tests/unit/labeled-choices.test.mjs
 npm run build
@@ -66,8 +71,6 @@ test -s dist/js/components/question-review.js
 test -s dist/ai.html
 test ! -d dist/functions
 printf '%s\n' "$pin" >dist/release.txt
-stage=review-graph
-node scripts/release/check-router.mjs --publish-quiz-review
 fb(){ ./node_modules/.bin/firebase "$@" --project "$project" --non-interactive; }
 for fn in "${targets[@]}"; do
   stage="deploy-$fn"
