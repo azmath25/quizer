@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const read = (p) => readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 test("teacher controls preserve native validated saves and cleanup", () => {
@@ -32,10 +32,9 @@ test("latest backend compatibility utilities remain used on results route", () =
   assert.match(results,/minutesBetweenDates/);
   assert.match(read("js/core/date-time.js"),/export/);
 });
-test("Quizer Pages deployment follows canonical main only and never deploys Firebase", () => {
-  const pkg=read(".github/workflows/quizer-github-pages.yml");
-  assert.match(pkg,/branches:\s*\n\s*- main\s*\n/);
-  assert.doesNotMatch(pkg,/work\/quizer-audit-optimization-2026-11/);
-  assert.doesNotMatch(pkg,/design\/frontend-context-layout-2026-11-05/);
-  assert.doesNotMatch(pkg,/firebase deploy|firebase-tools|gcloud run deploy/i);
+test("Quizer no longer publishes a second site to GitHub Pages", () => {
+  for (const file of readdirSync(new URL("../../.github/workflows/",import.meta.url))) {
+    if (/\.ya?ml$/.test(file))
+      assert.doesNotMatch(read(".github/workflows/"+file),/actions\/deploy-pages@|peaceiris\/actions-gh-pages@/i);
+  }
 });
